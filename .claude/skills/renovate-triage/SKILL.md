@@ -88,7 +88,7 @@ bot comments, and PR-body refreshes all move it without anything changing.
 - Consider only PRs authored by `renovate[bot]` or `dependabot[bot]`. The owner's
   and Claude's own PRs are not dependency triage.
 - **New** = `created_at` within the last 36 hours. **Head changed** = the
-  committer date of the PR's last commit (`pull_request_read` `get_commits`)
+  committer date of the PR's last commit (`gh api repos/<o>/<r>/pulls/<n>/commits`)
   within the last 36 hours. Use 36, not 24, so one late or skipped run does not
   lose a PR; a PR may then appear twice, which is acceptable.
 - Judge a PR on the run that sees its checks finished. A PR whose checks are
