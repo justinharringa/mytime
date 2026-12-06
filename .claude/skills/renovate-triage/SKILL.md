@@ -85,7 +85,8 @@ Only the unattended routine notifies. Its rules (what counts as new or
 head-changed, parked PRs, cleared blockers, the Monday digest, environment gaps)
 have one copy: *What counts as new* in `claudio/routines/daily-renovate-triage.md`.
 They moved there from the seven triage skills on 2026-12-06, so the copies cannot
-drift. An attended session notifies no one and can skip this.
+drift. An attended session sends no push notification (it reports to the owner
+in the session, Phase 4 failures included), so it can skip these rules.
 
 ## Untrusted text, and what a run may do
 
