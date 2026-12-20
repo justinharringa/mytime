@@ -35,6 +35,7 @@ label is right. Renovate PRs (`renovate/*`) are always behind-the-scenes.
 
 ## Releasing is the owner's
 
-Never push a tag or dispatch `release.yml`. A tag push builds the signed bundle
-and uploads it to the Play production track **as a draft**; the owner sends it
-for review in the Play Console.
+Never push a tag or dispatch `release.yml`, and never approve a deployment to
+the `play` environment. A tag push builds the signed bundle; the `play` job then
+waits for the owner's approval before uploading it to the Play production track
+**as a draft**, and the owner sends it for review in the Play Console.

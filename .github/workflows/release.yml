@@ -5,24 +5,53 @@ on:
     tags:
       - 'v*'  # Trigger on version tags like v1.1.0
 
-# contents: write creates the GitHub Release; pull-requests: read lets
-# play-release-notes.py read each PR's `## Release note`; id-token: write mints
-# the GitHub OIDC token that Workload Identity Federation trades for a
-# short-lived Google Play token (no service-account key exists anywhere).
-permissions:
-  contents: write
-  pull-requests: read
-  id-token: write
+# Nothing by default: each job names what it needs.
+permissions: {}
 
 jobs:
   release:
     runs-on: ubuntu-latest
-    
+    # Read-only. pull-requests: read lets play-release-notes.py read each PR's
+    # labels, title and body. This job runs Gradle, its plugins and
+    # dependencies, and third-party actions, so it gets no write access: with
+    # contents: write, a compromised build could push a commit onto main
+    # (which has no branch protection), and a later tag of main would then
+    # pass both the on-main check below and the approver's own. The
+    # `github-release` job creates the GitHub Release instead.
+    #
+    # No id-token here. This job runs Gradle, its plugins and dependencies, and
+    # third-party actions, and any step in a job granted id-token: write can mint
+    # the OIDC token that the knuckles WIF provider accepts for play-publisher
+    # (it is release.yml on a v* tag either way). The `play` job below holds it,
+    # and runs none of that code.
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      version_name: ${{ steps.release_notes.outputs.version_name }}
+      version_code: ${{ steps.release_notes.outputs.version_code }}
+
     steps:
     - name: Checkout code
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       with:
         fetch-depth: 0  # full history and tags, so release notes can diff against the previous tag
+
+    # A release is a tag on a commit that is already on main. This catches a tag
+    # pushed on a branch by mistake before anything is built or published, and
+    # puts the verdict in the run summary for whoever approves the `play` job.
+    # It is NOT the defence against a deliberate one: it runs from the tagged
+    # commit's own release.yml, which an attacker could have edited. The approver
+    # checking the commit themselves is that defence (README, "Release Process").
+    - name: Check the tag is on main
+      run: |
+        git fetch --quiet origin main
+        if git rev-list --first-parent origin/main | grep -qx "$GITHUB_SHA"; then
+          echo "Tag $GITHUB_REF_NAME is commit $GITHUB_SHA, on main's first-parent line." >> "$GITHUB_STEP_SUMMARY"
+        else
+          echo "::error::$GITHUB_REF_NAME ($GITHUB_SHA) is not a commit on main's first-parent line. Tag a commit on main."
+          exit 1
+        fi
 
     - name: Set up JDK 21
       uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
@@ -89,6 +118,7 @@ jobs:
         MIN_SDK=$(echo "$VERSION_OUTPUT" | grep "MIN_SDK=" | sed 's/MIN_SDK=//')
         JAVA_VERSION=$(echo "$VERSION_OUTPUT" | grep "JAVA_VERSION=" | sed 's/JAVA_VERSION=//')
         echo "version_name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
+        echo "version_code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
         PLAY_NOTES=$(cat play-notes.txt)
 
         # Create release body
@@ -110,39 +140,102 @@ jobs:
         - Min SDK: $MIN_SDK
         - Java Version: $JAVA_VERSION
         EOF
-        
-        echo "notes<<EOF" >> $GITHUB_OUTPUT
-        cat release_notes.md >> $GITHUB_OUTPUT
-        echo "EOF" >> $GITHUB_OUTPUT
+
+    - name: Hand the bundle to the release and Play jobs
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+      with:
+        name: play-upload
+        path: |
+          mytime/build/outputs/bundle/release/mytime-*.aab
+          mytime/build/outputs/mapping/release/mapping.txt
+          play-notes.txt
+          release_notes.md
+        if-no-files-found: error
+        # As long as the `play` job can wait for approval (30 days), or a late
+        # approval would find the bundle gone.
+        retention-days: 30
+
+    # Set up once (see README "Google Play publishing"): until both variables
+    # exist the `play` job is skipped, so tagging keeps working, but loudly.
+    - name: Check Google Play configuration
+      env:
+        PLAY_WIF_PROVIDER: ${{ vars.PLAY_WIF_PROVIDER }}
+        PLAY_SERVICE_ACCOUNT: ${{ vars.PLAY_SERVICE_ACCOUNT }}
+      run: |
+        if [ -z "$PLAY_WIF_PROVIDER" ] || [ -z "$PLAY_SERVICE_ACCOUNT" ]; then
+          echo "::warning::PLAY_WIF_PROVIDER / PLAY_SERVICE_ACCOUNT are not set: the bundle was NOT uploaded to Google Play. Upload the .aab from the GitHub Release by hand."
+        fi
+
+  # The only job that can write to the repository. It creates the GitHub
+  # Release from the bundle and notes the `release` job built, and runs no
+  # Gradle and no checkout.
+  #
+  # Only after the `play` job succeeded, i.e. after the owner approved it, so a
+  # rejected run publishes no release, here or in Play (its build artifact can
+  # still be downloaded from the run page, as for any public repo's runs). When Play publishing is not
+  # configured `play` is skipped, and the release is created as before. If
+  # `play` fails, re-running it from the run page also creates the release.
+  github-release:
+    needs: [release, play]
+    if: ${{ !cancelled() && needs.release.result == 'success' && (needs.play.result == 'success' || needs.play.result == 'skipped') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+    # Into its own directory; nothing in it is run.
+    - name: Download the bundle
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+      with:
+        name: play-upload
+        path: ${{ runner.temp }}/play-upload
 
     - name: Create Release
       uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3
       with:
         files: |
-          mytime/build/outputs/bundle/release/mytime-*.aab
-        body: ${{ steps.release_notes.outputs.notes }}
+          ${{ runner.temp }}/play-upload/mytime/build/outputs/bundle/release/mytime-*.aab
+        body_path: ${{ runner.temp }}/play-upload/release_notes.md
         draft: false
         prerelease: false
       env:
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-    # Set up once (see README "Google Play publishing"): until both variables
-    # exist the upload is skipped, so tagging keeps working, but loudly.
-    - name: Check Google Play configuration
-      id: play
-      env:
-        PLAY_WIF_PROVIDER: ${{ vars.PLAY_WIF_PROVIDER }}
-        PLAY_SERVICE_ACCOUNT: ${{ vars.PLAY_SERVICE_ACCOUNT }}
-      run: |
-        if [ -n "$PLAY_WIF_PROVIDER" ] && [ -n "$PLAY_SERVICE_ACCOUNT" ]; then
-          echo "enabled=true" >> "$GITHUB_OUTPUT"
-        else
-          echo "::warning::PLAY_WIF_PROVIDER / PLAY_SERVICE_ACCOUNT are not set: the bundle was NOT uploaded to Google Play. Upload the .aab from the GitHub Release by hand."
-          echo "enabled=false" >> "$GITHUB_OUTPUT"
-        fi
+  # The only job that can mint the Play token. It runs our own upload script on
+  # the bundle the `release` job built: no Gradle, no build actions.
+  #
+  # It waits for the owner's approval in the `play` environment, and the knuckles
+  # WIF provider only issues the token to a job in that environment
+  # (assertion.environment == "play"). That is what stops a v* tag pushed on an
+  # unreviewed commit, with an edited release.yml, from publishing: no token
+  # claim says the commit is on main. The environment must exist with a required
+  # reviewer BEFORE the next tag: a job naming a missing environment creates it
+  # unprotected. See README, "Google Play publishing".
+  play:
+    needs: release
+    if: vars.PLAY_WIF_PROVIDER != '' && vars.PLAY_SERVICE_ACCOUNT != ''
+    runs-on: ubuntu-latest
+    environment: play
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      with:
+        persist-credentials: false
+
+    # Into its own directory, never over the checkout: the artifact was written
+    # by the build job, and a compromised build could add files to it, such as a
+    # replacement scripts/play-publish.py. Nothing in this directory is run.
+    - name: Download the bundle
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+      with:
+        name: play-upload
+        path: ${{ runner.temp }}/play-upload
 
     - name: Authenticate to Google Play
-      if: steps.play.outputs.enabled == 'true'
       id: gcp
       uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
       with:
@@ -153,20 +246,22 @@ jobs:
         create_credentials_file: false
 
     - name: Upload to Google Play (production, draft)
-      if: steps.play.outputs.enabled == 'true'
       env:
         PLAY_ACCESS_TOKEN: ${{ steps.gcp.outputs.access_token }}
-        VERSION_NAME: ${{ steps.release_notes.outputs.version_name }}
+        VERSION_NAME: ${{ needs.release.outputs.version_name }}
+        VERSION_CODE: ${{ needs.release.outputs.version_code }}
         PLAY_NOTES_LANGUAGE: ${{ vars.PLAY_NOTES_LANGUAGE || 'en-US' }}
       run: |
-        set -- mytime/build/outputs/bundle/release/mytime-*.aab
+        BUNDLE_DIR="$RUNNER_TEMP/play-upload"
+        set -- "$BUNDLE_DIR"/mytime/build/outputs/bundle/release/mytime-*.aab
         [ "$#" -eq 1 ] && [ -f "$1" ] || { echo "::error::expected exactly one bundle, found: $*"; exit 1; }
         python3 scripts/play-publish.py \
           --package com.harringa.mytime \
           --aab "$1" \
-          --mapping mytime/build/outputs/mapping/release/mapping.txt \
+          --mapping "$BUNDLE_DIR/mytime/build/outputs/mapping/release/mapping.txt" \
           --version-name "$VERSION_NAME" \
-          --notes-file play-notes.txt \
+          --version-code "$VERSION_CODE" \
+          --notes-file "$BUNDLE_DIR/play-notes.txt" \
           --language "$PLAY_NOTES_LANGUAGE" \
           --track production \
           --status draft

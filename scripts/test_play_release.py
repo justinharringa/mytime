@@ -4,12 +4,14 @@ Run from the repo root: python3 -m unittest discover -s scripts -p 'test_*.py'
 """
 
 import contextlib
+import hashlib
 import http.server
 import importlib.util
 import io
 import json
 import os
 import tempfile
+import urllib.error
 import threading
 import unittest
 from pathlib import Path
@@ -28,8 +30,9 @@ notes = load("play-release-notes")
 TEMPLATE = (SCRIPTS.parent / ".github" / "pull_request_template.md").read_text()
 
 
-def pr(title="A change", labels=(), body="", branch="feature"):
-    return {"head": {"ref": branch}, "title": title, "body": body, "labels": [{"name": n} for n in labels]}
+def pr(title="A change", labels=(), body="", branch="feature", association="OWNER"):
+    return {"head": {"ref": branch}, "title": title, "body": body, "labels": [{"name": n} for n in labels],
+            "author_association": association}
 
 
 class SectionNote(unittest.TestCase):
@@ -81,13 +84,29 @@ class Classify(unittest.TestCase):
     def test_none_opts_out_even_with_a_label(self):
         self.assertIsNone(notes.classify(pr("Speed up the build", ["enhancement"], "## Release note\nnone"))[0])
 
+    def test_outside_contributors_text_is_never_used(self):
+        # Their title and body can be edited after the owner reviewed and merged the PR
+        for association in ["CONTRIBUTOR", "FIRST_TIME_CONTRIBUTOR", "NONE"]:
+            with self.subTest(association=association):
+                note, reason = notes.classify(pr("Visit example.com", ["enhancement"],
+                                                 "## Release note\nVisit example.com", association=association))
+                self.assertIsNone(note)
+                self.assertIn(association, reason)
+
+    def test_collaborators_text_is_used(self):
+        for association in ["OWNER", "MEMBER", "COLLABORATOR"]:
+            with self.subTest(association=association):
+                self.assertEqual(notes.classify(pr("Faster startup", ["enhancement"], association=association))[0],
+                                 "Faster startup")
+
     def test_renovate_is_maintenance_whatever_it_says(self):
         self.assertIsNone(notes.classify(pr("chore: update x", ["bug"], "## Release note\nhi", "renovate/x"))[0])
 
 
 class Check(unittest.TestCase):
     def env(self, **kw):
-        base = {"PR_TITLE": "A change", "PR_BODY": "", "PR_LABELS": "[]", "PR_BRANCH": "feature"}
+        base = {"PR_TITLE": "A change", "PR_BODY": "", "PR_LABELS": "[]", "PR_BRANCH": "feature",
+                "PR_AUTHOR_ASSOCIATION": "OWNER"}
         base.update(kw)
         return base
 
@@ -100,6 +119,13 @@ class Check(unittest.TestCase):
         status, preview = notes.check(self.env(PR_TITLE="Faster startup", PR_LABELS='["enhancement"]'))
         self.assertEqual(status, 0)
         self.assertIn("> • Faster startup", preview)
+
+    def test_outside_contributor_preview_says_the_maintainer_writes_the_line(self):
+        status, preview = notes.check(self.env(PR_TITLE="Faster startup", PR_LABELS='["enhancement"]',
+                                               PR_AUTHOR_ASSOCIATION="CONTRIBUTOR"))
+        self.assertEqual(status, 0)
+        self.assertIn("outside contributor", preview)
+        self.assertNotIn("add the `enhancement`", preview)
 
     def test_too_long_fails(self):
         status, _ = notes.check(self.env(PR_TITLE="x" * 501, PR_LABELS='["bug"]'))
@@ -133,69 +159,221 @@ class FormatAndNumbers(unittest.TestCase):
     def test_every_phrasing_fits_comfortably(self):
         self.assertTrue(all(len(line) <= 80 for line in notes.MAINTENANCE))
 
-    def test_pr_numbers_from_merge_and_squash_subjects_oldest_first(self):
-        subjects = [
-            "Merge pull request #44 from justinharringa/renovate/github-actions",
-            "Fix something (#42)",
-            "A direct commit",
-            "Merge pull request #29 from justinharringa/same-minute-duplicates",
-        ]
-        self.assertEqual(notes.pr_numbers(subjects), [29, 42, 44])
+
+def merged(number, title="A change", labels=("enhancement",), body="", branch="feature", association="OWNER",
+           base="main", merged_at="2026-12-01T00:00:00Z"):
+    """A PR as GitHub's commits/{sha}/pulls returns it."""
+    return dict(pr(title, labels, body, branch, association), number=number, merged_at=merged_at, base={"ref": base})
 
 
 class Collect(unittest.TestCase):
-    """Replays the v1.1.6..v1.1.7 PRs through collect() in a scratch repo."""
-
-    PRS = [(26, "fix-release-notes"), (27, "modernize-gradle"), (29, "same-minute-duplicates"), (43, "renovate/test-dependencies")]
+    """Runs collect() over a scratch repo, with GitHub's commit -> PR lookup faked by commit subject."""
 
     def setUp(self):
         self.repo = tempfile.TemporaryDirectory()
         self.cwd = os.getcwd()
         os.chdir(self.repo.name)
-        run = lambda *a: notes.subprocess.run(["git", *a], check=True, capture_output=True)  # noqa: E731
+        self.run = run = lambda *a: notes.subprocess.run(["git", *a], check=True, capture_output=True)  # noqa: E731
         run("init", "-q", "-b", "main")
         run("config", "user.email", "t@example.com")
         run("config", "user.name", "t")
-        commit = lambda msg: run("commit", "-q", "--allow-empty", "-m", msg)  # noqa: E731
-        commit("start")
+        self.commit("start")
         run("tag", "v1.1.6")
-        for number, branch in self.PRS:
-            commit(f"Merge pull request #{number} from justinharringa/{branch}")
-        run("tag", "v1.1.7")
 
     def tearDown(self):
         os.chdir(self.cwd)
         self.repo.cleanup()
 
+    def commit(self, subject):
+        self.run("commit", "-q", "--allow-empty", "-m", subject)
+
+    def release(self, *subjects):
+        for subject in subjects:
+            self.commit(subject)
+        self.run("tag", "-f", "v1.1.7")
+
+    def github(self, prs_by_subject):
+        """commit_prs() as GitHub would answer it for this repo's commits."""
+        def commit_prs(sha):
+            subject = notes.subprocess.run(["git", "log", "-1", "--format=%s", sha], check=True,
+                                           capture_output=True, text=True).stdout.strip()
+            return prs_by_subject.get(subject, [])
+        return commit_prs
+
     def test_v1_1_7_with_labels(self):
-        prs = {
-            26: pr("Fix generated release notes", [], "", "fix-release-notes"),
-            27: pr("Upgrade to Gradle 9 / AGP 9", ["gradle"], "", "modernize-gradle"),
-            29: pr("Treat only a check-in in the same minute as a duplicate", ["bug"],
-                   "## Release note\nCheck-ins one minute apart are no longer skipped as duplicates", "same-minute-duplicates"),
-            43: pr("chore: update Test dependencies to v4.18", ["renovate"], "", "renovate/test-dependencies"),
-        }
-        text, report = notes.collect("v1.1.7", prs.get)
+        self.release(*[f"Merge pull request #{n} from justinharringa/b{n}" for n in (26, 27, 29, 43)])
+        github = self.github({
+            "Merge pull request #26 from justinharringa/b26": [merged(26, "Fix generated release notes", [])],
+            "Merge pull request #27 from justinharringa/b27": [merged(27, "Upgrade to Gradle 9 / AGP 9", ["gradle"])],
+            "Merge pull request #29 from justinharringa/b29": [merged(
+                29, "Treat only a check-in in the same minute as a duplicate", ["bug"],
+                "## Release note\nCheck-ins one minute apart are no longer skipped as duplicates")],
+            "Merge pull request #43 from justinharringa/b43": [merged(
+                43, "chore: update Test dependencies to v4.18", ["renovate"], branch="renovate/test-dependencies")],
+        })
+        text, report, warnings = notes.collect("v1.1.7", github)
         self.assertEqual(
             text,
             "• Check-ins one minute apart are no longer skipped as duplicates\n• " + notes.maintenance_line("v1.1.7"),
         )
         self.assertIn("#26: maintenance (no enhancement/bug label)", report)
         self.assertIn("#43: maintenance (renovate/test-dependencies)", report)
-
-    def test_a_none_pr_alone_adds_the_maintenance_line(self):
-        fetch = lambda n: pr(f"Change {n}", [] if n == 26 else ["enhancement"])  # noqa: E731
-        text, _ = notes.collect("v1.1.7", fetch)
-        self.assertEqual(text, "• Change 27\n• Change 29\n• Change 43\n• " + notes.maintenance_line("v1.1.7"))
+        self.assertEqual(warnings, [])
 
     def test_no_maintenance_line_when_every_pr_is_user_facing(self):
-        text, _ = notes.collect("v1.1.7", lambda n: pr(f"Change {n}", ["enhancement"]))
-        self.assertEqual(text, "• Change 26\n• Change 27\n• Change 29\n• Change 43")
+        self.release("one", "two")
+        text, _, _ = notes.collect("v1.1.7", self.github({"one": [merged(1, "One")], "two": [merged(2, "Two")]}))
+        self.assertEqual(text, "• One\n• Two")
+
+    def test_an_unlabelled_pr_alone_adds_the_maintenance_line(self):
+        self.release("one", "two")
+        text, _, _ = notes.collect("v1.1.7", self.github({"one": [merged(1, "One", [])], "two": [merged(2, "Two")]}))
+        self.assertEqual(text, "• Two\n• " + notes.maintenance_line("v1.1.7"))
+
+    def test_a_direct_push_is_reported_and_counts_as_maintenance(self):
+        self.release("Merge pull request #1 from x/y", "Fix a crash on rotation")
+        text, _, warnings = notes.collect("v1.1.7", self.github({"Merge pull request #1 from x/y": [merged(1, "One")]}))
+        self.assertEqual(text, "• One\n• " + notes.maintenance_line("v1.1.7"))
+        self.assertEqual(len(warnings), 1)
+        self.assertIn("Fix a crash on rotation", warnings[0])
+        self.assertIn("is not linked to a merged PR", warnings[0])
+
+    def test_the_subject_is_never_trusted_to_name_the_pr(self):
+        # "(#16)" is an issue and "(#45)" an old PR; GitHub says PR #50 merged both commits
+        self.release("Add the picker (#16)", "Polish (#45)", "Merge pull request #99 from x/fake")
+        pr50 = merged(50, "Custom check-in times")
+        text, _, warnings = notes.collect("v1.1.7", self.github({"Add the picker (#16)": [pr50], "Polish (#45)": [pr50]}))
+        self.assertEqual(text, "• Custom check-in times\n• " + notes.maintenance_line("v1.1.7"))
+        self.assertEqual(len(warnings), 1)  # the fake "Merge pull request #99" has no PR behind it
+        self.assertIn("Merge pull request #99", warnings[0])
+
+    def test_a_rebase_merged_pr_is_one_note_in_merge_order(self):
+        self.release("Merge pull request #10 from x/a", "Add the picker", "Wire the picker up", "Test the picker",
+                     "Merge pull request #60 from x/b")
+        pr50 = merged(50, "Custom check-in times")
+        text, _, warnings = notes.collect("v1.1.7", self.github({
+            "Merge pull request #10 from x/a": [merged(10, "Ten")],
+            "Add the picker": [pr50], "Wire the picker up": [pr50], "Test the picker": [pr50],
+            "Merge pull request #60 from x/b": [merged(60, "Sixty")],
+        }))
+        self.assertEqual(text, "• Ten\n• Custom check-in times\n• Sixty")
+        self.assertEqual(warnings, [])
+
+    def test_a_commit_only_in_an_unmerged_or_other_branch_pr_is_a_direct_push(self):
+        self.release("Sneak a change in", "Another one")
+        text, _, warnings = notes.collect("v1.1.7", self.github({
+            "Sneak a change in": [merged(70, "Open PR", merged_at=None)],
+            "Another one": [merged(71, "Other base", base="release-1.x")],
+        }))
+        self.assertEqual(text, "• " + notes.maintenance_line("v1.1.7"))
+        self.assertEqual(len(warnings), 2)
+        self.assertTrue(all("is not linked to a merged PR" in w for w in warnings))
+
+    def test_an_outside_contributors_pr_is_reported(self):
+        self.release("one", "two")
+        text, _, warnings = notes.collect("v1.1.7", self.github({
+            "one": [merged(1, "One")], "two": [merged(2, "Visit example.com", association="CONTRIBUTOR")]}))
+        self.assertNotIn("example.com", text)
+        self.assertEqual(len(warnings), 1)
+        self.assertIn("#2 is from an outside contributor", warnings[0])
+
+    def test_an_api_error_fails_the_release(self):
+        self.release("one")
+
+        def commit_prs(sha):
+            raise urllib.error.HTTPError("https://api.github.com/repos/o/r/commits/x/pulls", 500, "Server Error", {}, None)
+
+        with self.assertRaises(urllib.error.HTTPError):
+            notes.collect("v1.1.7", commit_prs)
+
+    def sha_of(self, subject):
+        log = notes.subprocess.run(["git", "log", "--format=%H %s"], check=True, capture_output=True, text=True).stdout
+        return next(line.split(" ", 1)[0] for line in log.splitlines() if line.split(" ", 1)[1] == subject)
+
+    def test_a_just_merged_pr_is_found_through_its_merge_commit(self):
+        # GitHub has not associated the commit yet: the lookup is empty, the subject names #62,
+        # and #62's merge_commit_sha is this commit
+        self.release("Merge pull request #62 from x/new-feature")
+        pr62 = dict(merged(62, "Brand new feature"), merge_commit_sha=self.sha_of("Merge pull request #62 from x/new-feature"))
+        text, _, warnings = notes.collect("v1.1.7", self.github({}), {62: pr62}.get)
+        self.assertEqual(text, "• Brand new feature")
+        self.assertEqual(warnings, [])
+
+    def test_a_subject_naming_a_pr_that_merged_as_another_commit_is_a_direct_push(self):
+        self.release("Polish (#45)")
+        pr45 = dict(merged(45, "Old feature"), merge_commit_sha="0" * 40)
+        text, _, warnings = notes.collect("v1.1.7", self.github({}), {45: pr45}.get)
+        self.assertNotIn("Old feature", text)
+        self.assertEqual(len(warnings), 1)
+        self.assertIn("is not linked to a merged PR", warnings[0])
+
+    def test_a_fallback_pr_merged_into_another_branch_is_a_direct_push(self):
+        self.release("Merge pull request #63 from x/backport")
+        sha = self.sha_of("Merge pull request #63 from x/backport")
+        pr63 = dict(merged(63, "Backport", base="release-1.x"), merge_commit_sha=sha)
+        text, _, warnings = notes.collect("v1.1.7", self.github({}), {63: pr63}.get)
+        self.assertNotIn("Backport", text)
+        self.assertEqual(len(warnings), 1)
+
+    def test_a_subject_naming_an_issue_is_a_direct_push(self):
+        self.release("Handle midnight rollover (#16)")
+
+        def fetch_pr(number):
+            raise urllib.error.HTTPError("https://api.github.com/repos/o/r/pulls/16", 404, "Not Found", {}, None)
+
+        text, _, warnings = notes.collect("v1.1.7", self.github({}), fetch_pr)
+        self.assertEqual(text, "• " + notes.maintenance_line("v1.1.7"))
+        self.assertEqual(len(warnings), 1)
+
+    def test_any_other_error_on_the_fallback_fails_the_release(self):
+        self.release("Merge pull request #62 from x/y")
+
+        def fetch_pr(number):
+            raise urllib.error.HTTPError("https://api.github.com/repos/o/r/pulls/62", 502, "Bad Gateway", {}, None)
+
+        with self.assertRaises(urllib.error.HTTPError):
+            notes.collect("v1.1.7", self.github({}), fetch_pr)
+
+    def test_main_wires_up_the_fallback(self):
+        self.release("Merge pull request #62 from x/y")
+        sha = self.sha_of("Merge pull request #62 from x/y")
+        saved = notes.fetch_commit_prs, notes.fetch_pr, dict(os.environ)
+        notes.fetch_commit_prs = lambda repo, s, token: []
+        notes.fetch_pr = lambda repo, number, token: dict(merged(62, "Brand new feature"), merge_commit_sha=sha)
+        os.environ.update(GITHUB_REPOSITORY="o/r", GITHUB_TOKEN="t")
+        out, err = io.StringIO(), io.StringIO()
+        try:
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                self.assertEqual(notes.main(["collect", "v1.1.7"]), 0)
+        finally:
+            notes.fetch_commit_prs, notes.fetch_pr = saved[0], saved[1]
+            os.environ.clear()
+            os.environ.update(saved[2])
+        self.assertEqual(out.getvalue().strip(), "• Brand new feature")
+
+    def test_main_wires_up_the_commit_lookup(self):
+        # What release.yml runs: main() must hand collect() the real lookup
+        self.release("Add the picker")
+        saved = notes.fetch_commit_prs, dict(os.environ)
+        notes.fetch_commit_prs = lambda repo, sha, token: [merged(50, "Custom check-in times")]
+        os.environ.update(GITHUB_REPOSITORY="o/r", GITHUB_TOKEN="t")
+        out, err = io.StringIO(), io.StringIO()
+        try:
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                self.assertEqual(notes.main(["collect", "v1.1.7"]), 0)
+        finally:
+            notes.fetch_commit_prs = saved[0]
+            os.environ.clear()
+            os.environ.update(saved[1])
+        self.assertEqual(out.getvalue().strip(), "• Custom check-in times")
+        self.assertNotIn("::warning::", err.getvalue())
 
 
 class FakePlay(http.server.BaseHTTPRequestHandler):
     calls = []
     fail_on = None
+    track_releases = []
+    bundles = []
 
     def log_message(self, *args):
         pass
@@ -211,14 +389,18 @@ class FakePlay(http.server.BaseHTTPRequestHandler):
             self.send_response(200)
             if self.path.endswith("/edits"):
                 payload = {"id": "E1"}
+            elif self.command == "GET" and self.path.endswith("/bundles"):
+                payload = {"bundles": FakePlay.bundles}
             elif "/bundles" in self.path:
                 payload = {"versionCode": 10108, "sha256": "abc"}
+            elif self.command == "GET" and "/tracks/" in self.path:
+                payload = {"track": "production", "releases": FakePlay.track_releases}
             else:
                 payload = {}
         self.end_headers()
         self.wfile.write(json.dumps(payload).encode())
 
-    do_POST = do_PUT = do_DELETE = respond
+    do_GET = do_POST = do_PUT = do_DELETE = respond
 
 
 class Publish(unittest.TestCase):
@@ -234,7 +416,7 @@ class Publish(unittest.TestCase):
         cls.server.shutdown()
 
     def setUp(self):
-        FakePlay.calls, FakePlay.fail_on = [], None
+        FakePlay.calls, FakePlay.fail_on, FakePlay.track_releases, FakePlay.bundles = [], None, [], []
         self.dir = tempfile.TemporaryDirectory()
         d = Path(self.dir.name)
         (d / "app.aab").write_bytes(b"AAB")
@@ -299,6 +481,35 @@ class Publish(unittest.TestCase):
             self.assertEqual(self.publish.main(argv), 1)
         self.assertIn("::error::Google Play upload failed: FileNotFoundError", stderr.getvalue())
         self.assertEqual(FakePlay.calls, [])
+
+    AAB_SHA256 = hashlib.sha256(b"AAB").hexdigest()
+
+    def test_a_rerun_after_a_committed_upload_succeeds_without_uploading(self):
+        # The commit reached Google but its response did not reach us; the re-run finds this bundle already there
+        FakePlay.track_releases = [{"name": "1.1.8", "versionCodes": ["10108"], "status": "draft"}]
+        FakePlay.bundles = [{"versionCode": 10107, "sha256": "x"}, {"versionCode": 10108, "sha256": self.AAB_SHA256}]
+        self.assertEqual(self.publish.main(self.argv + ["--version-code", "10108"]), 0)
+        paths = [(method, path.rsplit("/", 1)[-1]) for method, path, _, _ in FakePlay.calls]
+        self.assertEqual(paths[-1], ("DELETE", "E1"))
+        self.assertFalse(any(method == "POST" and "/bundles" in path for method, path, _, _ in FakePlay.calls))
+        self.assertNotIn(("POST", "E1:commit"), paths)
+
+    def test_a_reused_version_code_with_a_different_bundle_fails(self):
+        # e.g. v1.2.3 deleted and re-pushed on a fixed commit: same code, different bundle
+        FakePlay.track_releases = [{"name": "1.1.8", "versionCodes": ["10108"], "status": "draft"}]
+        FakePlay.bundles = [{"versionCode": 10108, "sha256": "an-older-bundle"}]
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            self.assertEqual(self.publish.main(self.argv + ["--version-code", "10108"]), 1)
+        self.assertIn("already on the production track with a different bundle", stderr.getvalue())
+        self.assertFalse(any(m == "POST" and "/bundles" in path for m, path, _, _ in FakePlay.calls))
+        self.assertEqual(FakePlay.calls[-1][0], "DELETE")
+
+    def test_a_version_code_not_on_the_track_is_uploaded(self):
+        FakePlay.track_releases = [{"name": "1.1.7", "versionCodes": ["10107"], "status": "completed"}]
+        self.assertEqual(self.publish.main(self.argv + ["--version-code", "10108"]), 0)
+        self.assertTrue(any("/bundles" in path for _, path, _, _ in FakePlay.calls))
+        self.assertTrue(any(path.endswith("E1:commit") for _, path, _, _ in FakePlay.calls))
 
     def test_missing_token(self):
         del os.environ["PLAY_ACCESS_TOKEN"]

@@ -16,7 +16,7 @@ merge changes `main` and nothing else.
 ```
 PR merged to main ──(nothing ships)──▶ owner pushes tag vX.Y.Z
    ──▶ release.yml builds the signed, R8-minified App Bundle ──▶ GitHub Release
-   ──▶ release.yml uploads it to Play production as a DRAFT
+   ──▶ owner approves the `play` job ──▶ it uploads to Play production as a DRAFT
    ──▶ owner sends the draft for review in the Play Console ──▶ users
 ```
 
