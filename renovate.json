@@ -57,6 +57,17 @@
       ]
     },
     {
+      "description": "The Kotlin Gradle plugin (`id 'org.jetbrains.kotlin.jvm' version '…'` in the root build.gradle). Its own PR, with a note, because it moves more than the line suggests: the plugin is applied only to libraries/timecalc, but the Android Gradle Plugin's built-in Kotlin uses the newer of its own Kotlin Gradle plugin and this one, so the bump also changes the compiler for the app module and the kotlin-stdlib that ships in the app. Each Kotlin release names the Gradle and AGP versions it supports. ANNOTATE, never suppress: nothing here delays or hides an update.",
+      "matchManagers": ["gradle"],
+      "matchDepNames": ["org.jetbrains.kotlin.jvm"],
+      "groupName": "Kotlin",
+      "commitMessageTopic": "Kotlin",
+      "addLabels": ["gradle"],
+      "prBodyNotes": [
+        "This also moves the Kotlin compiler for the app module (AGP's built-in Kotlin uses the newer of its own Kotlin Gradle plugin and this one) and the kotlin-stdlib in the app. Check the new version's supported Gradle and AGP range against the pins (https://kotlinlang.org/docs/gradle-configure-project.html#apply-the-plugin)."
+      ]
+    },
+    {
       "description": "Test-only dependencies (JUnit, Robolectric, androidx.test) in one PR. They are exercised by the same `./gradlew test` run in android-build.yml and nothing about them ships in the app. Robolectric is the one to read notes for: each release names the Android SDK levels it supports, and `compileSdk` in mytime/build.gradle has to be inside that set or every Robolectric test fails to boot the framework.",
       "matchManagers": ["gradle"],
       "matchDepNames": [

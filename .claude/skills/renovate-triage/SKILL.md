@@ -5,8 +5,8 @@ description: Triage mytime's open Renovate PRs from evidence, not titles. Classi
 
 # Renovate Triage: mytime
 
-An Android app (Java, two Gradle modules: `:mytime` and `:libraries:timecalc`)
-built with the Android Gradle Plugin (AGP). `renovate.json` explains every
+An Android app (Kotlin since #30, with unit tests in Java; two Gradle modules:
+`:mytime` and `:libraries:timecalc`) built with the Android Gradle Plugin (AGP). `renovate.json` explains every
 grouping rule in its `description` fields; read it once before the first
 triage. It mirrors untappd-backup's skill, because the shape is the same: a
 merge changes `main` and nothing else.
@@ -55,8 +55,11 @@ ruleset was created. Do not work around it: notify the owner with the PR.
   (`minifyEnabled`, `shrinkResources` in `mytime/build.gradle`) now run on every
   PR, and a failure shows before merge. What the step cannot show is whether a
   *minified* app still behaves: R8 can strip a class that only reflection
-  reaches, and no test runs the minified build. An AGP bump or a Guava bump can
-  still change what R8 keeps.
+  reaches, and no test runs the minified build. An AGP or Kotlin bump brings a
+  new R8 or compiler, and an `androidx.activity` or `kotlinx-coroutines-android`
+  bump brings new library code and new R8 rules of its own, so any of them can
+  still change what R8 keeps. `mytime/proguard-rules.txt` has no rules (#69):
+  the app relies on the rules those libraries ship.
 - **The real signing key.** The release step signs with a throwaway key made in
   the job. Only `release.yml` decodes the upload keystore.
 - **`softprops/action-gh-release` and `google-github-actions/auth`.** Both
@@ -75,6 +78,7 @@ answers. A URL that does not is an **environment gap**, not a property of any PR
 bad=0
 for u in https://developer.android.com/build/releases/gradle-plugin \
          https://docs.gradle.org/ \
+         https://kotlinlang.org/docs/gradle-configure-project.html \
          https://raw.githubusercontent.com/ \
          https://api.github.com/; do
   c=$(curl -sS -m 12 -o /dev/null -w '%{http_code}' "$u" 2>/dev/null) || true
@@ -143,13 +147,30 @@ its own PR, labelled `major-update`.
 
 | Bucket | Recognise by | Triage does |
 |---|---|---|
-| **Ask first** | any `major-update` PR (all action majors arrive as one grouped `GitHub Actions (major)` PR); the **JDK (setup-java)** group at any version; **Android Gradle Plugin minor** (9.4 → 9.5); any PR that changes the **version** of `softprops/action-gh-release` or `google-github-actions/auth` (release-only, never exercised by a PR); a Renovate config-migration PR (`renovate.json` edits); a Gradle wrapper PR that changes `gradle-wrapper.jar` (Phase 3); any PR touching a file other than the ones listed in Phase 3 | Gather the evidence (Phase 2), then notify. Do not merge |
-| **Candidate LOW RISK** | **Gradle wrapper** minor or patch; **Android Gradle Plugin** patch; **Guava** minor or patch (always `-android`); **Test dependencies** minor or patch (JUnit, Robolectric, androidx.test); **GitHub Actions** `Pin dependencies` and digest refreshes (the version comment stays the same, but a floating `@vN` can move to a commit with new behaviour, as #44 did on 2026-11-14: read the commit, not just the comment); `security` PRs | Apply the rubric |
+| **Ask first** | any `major-update` PR (all action majors arrive as one grouped `GitHub Actions (major)` PR); the **JDK (setup-java)** group at any version; **Android Gradle Plugin minor** (9.4 → 9.5); **Kotlin minor** (2.5 → 2.6); **`androidx.activity`** or **`kotlinx-coroutines-android`** minor; any PR that changes the **version** of `softprops/action-gh-release` or `google-github-actions/auth` (release-only, never exercised by a PR); a Renovate config-migration PR (`renovate.json` edits); a Gradle wrapper PR that changes `gradle-wrapper.jar` (Phase 3); any PR touching a file other than the ones listed in Phase 3 | Gather the evidence (Phase 2), then notify. Do not merge |
+| **Candidate LOW RISK** | **Gradle wrapper** minor or patch; **Android Gradle Plugin** patch; **Kotlin** patch (2.5.0 → 2.5.20); **`androidx.activity`** or **`kotlinx-coroutines-android`** patch; **Test dependencies** minor or patch (JUnit, Robolectric, androidx.test); **GitHub Actions** `Pin dependencies` and digest refreshes (the version comment stays the same, but a floating `@vN` can move to a commit with new behaviour, as #44 did on 2026-11-14: read the commit, not just the comment); `security` PRs | Apply the rubric |
 
 Why AGP minors are Ask first while patches are candidates: a minor can raise
 the minimum Gradle, deprecate DSL the modules use, and ships a new R8 whose keep
 behaviour no test exercises. A patch keeps all three. (Since #47 the release
 bundle is built on every PR, so a new R8 at least has to build.)
+
+The same split applies to what ships inside the app since #30:
+
+- **Kotlin** is the `org.jetbrains.kotlin.jvm` plugin line in the root
+  `build.gradle`. It is applied only to `timecalc`, but AGP's built-in Kotlin
+  uses the newer of its own Kotlin Gradle plugin and this one, so the bump also
+  moves the compiler for `:mytime` and the `kotlin-stdlib` in the app. A minor
+  is a new compiler with its own supported Gradle and AGP range.
+- **`androidx.activity`** is the activity's base class (`ComponentActivity`):
+  lifecycle, saved state and Back handling. The Robolectric tests cover launch,
+  recreation and reopening, not a device or predictive Back.
+- **`kotlinx-coroutines-android`** runs every database call and the main-thread
+  hand-back. Under R8 its main dispatcher is found through rules the library
+  ships, which only the minified app exercises.
+
+A patch of any of the three is a candidate; a minor is Ask first, because the
+part most likely to change is the part no check runs.
 
 The first wave, opened 2026-11-09 within minutes of `renovate.json` landing,
 classifies as:
@@ -157,7 +178,7 @@ classifies as:
 | PR | Bucket | Why |
 |---|---|---|
 | #35 Pin dependencies | Candidate | digest pins at the current `@v4`/`@v1`, both workflows |
-| #37 Guava 33.8.0 | Candidate | minor, `-android` in both modules |
+| #37 Guava 33.8.0 | Candidate | minor, `-android` in both modules (Guava was removed in #69; there is no Guava bucket now) |
 | #38 Gradle wrapper 9.9.0 | Candidate | minor |
 | #36 AGP 9.5.1 | Ask first | AGP minor |
 | #34 JDK 25 | Ask first | JDK group |
@@ -179,7 +200,10 @@ Renovate (`rebaseWhen: auto` rebases a conflicted PR).
    | Gradle wrapper | `https://docs.gradle.org/<version>/release-notes.html` (also `gradle/gradle` GitHub releases, tag `v<version>`) |
    | Android Gradle Plugin | `https://developer.android.com/build/releases/gradle-plugin`; older releases under `https://developer.android.com/build/releases/past-releases` |
    | AGP ↔ Gradle compatibility | `https://developer.android.com/build/releases/gradle-plugin#updating-gradle` |
-   | Guava | `google/guava` GitHub releases, tag `v<version>` (no `-android` suffix) |
+   | Kotlin | `JetBrains/kotlin` GitHub releases, tag `v<version>` |
+   | Kotlin ↔ Gradle and AGP compatibility | the table under *Apply the plugin* on `https://kotlinlang.org/docs/gradle-configure-project.html` |
+   | androidx.activity | `https://developer.android.com/jetpack/androidx/releases/activity` |
+   | kotlinx.coroutines | `Kotlin/kotlinx.coroutines` GitHub releases, tag `<version>` (no `v`) |
    | Robolectric | `robolectric/robolectric` GitHub releases, tag `robolectric-<version>` |
    | androidx.test | `https://developer.android.com/jetpack/androidx/releases/test` |
    | JUnit 4 | `junit-team/junit4` (dormant; a 4.x release would be news in itself) |
@@ -210,8 +234,20 @@ Renovate (`rebaseWhen: auto` rebases a conflicted PR).
      `mytime/build.gradle` must be in the set, or every Robolectric test fails
      to boot the framework (the `build` check catches this, so read it to
      explain a red run, not to predict one).
-   - **Guava**: removals in the classes the app uses
-     (`grep -rn 'com.google.common' mytime/src libraries/timecalc/src`).
+   - **Kotlin**: the Gradle and AGP range in the compatibility table. The
+     new version's *minimum* Gradle and AGP must not be above the pins. Its
+     *maximum* is the newest it was tested with, not a limit: on 2026-12-20
+     the table gave Kotlin 2.5.0 Gradle up to 9.8.1 and AGP up to 9.4.1 while
+     this repo built green on Gradle 9.9.4 and AGP 9.5.3. So report a pin above
+     the maximum, and let `build` decide. Also read for deprecations that
+     became errors, and for the minimum Kotlin of `kotlinx-coroutines-android`.
+   - **androidx.activity**: a raised minimum `compileSdk` or AGP (the `build`
+     check fails on that, so read it to explain a red run), changes to
+     `ComponentActivity`'s Back handling or lifecycle, and new transitive
+     libraries (they can add components to the merged manifest).
+   - **kotlinx.coroutines**: the Kotlin version it needs (compare with the
+     root `build.gradle`), and changes to `Dispatchers.Main`,
+     `limitedParallelism` or the library's R8 rules.
 
 ## Phase 3: LOW RISK rubric
 
@@ -257,8 +293,9 @@ gh api -X PUT repos/$R/pulls/<n>/merge -f merge_method=merge -f sha=<head-you-re
 
 In a routine, the same `gh api` call, which is the routine's own. The `sha`
 pin refuses the merge if Renovate pushed after you reviewed. Then run Phase 4 before the next merge:
-Guava and the test dependencies both edit `mytime/build.gradle`, so a second
-merge on top of an unverified first one loses attribution and can conflict.
+the app's dependencies and the test dependencies both edit `mytime/build.gradle`,
+so a second merge on top of an unverified first one loses attribution and can
+conflict.
 
 ## Phase 4: Verify a merge (about 3 minutes later)
 
@@ -277,9 +314,10 @@ fix forward from triage.
 
 **What Phase 4 cannot verify:** that the minified app behaves (R8, shrinking)
 and the real signing key and Play upload. The release bundle itself is built on
-every PR and on the merge commit (#47). For an AGP or Guava merge, the report
-says so, and the owner's next release is the first real test of the minified
-app. That is a known gap, not a reason to hold every AGP patch.
+every PR and on the merge commit (#47). For an AGP, Kotlin, `androidx.activity`
+or `kotlinx-coroutines-android` merge, the report says so, and the owner's next
+release is the first real test of the minified app. That is a known gap, not a
+reason to hold every patch.
 
 ## Unattended (routine) mode
 
@@ -326,7 +364,7 @@ See *What counts as new* for the Monday digest and for environment gaps.
 
 For each PR: number, title, bucket, decision (merged / held / ask), and one or
 two lines of evidence. For merges, the Phase 4 run ID, plus "minified app not
-exercised" for AGP and Guava. Finish with how far `main` is ahead of the newest
+exercised" for AGP, Kotlin, `androidx.activity` and `kotlinx-coroutines-android`. Finish with how far `main` is ahead of the newest
 tag: `gh api repos/$R/compare/<tag>...main --jq .ahead_by`.
 
 ## Known characteristics
@@ -346,3 +384,11 @@ tag: `gh api repos/$R/compare/<tag>...main --jq .ahead_by`.
   wrapper 9.9.1) was held because it changes `gradle-wrapper.jar`, per Phase 3.
   It had been open since 2026-11-10 and sat unannounced because the old rule only
   notified on the day a PR opened; the Monday digest now covers that.
+- **2026-12-20, Kotlin migration (#30, PRs #64 to #69).** The app's sources are
+  Kotlin; the tests are still Java. Guava and its `renovate.json` rule are gone,
+  so the Guava notes above are history. New pins: the `org.jetbrains.kotlin.jvm`
+  plugin (2.5.0, grouped as **Kotlin**), `androidx.activity:activity` 1.13.1 and
+  `kotlinx-coroutines-android` 1.11.0, the last two ungrouped. `androidx.activity`
+  brings `androidx.core`, `lifecycle` and others in transitively, at the versions
+  it asks for; Renovate does not see those. The buckets for the three were
+  written with the migration and have not met a real PR yet.
