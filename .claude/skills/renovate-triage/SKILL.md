@@ -147,8 +147,8 @@ its own PR, labelled `major-update`.
 
 | Bucket | Recognise by | Triage does |
 |---|---|---|
-| **Ask first** | any `major-update` PR (all action majors arrive as one grouped `GitHub Actions (major)` PR); the **JDK (setup-java)** group at any version; **Android Gradle Plugin minor** (9.4 → 9.5); **Kotlin minor** (2.5 → 2.6) or **tooling release** (any bump that crosses to a `x.y.20`, such as 2.5.0 or 2.5.10 → 2.5.20: Renovate calls it a patch, but it carries compiler and standard-library features); **`androidx.activity`** or **`kotlinx-coroutines-android`** minor; any PR that changes the **version** of `softprops/action-gh-release` or `google-github-actions/auth` (release-only, never exercised by a PR); a Renovate config-migration PR (`renovate.json` edits); a Gradle wrapper PR that changes `gradle-wrapper.jar` (Phase 3); any PR touching a file other than the ones listed in Phase 3 | Gather the evidence (Phase 2), then notify. Do not merge |
-| **Candidate LOW RISK** | **Gradle wrapper** minor or patch; **Android Gradle Plugin** patch; **Kotlin** bug-fix release (2.5.0 → 2.5.10, 2.5.20 → 2.5.21); **`androidx.activity`** or **`kotlinx-coroutines-android`** patch; **Test dependencies** minor or patch (JUnit, Robolectric, androidx.test); **GitHub Actions** `Pin dependencies` and digest refreshes (the version comment stays the same, but a floating `@vN` can move to a commit with new behaviour, as #44 did on 2026-11-14: read the commit, not just the comment); `security` PRs | Apply the rubric |
+| **Ask first** | any `major-update` PR (all action majors arrive as one grouped `GitHub Actions (major)` PR); the **JDK (setup-java)** group at any version; **Android Gradle Plugin minor** (9.4 → 9.5); **Kotlin minor** (2.5 → 2.6) or **tooling release**: any bump whose range *includes* an `x.y.20`, judged from the version it starts at, not only the target (2.5.0 or 2.5.10 → 2.5.20, and also 2.5.0 → 2.5.21, which skips over it). Renovate calls these patches, but they carry compiler and standard-library features; an **AGP patch, or an `androidx.activity` or `kotlinx-coroutines-android` patch, that moves Kotlin**: it brings a Kotlin Gradle plugin or `kotlin-stdlib` that is a newer minor or tooling release than the `org.jetbrains.kotlin.jvm` pin (Phase 2 says how to check), because Gradle resolves the highest version anyone asks for, so the compiler or the app's standard library moves without a Kotlin PR; **`androidx.activity`** or **`kotlinx-coroutines-android`** minor; any PR that changes the **version** of `softprops/action-gh-release` or `google-github-actions/auth` (release-only, never exercised by a PR); a Renovate config-migration PR (`renovate.json` edits); a Gradle wrapper PR that changes `gradle-wrapper.jar` (Phase 3); any PR touching a file other than the ones listed in Phase 3 | Gather the evidence (Phase 2), then notify. Do not merge |
+| **Candidate LOW RISK** | **Gradle wrapper** minor or patch; **Android Gradle Plugin** patch; **Kotlin** bug-fix release, with both ends on the same side of `x.y.20` (2.5.0 → 2.5.10, 2.5.20 → 2.5.21); **`androidx.activity`** or **`kotlinx-coroutines-android`** patch; **Test dependencies** minor or patch (JUnit, Robolectric, androidx.test); **GitHub Actions** `Pin dependencies` and digest refreshes (the version comment stays the same, but a floating `@vN` can move to a commit with new behaviour, as #44 did on 2026-11-14: read the commit, not just the comment); `security` PRs | Apply the rubric |
 
 **Ask first wins.** A PR that fits both rows (a `security` PR that is also an
 AGP, Kotlin, `androidx.activity` or coroutines minor) is Ask first, and so is a
@@ -186,7 +186,10 @@ PR can carry a second artifact of the same family if one has been added.
 
 A patch of any of the three is a candidate; a minor is Ask first, because the
 part most likely to change is the part no check runs. Kotlin's `x.y.20`
-releases count as minors here for the same reason.
+releases count as minors here for the same reason, and so does any version
+range that passes through one. A patch of AGP or of either library can also
+move Kotlin itself, through the Kotlin Gradle plugin or `kotlin-stdlib` it
+depends on; that makes it Ask first too (Phase 2).
 
 The first wave, opened 2026-11-09 within minutes of `renovate.json` landing,
 classifies as:
@@ -242,7 +245,12 @@ Renovate (`rebaseWhen: auto` rebases a conflicted PR).
      `gradle/wrapper/gradle-wrapper.properties`), the minimum JDK (CI and
      `build.gradle` require 21), the minimum Kotlin Gradle plugin for built-in
      Kotlin (compare with the `org.jetbrains.kotlin.jvm` line), R8 or shrinker
-     changes, and DSL removals.
+     changes, and DSL removals. Also the Kotlin Gradle plugin the new AGP
+     *depends on*: read `kotlin-gradle-plugin` in its POM,
+     `https://dl.google.com/dl/android/maven2/com/android/tools/build/gradle/<version>/gradle-<version>.pom`.
+     Gradle uses the higher of that and the pin, so if the POM's is a newer
+     minor or tooling release than the `org.jetbrains.kotlin.jvm` line, the
+     PR moves the compiler for both modules: Ask first, even for a patch.
      For a **JDK bump**, also read the AGP row for the pinned version on
      https://developer.android.com/build/releases/gradle-plugin and the AGP
      issue list for the target JDK (AGP warned about JDK 25 in
@@ -265,7 +273,13 @@ Renovate (`rebaseWhen: auto` rebases a conflicted PR).
    - **androidx.activity**: a raised minimum `compileSdk` or AGP (the `build`
      check fails on that, so read it to explain a red run), changes to
      `ComponentActivity`'s Back handling or lifecycle, and new transitive
-     libraries (they can add components to the merged manifest).
+     libraries (they can add components to the merged manifest). Also the
+     `kotlin-stdlib` it, or a transitive AndroidX library it newly requires,
+     asks for: read the dependency lines in the POM at
+     `https://dl.google.com/dl/android/maven2/androidx/activity/activity/<version>/activity-<version>.pom`
+     (and in the `.module` file beside it, which can name newer versions).
+     A newer minor or tooling release than the `org.jetbrains.kotlin.jvm`
+     pin moves the app's standard library: Ask first, even for a patch.
    - **kotlinx.coroutines**: the Kotlin it was built with. The notes do not
      give a minimum; a release that moves to a newer Kotlin says "Kotlin was
      updated to 2.2.20" (1.11.0), and a release that keeps its Kotlin (1.10.1,
@@ -276,8 +290,11 @@ Renovate (`rebaseWhen: auto` rebases a conflicted PR).
      language release and older, and "most" from the next one, with no
      guarantee
      (https://kotlinlang.org/docs/kotlin-evolution-principles.html#evolving-the-binary-format).
-     Built with a language release newer than the pin, it fails the notes
-     line of Phase 3: ask, naming the Kotlin PR to merge before it. (`build`
+     Built with a language release or tooling release newer than the pin, it
+     fails the notes line of Phase 3: ask, naming the Kotlin PR to merge
+     before it. Its POM's `kotlin-stdlib` dependency
+     (`https://repo1.maven.org/maven2/org/jetbrains/kotlinx/kotlinx-coroutines-core-jvm/<version>/kotlinx-coroutines-core-jvm-<version>.pom`)
+     is the version Gradle will put in the app; read it rather than infer it. (`build`
      compiles the app against it, so a real mismatch is also red.) Also read for changes to `Dispatchers.Main`,
      `limitedParallelism` or the library's R8 rules.
 
@@ -288,6 +305,10 @@ that failed.
 
 - [ ] Bucket is *Candidate LOW RISK*
 - [ ] Notes read (Phase 2), with nothing breaking that this app uses
+- [ ] Kotlin moves by at most a bug-fix release: the PR brings no Kotlin Gradle
+      plugin or `kotlin-stdlib` that is a newer minor or tooling release than
+      the `org.jetbrains.kotlin.jvm` pin, whatever the PR is named (Phase 2:
+      the AGP, `androidx.activity` and coroutines POMs)
 - [ ] `build` is **SUCCESS on the current head SHA**. Pending is not success,
       and nothing on GitHub will stop a merge on red
 - [ ] For a Gradle wrapper or AGP PR: the notes show the pinned AGP supports
