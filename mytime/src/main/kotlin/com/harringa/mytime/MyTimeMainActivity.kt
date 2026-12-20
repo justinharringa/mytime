@@ -1,0 +1,121 @@
+package com.harringa.mytime
+
+import android.os.Bundle
+import android.util.Log
+import android.view.View
+import android.widget.Button
+import android.widget.ListView
+import android.widget.TimePicker
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.lifecycle.lifecycleScope
+import com.harringa.mytime.repository.CheckInContentProvider
+import com.harringa.mytime.view.CheckInAdapter
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+private const val TAG = "MyTimeMainActivity"
+
+private const val RELOAD_DEBOUNCE_MILLIS = 100L
+
+// Same format as the check-in times in the list
+private val CHECK_IN_TIME_FORMATTER = DateTimeFormatter.ofPattern("HH:mm")
+
+// One thread at a time for the whole process, so database work runs in order even across
+// activity recreation (e.g. a save started just before rotation finishes before the new activity
+// reloads the list)
+private val databaseDispatcher = Dispatchers.IO.limitedParallelism(1)
+
+// For saves. A save belongs to the process, not to the activity that started it: it still
+// happens if the activity is destroyed first, and a failure reaches the uncaught exception
+// handler (and crash reporting) even then.
+private val saveScope = CoroutineScope(SupervisorJob() + databaseDispatcher)
+
+class MyTimeMainActivity : ComponentActivity() {
+
+    private lateinit var checkInContentProvider: CheckInContentProvider
+    private lateinit var checkInList: ListView
+    private lateinit var timePicker: TimePicker
+    private var reload: Job? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(R.layout.activity_main)
+
+        checkInContentProvider = CheckInContentProvider.getInstance(this)
+
+        findViewById<Button>(R.id.checkIn).setOnClickListener(::checkIn)
+        checkInList = findViewById(R.id.checkInListView)
+        timePicker = findViewById(R.id.timePicker)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        updateCheckInList()
+        val now = LocalDateTime.now()
+        timePicker.hour = now.hour
+        timePicker.minute = now.minute
+    }
+
+    private fun checkIn(button: View) {
+        Log.d(TAG, "Clicked... ")
+
+        // Prevent rapid button clicks
+        button.isEnabled = false
+
+        val newTime = LocalDateTime.now()
+            .withHour(timePicker.hour)
+            .withMinute(timePicker.minute)
+            .withSecond(0)
+            .withNano(0)
+
+        Log.d(TAG, "Saving $newTime")
+
+        val saved = CompletableDeferred<Boolean>()
+        // A local, so the save does not hold on to the activity
+        val provider = checkInContentProvider
+        saveScope.launch { saved.complete(provider.saveCheckIn(newTime)) }
+
+        // Cancelled with the activity, so nothing below touches a destroyed activity
+        lifecycleScope.launch {
+            val wasSaved = saved.await()
+            if (!wasSaved) {
+                // Show message for duplicate check-in
+                Toast.makeText(
+                    this@MyTimeMainActivity,
+                    getString(
+                        R.string.duplicateCheckInMessage,
+                        newTime.format(CHECK_IN_TIME_FORMATTER),
+                    ),
+                    Toast.LENGTH_SHORT,
+                ).show()
+            }
+            updateCheckInList()
+            // Re-enable button after operation completes
+            button.isEnabled = true
+        }
+    }
+
+    // Reloads the list shortly, once however often it is asked to in the meantime
+    private fun updateCheckInList() {
+        reload?.cancel()
+        reload = lifecycleScope.launch {
+            delay(RELOAD_DEBOUNCE_MILLIS)
+            // groupBy keeps the order of the check-ins, so the newest day comes first
+            val checkInsByDate = withContext(databaseDispatcher) {
+                checkInContentProvider.getAll().groupBy { it.toLocalDate() }
+            }
+            if (!isFinishing) {
+                checkInList.adapter = CheckInAdapter(this@MyTimeMainActivity, checkInsByDate)
+            }
+        }
+    }
+}
