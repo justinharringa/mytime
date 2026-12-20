@@ -251,6 +251,65 @@ class Collect(unittest.TestCase):
         with self.assertRaises(urllib.error.HTTPError):
             notes.collect("v1.1.7", fetch)
 
+    def commit_prs_by_subject(self, mapping):
+        """commit_prs() for the scratch repo: subject of the commit -> PRs GitHub would return."""
+        def commit_prs(sha):
+            subject = notes.subprocess.run(["git", "log", "-1", "--format=%s", sha], check=True,
+                                           capture_output=True, text=True).stdout.strip()
+            return mapping.get(subject, [])
+        return commit_prs
+
+    def test_a_rebase_merged_pr_is_one_note_in_merge_order(self):
+        # Rebase-merged commits carry no "Merge pull request" or "(#N)" marker
+        self.retag_with("Add the picker", "Wire the picker up", "Test the picker",
+                        "Merge pull request #60 from justinharringa/later")
+        merged = dict(pr("Custom check-in times", ["enhancement"]), number=50, merged_at="2026-12-01T00:00:00Z",
+                      base={"ref": "main"})
+        commit_prs = self.commit_prs_by_subject({s: [merged] for s in
+                                                 ["Add the picker", "Wire the picker up", "Test the picker"]})
+        fetched = []
+
+        def fetch(number):
+            fetched.append(number)
+            return pr(f"Change {number}", ["enhancement"])
+
+        text, report, warnings = notes.collect("v1.1.7", fetch, commit_prs)
+        self.assertEqual(text, "• Change 26\n• Change 27\n• Change 29\n• Change 43\n• Custom check-in times\n• Change 60")
+        self.assertEqual(warnings, [])
+        self.assertNotIn(50, fetched)
+
+    def test_a_commit_only_in_an_unmerged_or_other_branch_pr_is_a_direct_push(self):
+        self.retag_with("Sneak a change in", "Another one")
+        open_pr = dict(pr("Open PR", ["enhancement"]), number=70, merged_at=None, base={"ref": "main"})
+        other_base = dict(pr("Other base", ["enhancement"]), number=71, merged_at="2026-12-01T00:00:00Z",
+                          base={"ref": "release-1.x"})
+        commit_prs = self.commit_prs_by_subject({"Sneak a change in": [open_pr], "Another one": [other_base]})
+        text, _, warnings = notes.collect("v1.1.7", lambda n: pr(f"Change {n}", ["enhancement"]), commit_prs)
+        self.assertNotIn("Open PR", text)
+        self.assertNotIn("Other base", text)
+        self.assertEqual(len(warnings), 2)
+        self.assertTrue(all("reached main without a PR" in w for w in warnings))
+
+    def test_main_wires_up_the_commit_lookup(self):
+        # What release.yml runs: the commit lookup must reach collect() from main()
+        self.retag_with("Add the picker")
+        merged = dict(pr("Custom check-in times", ["enhancement"]), number=50, merged_at="2026-12-01T00:00:00Z",
+                      base={"ref": "main"})
+        saved = notes.fetch_pr, notes.fetch_commit_prs, dict(os.environ)
+        notes.fetch_pr = lambda repo, number, token: pr(f"Change {number}", ["enhancement"])
+        notes.fetch_commit_prs = lambda repo, sha, token: [merged]
+        os.environ.update(GITHUB_REPOSITORY="o/r", GITHUB_TOKEN="t")
+        out, err = io.StringIO(), io.StringIO()
+        try:
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                self.assertEqual(notes.main(["collect", "v1.1.7"]), 0)
+        finally:
+            notes.fetch_pr, notes.fetch_commit_prs = saved[0], saved[1]
+            os.environ.clear()
+            os.environ.update(saved[2])
+        self.assertIn("• Custom check-in times", out.getvalue())
+        self.assertNotIn("::warning::", err.getvalue())
+
     def test_an_outside_contributors_pr_is_reported(self):
         prs = {n: pr(f"Change {n}", ["enhancement"]) for n in (26, 27, 29, 43)}
         prs[27] = pr("Visit example.com", ["enhancement"], association="CONTRIBUTOR")
