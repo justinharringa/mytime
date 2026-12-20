@@ -80,7 +80,9 @@ for u in https://developer.android.com/build/releases/gradle-plugin \
          https://docs.gradle.org/ \
          https://kotlinlang.org/docs/gradle-configure-project.html \
          https://raw.githubusercontent.com/ \
-         https://api.github.com/; do
+         https://api.github.com/ \
+         https://dl.google.com/dl/android/maven2/androidx/activity/activity/maven-metadata.xml \
+         https://maven-central.storage-download.googleapis.com/maven2/org/jetbrains/kotlinx/kotlinx-coroutines-core-jvm/maven-metadata.xml; do
   c=$(curl -sS -m 12 -o /dev/null -w '%{http_code}' "$u" 2>/dev/null) || true
   case "$c" in 2??|3??|4??) ;; *) echo "UNREACHABLE ($c) $u"; bad=1 ;; esac
 done
@@ -236,6 +238,11 @@ Renovate (`rebaseWhen: auto` rebases a conflicted PR).
    path, locally only: in a routine `gh api` refuses repos outside the session
    (403), so it cannot read upstream notes. **"Notes not read" is not an outcome:** if
    every route fails, report "notes unreachable" with each route tried.
+   **A POM the Kotlin check needs (step 4) that cannot be fetched** after one
+   retry a minute later is the same: report "POM unreachable" with each URL
+   tried. The PR is then Ask first, not merely held, so it is notified
+   (Unattended mode, item 1): a Kotlin move nobody could rule out goes to
+   the owner, never into a silent hold.
 
 4. What to look for, per dependency:
    - **Gradle**: removed or deprecated APIs the build scripts use
@@ -274,12 +281,16 @@ Renovate (`rebaseWhen: auto` rebases a conflicted PR).
      check fails on that, so read it to explain a red run), changes to
      `ComponentActivity`'s Back handling or lifecycle, and new transitive
      libraries (they can add components to the merged manifest). Also the
-     `kotlin-stdlib` it, or a transitive AndroidX library it newly requires,
-     asks for: read the dependency lines in the POM at
+     `kotlin-stdlib` the patch brings, which can come from activity itself or
+     from any AndroidX library under it: diff the dependency lines of the
+     old and new POM,
      `https://dl.google.com/dl/android/maven2/androidx/activity/activity/<version>/activity-<version>.pom`
-     (and in the `.module` file beside it, which can name newer versions).
-     A newer minor or tooling release than the `org.jetbrains.kotlin.jvm`
-     pin moves the app's standard library: Ask first, even for a patch.
+     (and the `.module` file beside it, which can name newer versions), and
+     for activity and **every dependency whose version changed** (core,
+     lifecycle, savedstate, ...), new or already there, read the
+     `kotlin-stdlib` in that version's POM on the same host. One newer
+     minor or tooling release than the `org.jetbrains.kotlin.jvm` pin moves
+     the app's standard library: Ask first, even for a patch.
    - **kotlinx.coroutines**: the Kotlin it was built with. The notes do not
      give a minimum; a release that moves to a newer Kotlin says "Kotlin was
      updated to 2.2.20" (1.11.0), and a release that keeps its Kotlin (1.10.1,
@@ -292,9 +303,12 @@ Renovate (`rebaseWhen: auto` rebases a conflicted PR).
      (https://kotlinlang.org/docs/kotlin-evolution-principles.html#evolving-the-binary-format).
      Built with a language release or tooling release newer than the pin, it
      fails the notes line of Phase 3: ask, naming the Kotlin PR to merge
-     before it. Its POM's `kotlin-stdlib` dependency
-     (`https://repo1.maven.org/maven2/org/jetbrains/kotlinx/kotlinx-coroutines-core-jvm/<version>/kotlinx-coroutines-core-jvm-<version>.pom`)
-     is the version Gradle will put in the app; read it rather than infer it. (`build`
+     before it. Its POM's `kotlin-stdlib` dependency is the version Gradle will
+     put in the app; read it rather than infer it, from Google's Maven
+     Central mirror,
+     `https://maven-central.storage-download.googleapis.com/maven2/org/jetbrains/kotlinx/kotlinx-coroutines-core-jvm/<version>/kotlinx-coroutines-core-jvm-<version>.pom`.
+     `repo1.maven.org` serves the same file but rate-limits sandboxes (HTTP
+     429, see *Known characteristics*). (`build`
      compiles the app against it, so a real mismatch is also red.) Also read for changes to `Dispatchers.Main`,
      `limitedParallelism` or the library's R8 rules.
 
