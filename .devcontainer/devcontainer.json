@@ -1,0 +1,11 @@
+{
+  "name": "mytime",
+  "build": {
+    "dockerfile": "Dockerfile",
+    // The Android build tools (aapt2 and friends) only ship for x86-64 Linux,
+    // so on an arm64 host (Apple Silicon) the container runs emulated.
+    "options": ["--platform=linux/amd64"]
+  },
+  "runArgs": ["--platform=linux/amd64"],
+  "remoteUser": "ubuntu"
+}
