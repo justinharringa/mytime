@@ -80,9 +80,7 @@ for u in https://developer.android.com/build/releases/gradle-plugin \
          https://docs.gradle.org/ \
          https://kotlinlang.org/docs/gradle-configure-project.html \
          https://raw.githubusercontent.com/ \
-         https://api.github.com/ \
-         https://dl.google.com/dl/android/maven2/androidx/activity/activity/maven-metadata.xml \
-         https://maven-central.storage-download.googleapis.com/maven2/org/jetbrains/kotlinx/kotlinx-coroutines-core-jvm/maven-metadata.xml; do
+         https://api.github.com/; do
   c=$(curl -sS -m 12 -o /dev/null -w '%{http_code}' "$u" 2>/dev/null) || true
   case "$c" in 2??|3??|4??) ;; *) echo "UNREACHABLE ($c) $u"; bad=1 ;; esac
 done
@@ -238,11 +236,10 @@ Renovate (`rebaseWhen: auto` rebases a conflicted PR).
    path, locally only: in a routine `gh api` refuses repos outside the session
    (403), so it cannot read upstream notes. **"Notes not read" is not an outcome:** if
    every route fails, report "notes unreachable" with each route tried.
-   **A POM the Kotlin check needs (step 4) that cannot be fetched** after one
-   retry a minute later is the same: report "POM unreachable" with each URL
-   tried. The PR is then Ask first, not merely held, so it is notified
-   (Unattended mode, item 1): a Kotlin move nobody could rule out goes to
-   the owner, never into a silent hold.
+   **A `build` log without a readable `Resolved Kotlin:` line** (step 5) is
+   handled the same way: report it, and the PR is Ask first, not merely
+   held, so it is notified (Unattended mode, item 1). A Kotlin move nobody
+   could rule out goes to the owner, never into a silent hold.
 
 4. What to look for, per dependency:
    - **Gradle**: removed or deprecated APIs the build scripts use
@@ -252,12 +249,10 @@ Renovate (`rebaseWhen: auto` rebases a conflicted PR).
      `gradle/wrapper/gradle-wrapper.properties`), the minimum JDK (CI and
      `build.gradle` require 21), the minimum Kotlin Gradle plugin for built-in
      Kotlin (compare with the `org.jetbrains.kotlin.jvm` line), R8 or shrinker
-     changes, and DSL removals. Also the Kotlin Gradle plugin the new AGP
-     *depends on*: read `kotlin-gradle-plugin` in its POM,
-     `https://dl.google.com/dl/android/maven2/com/android/tools/build/gradle/<version>/gradle-<version>.pom`.
-     Gradle uses the higher of that and the pin, so if the POM's is a newer
-     minor or tooling release than the `org.jetbrains.kotlin.jvm` line, the
-     PR moves the compiler for both modules: Ask first, even for a patch.
+     changes, and DSL removals. Also whether it moves Kotlin: an AGP that
+     depends on a newer Kotlin Gradle plugin than the pin moves the compiler
+     for both modules, since Gradle uses the higher. Read it from the
+     `Resolved Kotlin:` line (step 5), not the AGP POM.
      For a **JDK bump**, also read the AGP row for the pinned version on
      https://developer.android.com/build/releases/gradle-plugin and the AGP
      issue list for the target JDK (AGP warned about JDK 25 in
@@ -280,17 +275,11 @@ Renovate (`rebaseWhen: auto` rebases a conflicted PR).
    - **androidx.activity**: a raised minimum `compileSdk` or AGP (the `build`
      check fails on that, so read it to explain a red run), changes to
      `ComponentActivity`'s Back handling or lifecycle, and new transitive
-     libraries (they can add components to the merged manifest). Also the
-     `kotlin-stdlib` the patch brings, which can come from activity itself or
-     from any AndroidX library under it: diff the dependency lines of the
-     old and new POM,
-     `https://dl.google.com/dl/android/maven2/androidx/activity/activity/<version>/activity-<version>.pom`
-     (and the `.module` file beside it, which can name newer versions), and
-     for activity and **every dependency whose version changed** (core,
-     lifecycle, savedstate, ...), new or already there, read the
-     `kotlin-stdlib` in that version's POM on the same host. One newer
-     minor or tooling release than the `org.jetbrains.kotlin.jvm` pin moves
-     the app's standard library: Ask first, even for a patch.
+     libraries (they can add components to the merged manifest). Also whether
+     it moves `kotlin-stdlib` or `kotlinx-coroutines-core`, which it can do
+     from any level of its dependency tree (core, lifecycle, savedstate, and
+     JetBrains artifacts that live on Maven Central, not dl.google.com):
+     read the `Resolved Kotlin:` line (step 5) rather than walking POMs.
    - **kotlinx.coroutines**: the Kotlin it was built with. The notes do not
      give a minimum; a release that moves to a newer Kotlin says "Kotlin was
      updated to 2.2.20" (1.11.0), and a release that keeps its Kotlin (1.10.1,
@@ -303,14 +292,33 @@ Renovate (`rebaseWhen: auto` rebases a conflicted PR).
      (https://kotlinlang.org/docs/kotlin-evolution-principles.html#evolving-the-binary-format).
      Built with a language release or tooling release newer than the pin, it
      fails the notes line of Phase 3: ask, naming the Kotlin PR to merge
-     before it. Its POM's `kotlin-stdlib` dependency is the version Gradle will
-     put in the app; read it rather than infer it, from Google's Maven
-     Central mirror,
-     `https://maven-central.storage-download.googleapis.com/maven2/org/jetbrains/kotlinx/kotlinx-coroutines-core-jvm/<version>/kotlinx-coroutines-core-jvm-<version>.pom`.
-     `repo1.maven.org` serves the same file but rate-limits sandboxes (HTTP
-     429, see *Known characteristics*). (`build`
+     before it. The `kotlin-stdlib` it puts in the app is in the
+     `Resolved Kotlin:` line (step 5). (`build`
      compiles the app against it, so a real mismatch is also red.) Also read for changes to `Dispatchers.Main`,
      `limitedParallelism` or the library's R8 rules.
+
+5. **What Gradle resolved.** Since #77, the `build` job's step *Report
+   resolved Kotlin versions* logs one line, for example:
+
+   ```
+   Resolved Kotlin: kotlin-stdlib=2.5.0 kotlinx-coroutines-core=1.11.0 kotlin-gradle-plugin=2.5.0 (pin org.jetbrains.kotlin.jvm=2.5.0)
+   ```
+
+   It is Gradle's own answer for the release app, across the whole
+   dependency tree and the build classpath, so it catches a move several
+   levels down that no POM read would. Read it from the PR's `build` job and
+   from the latest push run on `main`:
+
+   ```bash
+   J=<job id of `build` on the PR head, or on main's latest push run>
+   gh api repos/$R/actions/jobs/$J/logs | grep -m1 -oE 'Resolved Kotlin: .*'
+   ```
+
+   Compare the two. A `kotlin-stdlib` or `kotlin-gradle-plugin` that moves
+   to a newer minor or tooling release (step 4's terms) is a Kotlin move,
+   whatever the PR is named. A `kotlinx-coroutines-core` change outside a
+   coroutines PR is a coroutines move. A line that is missing, or says
+   `unknown`, cannot be read as "no move".
 
 ## Phase 3: LOW RISK rubric
 
@@ -319,10 +327,12 @@ that failed.
 
 - [ ] Bucket is *Candidate LOW RISK*
 - [ ] Notes read (Phase 2), with nothing breaking that this app uses
-- [ ] Kotlin moves by at most a bug-fix release: the PR brings no Kotlin Gradle
-      plugin or `kotlin-stdlib` that is a newer minor or tooling release than
-      the `org.jetbrains.kotlin.jvm` pin, whatever the PR is named (Phase 2:
-      the AGP, `androidx.activity` and coroutines POMs)
+- [ ] Kotlin moves by at most a bug-fix release: in the `Resolved Kotlin:`
+      lines (Phase 2, step 5), neither `kotlin-stdlib` nor
+      `kotlin-gradle-plugin` moves to a newer minor or tooling release
+      between `main` and the PR, and `kotlinx-coroutines-core` changes only in
+      a coroutines PR. A missing line, or one saying `unknown`, fails this
+      line: Ask first
 - [ ] `build` is **SUCCESS on the current head SHA**. Pending is not success,
       and nothing on GitHub will stop a merge on red
 - [ ] For a Gradle wrapper or AGP PR: the notes show the pinned AGP supports
