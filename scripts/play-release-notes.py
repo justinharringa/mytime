@@ -9,7 +9,11 @@ there opts out even with a label. Every other PR (no label, Renovate) is
 maintenance, and all of them together add ONE light-hearted bullet.
 
 Labels, titles and bodies are read from the GitHub API at tag time, so any of
-them can be fixed after merge, until the tag is pushed.
+them can be fixed after merge, until the tag is pushed. Because the author of a
+PR can edit its title and body after merge too, only PRs whose author has write
+access (OWNER, MEMBER, COLLABORATOR) contribute text; anyone else's PR is
+maintenance. Commits that reach main without a PR are maintenance as well. Both
+are reported as warnings, so the owner can add a line to the Play draft by hand.
 
 Usage:
   scripts/play-release-notes.py check
@@ -30,6 +34,7 @@ import random
 import re
 import subprocess
 import sys
+import urllib.error
 import urllib.request
 
 # Google Play rejects "What's new" text over 500 characters per language.
@@ -56,12 +61,18 @@ MAINTENANCE = [
 # Branches whose PRs are always maintenance, whatever their labels.
 MAINTENANCE_BRANCH_PREFIXES = ("renovate/",)
 
+# A PR's title and body are read at tag time, and its author can edit both after
+# the merge. Only take text from authors who could have pushed it to main
+# anyway; anyone else's PR is maintenance, and the release log says so.
+TRUSTED_AUTHORS = {"OWNER", "MEMBER", "COLLABORATOR"}
+
 NONE_VALUES = {"none", "n/a", "na", "no", "-"}
 
 HEADING = re.compile(r"^#{1,6}\s+(.*?)\s*#*\s*$")
 SECTION_TITLE = re.compile(r"release\s+notes?", re.IGNORECASE)
 COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
 CONVENTIONAL_PREFIX = re.compile(r"^[a-z]+(\([^)]*\))?!?:\s*")
+HASH_PREFIX = re.compile(r"^[0-9a-f]{7,40} ")
 MERGE_SUBJECT = re.compile(r"^Merge pull request #(\d+) ")
 SQUASH_SUBJECT = re.compile(r"\(#(\d+)\)\s*$")
 
@@ -110,6 +121,9 @@ def classify(pr):
     branch = pr["head"]["ref"]
     if branch.startswith(MAINTENANCE_BRANCH_PREFIXES):
         return None, f"maintenance ({branch})"
+    association = pr.get("author_association", "NONE")
+    if association not in TRUSTED_AUTHORS:
+        return None, f"maintenance (author is {association}, so its title and body are not used)"
     labels = {label["name"] for label in pr.get("labels", [])}
     section = section_note(pr.get("body"))
     if section is NONE:
@@ -136,12 +150,24 @@ def format_notes(notes, has_maintenance, tag):
 
 def pr_numbers(subjects):
     """PR numbers from first-parent commit subjects, oldest first."""
-    numbers = []
-    for subject in subjects:
+    return [number for number, _ in split_commits(subjects)[0]]
+
+
+def split_commits(lines):
+    """Splits first-parent commits into ([(pr number, line)], [line]), oldest first.
+
+    A line is a commit subject, optionally prefixed by its hash. The second list is
+    every commit that names no PR, i.e. a direct push to main.
+    """
+    prs, direct = [], []
+    for line in reversed(lines):
+        subject = line.split(" ", 1)[1] if HASH_PREFIX.match(line) else line
         match = MERGE_SUBJECT.match(subject) or SQUASH_SUBJECT.search(subject)
-        if match and int(match.group(1)) not in numbers:
-            numbers.append(int(match.group(1)))
-    return list(reversed(numbers))
+        if not match:
+            direct.append(line)
+        elif int(match.group(1)) not in [number for number, _ in prs]:
+            prs.append((int(match.group(1)), line))
+    return prs, direct
 
 
 def git(*args):
@@ -171,23 +197,47 @@ def fetch_pr(repo, number, token):
 
 
 def collect(tag, fetch):
-    """Returns (text, report lines) for the PRs merged between the previous tag and `tag`."""
+    """Returns (text, report lines, warnings) for the commits between the previous tag and `tag`.
+
+    Warnings name what the notes leave out that a person may have meant to include:
+    a direct push to main, a "(#N)" that is not a PR, a PR whose text was not used.
+    """
     previous = previous_tag(tag)
     revisions = f"{previous}..{tag}" if previous else tag
-    subjects = git("log", "--first-parent", "--format=%s", revisions).splitlines()
+    lines = git("log", "--first-parent", "--format=%h %s", revisions).splitlines()
+    prs, direct = split_commits(lines)
 
-    notes, report, maintenance = [], [], False
-    for number in pr_numbers(subjects):
-        note, reason = classify(fetch(number))
+    notes, report, warnings, maintenance = [], [], [], False
+    for line in direct:
+        maintenance = True
+        report.append(f"{line}: direct push, not in the notes")
+        warnings.append(f"Commit {line} was pushed to main without a PR, so it is not in the Play notes. "
+                        "If users will notice it, edit the Play draft's notes before sending it for review.")
+    for number, line in prs:
+        try:
+            pr = fetch(number)
+        except urllib.error.HTTPError as error:
+            if error.code != 404:
+                raise
+            # A subject ending in "(#N)" where #N is an issue, not a PR.
+            maintenance = True
+            report.append(f"#{number}: not a pull request ({line}), not in the notes")
+            warnings.append(f"Commit {line} names #{number}, which is not a pull request, so it is not in "
+                            "the Play notes. If users will notice it, edit the Play draft's notes.")
+            continue
+        note, reason = classify(pr)
         if note:
             notes.append(note)
             report.append(f"#{number}: {reason}: {note}")
         else:
             maintenance = True
             report.append(f"#{number}: {reason}")
+            if reason.startswith("maintenance (author is"):
+                warnings.append(f"#{number} is from an outside contributor, so its title and body are not "
+                                "used in the Play notes. If users will notice it, edit the Play draft's notes.")
 
-    report.insert(0, f"Release {tag}, PRs since {previous or 'the first commit'}:")
-    return format_notes(notes, maintenance, tag), report
+    report.insert(0, f"Release {tag}, commits since {previous or 'the first commit'}:")
+    return format_notes(notes, maintenance, tag), report, warnings
 
 
 def check(environ):
@@ -197,8 +247,15 @@ def check(environ):
         "title": environ.get("PR_TITLE", ""),
         "body": environ.get("PR_BODY", ""),
         "labels": [{"name": name} for name in json.loads(environ.get("PR_LABELS") or "[]")],
+        "author_association": environ.get("PR_AUTHOR_ASSOCIATION", "NONE"),
     }
     note, reason = classify(pr)
+    if note is None and pr["author_association"] not in TRUSTED_AUTHORS and not pr["head"]["ref"].startswith(MAINTENANCE_BRANCH_PREFIXES):
+        return 0, (
+            f"**Google Play:** this PR counts toward the release's single behind-the-scenes bullet: {reason}.\n\n"
+            "Text from an outside contributor's PR never reaches Play, because it can be edited after merge. "
+            "If users will notice this change, the maintainer writes its line in the Play draft before sending it for review."
+        )
     if note is None:
         return 0, (
             f"**Google Play:** this PR counts toward the release's single behind-the-scenes bullet: {reason}.\n\n"
@@ -227,8 +284,10 @@ def main(argv):
 
     if len(argv) == 2 and argv[0] == "collect":
         repo, token = os.environ["GITHUB_REPOSITORY"], os.environ["GITHUB_TOKEN"]
-        text, report = collect(argv[1], lambda number: fetch_pr(repo, number, token))
+        text, report, warnings = collect(argv[1], lambda number: fetch_pr(repo, number, token))
         print("\n".join(report), file=sys.stderr)
+        for warning in warnings:
+            print(f"::warning::{warning}", file=sys.stderr)
         if len(text) > PLAY_LIMIT:
             print(
                 f"::error::Combined release notes are {len(text)} characters; Google Play allows "

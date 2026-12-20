@@ -69,7 +69,7 @@ This project uses trunk-based development with comprehensive GitHub Actions work
 - Builds the signed release App Bundle (AAB)
 - Builds the Google Play "What's new" text from the PRs merged since the previous tag (`scripts/play-release-notes.py`): the title of each PR labelled `enhancement` or `bug` becomes a bullet
 - Creates the GitHub release with those notes plus the commit list, and attaches the AAB
-- Uploads the AAB, its R8 mapping and the notes to the Google Play **production track as a draft** (`scripts/play-publish.py`)
+- Uploads the AAB, its R8 mapping and the notes to the Google Play **production track as a draft** (`scripts/play-publish.py`). This runs in a separate `play` job, the only one allowed to mint the Google sign-in token: the build job, which runs Gradle and third-party actions, cannot.
 - Only runs when you push a version tag
 
 ### 📝 **Release Note Preview** (`release-note.yml`)
@@ -113,6 +113,7 @@ How the notes are built, per PR merged since the previous tag:
 - Labelled **`enhancement`** or **`bug`**: its title becomes a `•` bullet (any `type(scope):` prefix and trailing period dropped).
 - A **`## Release note`** section in the PR body replaces the title, for when the title is worded for developers. Writing one also counts without a label; `none` there keeps a labelled PR out.
 - Everything else, Renovate included, is summed up in **one** extra bullet: a light-hearted take on "Behind-the-scenes updates" from `MAINTENANCE` in `scripts/play-release-notes.py`, seeded by the tag so re-runs agree.
+- **Only PRs whose author has write access contribute text.** A PR's author can edit its title and body after merge, so an outside contributor's PR counts as maintenance whatever its label. So does a commit pushed to `main` without a PR. Both show up as warnings on the release run: if users will notice the change, add its line to the Play draft before sending it for review.
 
 Labels, titles and bodies are read from the GitHub API at tag time, so fix any of them on the merged PR before tagging. The release workflow's log lists how each PR was classified. For example:
 

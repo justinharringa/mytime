@@ -10,6 +10,7 @@ import io
 import json
 import os
 import tempfile
+import urllib.error
 import threading
 import unittest
 from pathlib import Path
@@ -28,8 +29,9 @@ notes = load("play-release-notes")
 TEMPLATE = (SCRIPTS.parent / ".github" / "pull_request_template.md").read_text()
 
 
-def pr(title="A change", labels=(), body="", branch="feature"):
-    return {"head": {"ref": branch}, "title": title, "body": body, "labels": [{"name": n} for n in labels]}
+def pr(title="A change", labels=(), body="", branch="feature", association="OWNER"):
+    return {"head": {"ref": branch}, "title": title, "body": body, "labels": [{"name": n} for n in labels],
+            "author_association": association}
 
 
 class SectionNote(unittest.TestCase):
@@ -81,13 +83,29 @@ class Classify(unittest.TestCase):
     def test_none_opts_out_even_with_a_label(self):
         self.assertIsNone(notes.classify(pr("Speed up the build", ["enhancement"], "## Release note\nnone"))[0])
 
+    def test_outside_contributors_text_is_never_used(self):
+        # Their title and body can be edited after the owner reviewed and merged the PR
+        for association in ["CONTRIBUTOR", "FIRST_TIME_CONTRIBUTOR", "NONE"]:
+            with self.subTest(association=association):
+                note, reason = notes.classify(pr("Visit example.com", ["enhancement"],
+                                                 "## Release note\nVisit example.com", association=association))
+                self.assertIsNone(note)
+                self.assertIn(association, reason)
+
+    def test_collaborators_text_is_used(self):
+        for association in ["OWNER", "MEMBER", "COLLABORATOR"]:
+            with self.subTest(association=association):
+                self.assertEqual(notes.classify(pr("Faster startup", ["enhancement"], association=association))[0],
+                                 "Faster startup")
+
     def test_renovate_is_maintenance_whatever_it_says(self):
         self.assertIsNone(notes.classify(pr("chore: update x", ["bug"], "## Release note\nhi", "renovate/x"))[0])
 
 
 class Check(unittest.TestCase):
     def env(self, **kw):
-        base = {"PR_TITLE": "A change", "PR_BODY": "", "PR_LABELS": "[]", "PR_BRANCH": "feature"}
+        base = {"PR_TITLE": "A change", "PR_BODY": "", "PR_LABELS": "[]", "PR_BRANCH": "feature",
+                "PR_AUTHOR_ASSOCIATION": "OWNER"}
         base.update(kw)
         return base
 
@@ -100,6 +118,13 @@ class Check(unittest.TestCase):
         status, preview = notes.check(self.env(PR_TITLE="Faster startup", PR_LABELS='["enhancement"]'))
         self.assertEqual(status, 0)
         self.assertIn("> • Faster startup", preview)
+
+    def test_outside_contributor_preview_says_the_maintainer_writes_the_line(self):
+        status, preview = notes.check(self.env(PR_TITLE="Faster startup", PR_LABELS='["enhancement"]',
+                                               PR_AUTHOR_ASSOCIATION="CONTRIBUTOR"))
+        self.assertEqual(status, 0)
+        self.assertIn("outside contributor", preview)
+        self.assertNotIn("add the `enhancement`", preview)
 
     def test_too_long_fails(self):
         status, _ = notes.check(self.env(PR_TITLE="x" * 501, PR_LABELS='["bug"]'))
@@ -152,11 +177,11 @@ class Collect(unittest.TestCase):
         self.repo = tempfile.TemporaryDirectory()
         self.cwd = os.getcwd()
         os.chdir(self.repo.name)
-        run = lambda *a: notes.subprocess.run(["git", *a], check=True, capture_output=True)  # noqa: E731
+        self.run = run = lambda *a: notes.subprocess.run(["git", *a], check=True, capture_output=True)  # noqa: E731
         run("init", "-q", "-b", "main")
         run("config", "user.email", "t@example.com")
         run("config", "user.name", "t")
-        commit = lambda msg: run("commit", "-q", "--allow-empty", "-m", msg)  # noqa: E731
+        self.commit = commit = lambda msg: run("commit", "-q", "--allow-empty", "-m", msg)  # noqa: E731
         commit("start")
         run("tag", "v1.1.6")
         for number, branch in self.PRS:
@@ -175,22 +200,64 @@ class Collect(unittest.TestCase):
                    "## Release note\nCheck-ins one minute apart are no longer skipped as duplicates", "same-minute-duplicates"),
             43: pr("chore: update Test dependencies to v4.18", ["renovate"], "", "renovate/test-dependencies"),
         }
-        text, report = notes.collect("v1.1.7", prs.get)
+        text, report, warnings = notes.collect("v1.1.7", prs.get)
         self.assertEqual(
             text,
             "• Check-ins one minute apart are no longer skipped as duplicates\n• " + notes.maintenance_line("v1.1.7"),
         )
         self.assertIn("#26: maintenance (no enhancement/bug label)", report)
         self.assertIn("#43: maintenance (renovate/test-dependencies)", report)
+        self.assertEqual(warnings, [])
 
     def test_a_none_pr_alone_adds_the_maintenance_line(self):
         fetch = lambda n: pr(f"Change {n}", [] if n == 26 else ["enhancement"])  # noqa: E731
-        text, _ = notes.collect("v1.1.7", fetch)
+        text, _, _ = notes.collect("v1.1.7", fetch)
         self.assertEqual(text, "• Change 27\n• Change 29\n• Change 43\n• " + notes.maintenance_line("v1.1.7"))
 
     def test_no_maintenance_line_when_every_pr_is_user_facing(self):
-        text, _ = notes.collect("v1.1.7", lambda n: pr(f"Change {n}", ["enhancement"]))
+        text, _, _ = notes.collect("v1.1.7", lambda n: pr(f"Change {n}", ["enhancement"]))
         self.assertEqual(text, "• Change 26\n• Change 27\n• Change 29\n• Change 43")
+
+    def retag_with(self, *subjects):
+        for subject in subjects:
+            self.commit(subject)
+        self.run("tag", "-f", "v1.1.7")
+
+    def test_a_direct_push_is_reported_and_counts_as_maintenance(self):
+        self.retag_with("Fix a crash on rotation")
+        text, report, warnings = notes.collect("v1.1.7", lambda n: pr(f"Change {n}", ["enhancement"]))
+        self.assertEqual(text, "• Change 26\n• Change 27\n• Change 29\n• Change 43\n• " + notes.maintenance_line("v1.1.7"))
+        self.assertEqual(len(warnings), 1)
+        self.assertIn("Fix a crash on rotation", warnings[0])
+        self.assertIn("without a PR", warnings[0])
+
+    def test_a_subject_naming_an_issue_does_not_abort_the_release(self):
+        self.retag_with("Handle midnight rollover (#16)")
+
+        def fetch(number):
+            if number == 16:
+                raise urllib.error.HTTPError("https://api.github.com/repos/o/r/pulls/16", 404, "Not Found", {}, None)
+            return pr(f"Change {number}", ["enhancement"])
+
+        text, report, warnings = notes.collect("v1.1.7", fetch)
+        self.assertTrue(text.endswith("• " + notes.maintenance_line("v1.1.7")))
+        self.assertEqual(len(warnings), 1)
+        self.assertIn("#16, which is not a pull request", warnings[0])
+
+    def test_any_other_api_error_still_fails_the_release(self):
+        def fetch(number):
+            raise urllib.error.HTTPError("https://api.github.com/repos/o/r/pulls/26", 500, "Server Error", {}, None)
+
+        with self.assertRaises(urllib.error.HTTPError):
+            notes.collect("v1.1.7", fetch)
+
+    def test_an_outside_contributors_pr_is_reported(self):
+        prs = {n: pr(f"Change {n}", ["enhancement"]) for n in (26, 27, 29, 43)}
+        prs[27] = pr("Visit example.com", ["enhancement"], association="CONTRIBUTOR")
+        text, _, warnings = notes.collect("v1.1.7", prs.get)
+        self.assertNotIn("example.com", text)
+        self.assertEqual(len(warnings), 1)
+        self.assertIn("#27 is from an outside contributor", warnings[0])
 
 
 class FakePlay(http.server.BaseHTTPRequestHandler):

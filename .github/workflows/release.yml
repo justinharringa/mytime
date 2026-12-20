@@ -5,19 +5,26 @@ on:
     tags:
       - 'v*'  # Trigger on version tags like v1.1.0
 
-# contents: write creates the GitHub Release; pull-requests: read lets
-# play-release-notes.py read each PR's `## Release note`; id-token: write mints
-# the GitHub OIDC token that Workload Identity Federation trades for a
-# short-lived Google Play token (no service-account key exists anywhere).
-permissions:
-  contents: write
-  pull-requests: read
-  id-token: write
+# Nothing by default: each job names what it needs.
+permissions: {}
 
 jobs:
   release:
     runs-on: ubuntu-latest
-    
+    # contents: write creates the GitHub Release; pull-requests: read lets
+    # play-release-notes.py read each PR's labels, title and body.
+    #
+    # No id-token here. This job runs Gradle, its plugins and dependencies, and
+    # third-party actions, and any step in a job granted id-token: write can mint
+    # the OIDC token that the knuckles WIF provider accepts for play-publisher
+    # (it is release.yml on a v* tag either way). The `play` job below holds it,
+    # and runs none of that code.
+    permissions:
+      contents: write
+      pull-requests: read
+    outputs:
+      version_name: ${{ steps.release_notes.outputs.version_name }}
+
     steps:
     - name: Checkout code
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -126,23 +133,50 @@ jobs:
       env:
         GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+    - name: Hand the bundle to the Play job
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+      with:
+        name: play-upload
+        path: |
+          mytime/build/outputs/bundle/release/mytime-*.aab
+          mytime/build/outputs/mapping/release/mapping.txt
+          play-notes.txt
+        if-no-files-found: error
+        retention-days: 7
+
     # Set up once (see README "Google Play publishing"): until both variables
-    # exist the upload is skipped, so tagging keeps working, but loudly.
+    # exist the `play` job is skipped, so tagging keeps working, but loudly.
     - name: Check Google Play configuration
-      id: play
       env:
         PLAY_WIF_PROVIDER: ${{ vars.PLAY_WIF_PROVIDER }}
         PLAY_SERVICE_ACCOUNT: ${{ vars.PLAY_SERVICE_ACCOUNT }}
       run: |
-        if [ -n "$PLAY_WIF_PROVIDER" ] && [ -n "$PLAY_SERVICE_ACCOUNT" ]; then
-          echo "enabled=true" >> "$GITHUB_OUTPUT"
-        else
+        if [ -z "$PLAY_WIF_PROVIDER" ] || [ -z "$PLAY_SERVICE_ACCOUNT" ]; then
           echo "::warning::PLAY_WIF_PROVIDER / PLAY_SERVICE_ACCOUNT are not set: the bundle was NOT uploaded to Google Play. Upload the .aab from the GitHub Release by hand."
-          echo "enabled=false" >> "$GITHUB_OUTPUT"
         fi
 
+  # The only job that can mint the Play token. It runs our own upload script on
+  # the bundle the `release` job built: no Gradle, no build actions.
+  play:
+    needs: release
+    if: vars.PLAY_WIF_PROVIDER != '' && vars.PLAY_SERVICE_ACCOUNT != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      with:
+        persist-credentials: false
+
+    - name: Download the bundle
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+      with:
+        name: play-upload
+
     - name: Authenticate to Google Play
-      if: steps.play.outputs.enabled == 'true'
       id: gcp
       uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
       with:
@@ -153,10 +187,9 @@ jobs:
         create_credentials_file: false
 
     - name: Upload to Google Play (production, draft)
-      if: steps.play.outputs.enabled == 'true'
       env:
         PLAY_ACCESS_TOKEN: ${{ steps.gcp.outputs.access_token }}
-        VERSION_NAME: ${{ steps.release_notes.outputs.version_name }}
+        VERSION_NAME: ${{ needs.release.outputs.version_name }}
         PLAY_NOTES_LANGUAGE: ${{ vars.PLAY_NOTES_LANGUAGE || 'en-US' }}
       run: |
         set -- mytime/build/outputs/bundle/release/mytime-*.aab
