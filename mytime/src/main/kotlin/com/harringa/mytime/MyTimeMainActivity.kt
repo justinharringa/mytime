@@ -53,15 +53,20 @@ class MyTimeMainActivity : ComponentActivity() {
     private lateinit var timePicker: TimePicker
     private var reload: Job? = null
 
+    private lateinit var foregroundSessions: ForegroundSessions
+
     // The time the user has set the picker to, and the stay in the app during which they did
-    // (MyTimeApplication.foregroundSession). Null while the picker shows the current time that
-    // onResume put there. Saved with the activity, as a recreated one starts with a fresh picker.
+    // (ForegroundSessions.current). Null while the picker shows the current time that onResume
+    // put there. Saved with the activity: a recreated one has a new picker showing the current
+    // time, as this picker does not save its own. (One that did would report its restored time
+    // to the listener below as a pick; read these two again after that if the picker changes.)
     private var pickedTime: LocalTime? = null
     private var pickedInSession: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
+        foregroundSessions = ForegroundSessions.of(application)
         pickedTime = savedInstanceState?.getString(STATE_PICKED_TIME)?.let(LocalTime::parse)
         pickedInSession = savedInstanceState?.getString(STATE_PICKED_IN_SESSION)
 
@@ -73,7 +78,7 @@ class MyTimeMainActivity : ComponentActivity() {
         // Also called, before they return, by the calls in onResume that set the picker
         timePicker.setOnTimeChangedListener { _, hour, minute ->
             pickedTime = LocalTime.of(hour, minute)
-            pickedInSession = foregroundSession()
+            pickedInSession = foregroundSessions.current
         }
     }
 
@@ -89,7 +94,7 @@ class MyTimeMainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         updateCheckInList()
-        val picked = pickedTime.takeIf { pickedInSession == foregroundSession() }
+        val picked = pickedTime.takeIf { pickedInSession == foregroundSessions.current }
         val time = picked ?: LocalTime.now()
         timePicker.hour = time.hour
         timePicker.minute = time.minute
@@ -104,8 +109,6 @@ class MyTimeMainActivity : ComponentActivity() {
 
     // Digits typed into the picker only become its time when their field loses focus
     private fun commitTypedTime() = timePicker.clearFocus()
-
-    private fun foregroundSession(): String = (application as MyTimeApplication).foregroundSession
 
     override fun onCreateOptionsMenu(menu: Menu): Boolean {
         menuInflater.inflate(R.menu.main, menu)
