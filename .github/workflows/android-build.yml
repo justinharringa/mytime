@@ -15,11 +15,17 @@ jobs:
     - name: Checkout code
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       
+    # Fails if gradle/wrapper/gradle-wrapper.jar is not byte-identical to an
+    # official Gradle wrapper jar. A binary edited by a bot or by hand is
+    # otherwise invisible in review and runs on every build and every release.
+    - name: Validate Gradle wrapper
+      uses: gradle/actions/wrapper-validation@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6
+
     - name: Set up JDK 21
       uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
       with:
         distribution: 'temurin'
-        java-version: '21'
+        java-version: '25'
         cache: 'gradle'
         
     - name: Set up Android SDK
@@ -76,3 +82,26 @@ jobs:
         
     - name: Run lint checks
       run: ./gradlew lint
+
+    # The build above skips assembleRelease, so R8 and resource shrinking would
+    # first run at a tag. Build the release bundle here with a throwaway key
+    # (pull requests get no secrets, and nothing built here is uploaded).
+    - name: Build release App Bundle (throwaway key)
+      run: |
+        keytool -genkeypair -keystore "$RUNNER_TEMP/ci-throwaway.jks" -storetype PKCS12 \
+          -alias ci -keyalg RSA -keysize 2048 -validity 1 \
+          -dname "CN=ci-throwaway" -storepass ci-throwaway -keypass ci-throwaway
+        # A passing build can still carry a JDK warning from AGP (it warned about
+        # JDK 25 in generateReleaseRFile before 9.5.0-alpha08), so fail on one.
+        # --rerun-tasks: a task restored from the build cache prints no warning, and
+        # the cache key does not include the JDK.
+        set -o pipefail
+        ./gradlew :mytime:bundleRelease --rerun-tasks 2>&1 | tee "$RUNNER_TEMP/release-bundle.log"
+        if grep -n -i -E 'warning.*(jdk [0-9]|jdk version|java_home|java [0-9]+|java version)' "$RUNNER_TEMP/release-bundle.log"; then
+          echo "::error::The release build printed a JDK or Java warning (lines above)."
+          exit 1
+        fi
+      env:
+        UPLOAD_KEYSTORE: ${{ runner.temp }}/ci-throwaway.jks
+        UPLOAD_KEY_ALIAS: ci
+        UPLOAD_KEY_PASSWORD: ci-throwaway
