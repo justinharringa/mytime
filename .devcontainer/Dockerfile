@@ -10,16 +10,19 @@ ARG JDK_IMAGE=eclipse-temurin:25.0.5.1_2-jdk-noble@sha256:0538ad255ad3893e3598b0
 FROM ${JDK_IMAGE} AS android-sdk
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends unzip \
+    && apt-get install -y --no-install-recommends curl unzip \
     && rm -rf /var/lib/apt/lists/*
 
 # Android SDK Command-line Tools 22.0. Deliberately not the newest: from 23.0
 # on, `sdkmanager` is a shim that downloads the "latest" Android CLI binary
 # when it runs, which no checksum here could pin. 22.0 is the last release
 # whose sdkmanager is the self-contained Java tool.
-ADD --checksum=sha256:4e4c464f145a7512b57d088ac6c278c03c9eea610886b35a5e0804e74eedf583 \
-    https://dl.google.com/android/repository/commandlinetools-linux-15859902_latest.zip \
-    /tmp/cmdline-tools.zip
+# (curl and sha256sum rather than `ADD --checksum`, which older Docker
+# builders reject.)
+ARG CMDLINE_TOOLS_ZIP=commandlinetools-linux-15859902_latest.zip
+ARG CMDLINE_TOOLS_SHA256=4e4c464f145a7512b57d088ac6c278c03c9eea610886b35a5e0804e74eedf583
+RUN curl -fsSL -o /tmp/cmdline-tools.zip "https://dl.google.com/android/repository/${CMDLINE_TOOLS_ZIP}" \
+    && echo "${CMDLINE_TOOLS_SHA256}  /tmp/cmdline-tools.zip" | sha256sum -c -
 
 # - platforms;android-36 is `compileSdk` in mytime/build.gradle.
 # - build-tools;36.0.0 and platform-tools are what the Android Gradle Plugin
@@ -45,10 +48,11 @@ RUN unzip -q /tmp/cmdline-tools.zip -d /tmp \
 FROM ${JDK_IMAGE}
 
 # git: mytime/build.gradle derives the version from `git describe`.
+# openssh-client: git needs it to fetch and push over an SSH remote.
 # python3: the release-script tests and the coverage summary in scripts/, which
 # the CI `build` job also runs.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends git python3 \
+    && apt-get install -y --no-install-recommends git openssh-client python3 \
     && rm -rf /var/lib/apt/lists/*
 
 # In the non-root user's home so that AGP can add a package it finds missing:

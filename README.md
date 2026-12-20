@@ -55,7 +55,7 @@ It holds what the build reads and nothing more:
 
 - **JDK**: Temurin 25, the JDK the CI `build` job runs (`java-version` in `.github/workflows/android-build.yml`), from the `eclipse-temurin` image pinned by digest. Bump the two together.
 - **Android SDK**: `platforms;android-36` (`compileSdk`), plus the `build-tools` version and the `platform-tools` that the pinned Android Gradle Plugin asks for, with the SDK licences accepted. If an AGP bump wants another package, the first build downloads it; update `.devcontainer/Dockerfile` to bake it in.
-- **git** (the version comes from `git describe`) and **python3** (the `scripts/` tests).
+- **git** (the version comes from `git describe`), with an SSH client for SSH remotes, and **python3** (the `scripts/` tests).
 
 There is no emulator or IDE extension: tests run on Robolectric. The image is `linux/amd64` only, because the Android build tools ship no arm64 Linux binaries, so on Apple Silicon it runs emulated and slower.
 
