@@ -6,6 +6,7 @@ import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
 import android.content.Context;
+import android.content.ContextWrapper;
 
 import androidx.test.core.app.ApplicationProvider;
 
@@ -17,6 +18,7 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
 
+import java.io.File;
 import java.time.LocalDateTime;
 import java.util.Arrays;
 import java.util.Collections;
@@ -88,6 +90,32 @@ public class CheckInContentProviderTest {
         assertFalse(provider.saveCheckIn(NINE_AM));
         assertTrue(provider.saveCheckIn(NINE_AM.plusMinutes(1)));
         assertEquals(Arrays.asList(NINE_AM.plusMinutes(1), withSeconds), provider.getAll());
+    }
+
+    // The other way round: the new check-in has the seconds, the saved row does not
+    @Test
+    public void checkInWithSecondsIsADuplicateOfARowInTheSameMinute() {
+        assertTrue(provider.saveCheckIn(NINE_AM));
+
+        assertFalse(provider.saveCheckIn(NINE_AM.withSecond(30)));
+        assertEquals(Collections.singletonList(NINE_AM), provider.getAll());
+    }
+
+    // The provider outlives the activity that first asks for it, so it must not keep that
+    // activity's context
+    @Test
+    public void providerUsesTheApplicationContextNotTheCallers() {
+        final Context callersContext = new ContextWrapper(context) {
+            @Override
+            public File getDatabasePath(String name) {
+                throw new AssertionError("the database was opened through the caller's context");
+            }
+        };
+        ResetCheckInContentProviderRule.reset();
+
+        CheckInContentProvider fromCaller = CheckInContentProvider.getInstance(callersContext);
+
+        assertTrue(fromCaller.saveCheckIn(NINE_AM));
     }
 
     @Test
