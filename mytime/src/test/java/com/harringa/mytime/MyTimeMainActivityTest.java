@@ -160,9 +160,9 @@ public class MyTimeMainActivityTest {
                 TimePicker timePicker = activity.findViewById(R.id.timePicker);
                 final LocalTime shown = LocalTime.of(timePicker.getHour(), timePicker.getMinute());
                 // Allow for the minute changing, also across midnight
-                final long minutesBehindNow = Math.floorMod(
-                        Duration.between(shown, LocalTime.now()).toMinutes(), 24 * 60);
-                assertTrue("picker shows " + shown, minutesBehindNow <= 1);
+                final long secondsBehindNow = Math.floorMod(
+                        Duration.between(shown, LocalTime.now()).getSeconds(), 24 * 60 * 60);
+                assertTrue("picker shows " + shown, secondsBehindNow < 120);
             });
         }
     }

@@ -80,7 +80,9 @@ class MyTimeMainActivity : ComponentActivity() {
         Log.d(TAG, "Saving $newTime")
 
         val saved = CompletableDeferred<Boolean>()
-        saveScope.launch { saved.complete(checkInContentProvider.saveCheckIn(newTime)) }
+        // A local, so the save does not hold on to the activity
+        val provider = checkInContentProvider
+        saveScope.launch { saved.complete(provider.saveCheckIn(newTime)) }
 
         // Cancelled with the activity, so nothing below touches a destroyed activity
         lifecycleScope.launch {
