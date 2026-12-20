@@ -47,6 +47,18 @@ Both are bumped by Renovate, which is why this list names the file rather than a
    ./gradlew assembleRelease
    ```
 
+### Dev container
+
+`.devcontainer/` describes a container with everything above already installed, for [VS Code Dev Containers](https://code.visualstudio.com/docs/devcontainers/containers), GitHub Codespaces or the [`devcontainer` CLI](https://github.com/devcontainers/cli). Open the repository in it and run the `./gradlew` commands above; no JDK or Android SDK is needed on the host, only Docker.
+
+It holds what the build reads and nothing more:
+
+- **JDK**: Temurin 25, the JDK the CI `build` job runs (`java-version` in `.github/workflows/android-build.yml`), from the `eclipse-temurin` image pinned by digest. Bump the two together.
+- **Android SDK**: `platforms;android-36` (`compileSdk`), plus the `build-tools` version and the `platform-tools` that the pinned Android Gradle Plugin asks for, with the SDK licences accepted. If an AGP bump wants another package, the first build downloads it; update `.devcontainer/Dockerfile` to bake it in.
+- **git** (the version comes from `git describe`) and **python3** (the `scripts/` tests).
+
+There is no emulator or IDE extension: tests run on Robolectric. The image is `linux/amd64` only, because the Android build tools ship no arm64 Linux binaries, so on Apple Silicon it runs emulated and slower.
+
 ## CI/CD Pipeline
 
 This project uses trunk-based development with comprehensive GitHub Actions workflows:
