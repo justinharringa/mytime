@@ -34,7 +34,6 @@ import random
 import re
 import subprocess
 import sys
-import urllib.error
 import urllib.request
 
 # Google Play rejects "What's new" text over 500 characters per language.
@@ -72,9 +71,6 @@ HEADING = re.compile(r"^#{1,6}\s+(.*?)\s*#*\s*$")
 SECTION_TITLE = re.compile(r"release\s+notes?", re.IGNORECASE)
 COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
 CONVENTIONAL_PREFIX = re.compile(r"^[a-z]+(\([^)]*\))?!?:\s*")
-HASH_PREFIX = re.compile(r"^[0-9a-f]{7,40} ")
-MERGE_SUBJECT = re.compile(r"^Merge pull request #(\d+) ")
-SQUASH_SUBJECT = re.compile(r"\(#(\d+)\)\s*$")
 
 # Sentinel: the section says `none`.
 NONE = object()
@@ -148,28 +144,6 @@ def format_notes(notes, has_maintenance, tag):
     return "\n".join(f"• {line}" for line in lines)
 
 
-def pr_numbers(subjects):
-    """PR numbers from first-parent commit subjects, oldest first."""
-    return [number for number, _ in split_commits(subjects)[0]]
-
-
-def split_commits(lines):
-    """Splits first-parent commits into ([(pr number, line)], [line]), oldest first.
-
-    A line is a commit subject, optionally prefixed by its hash. The second list is
-    every commit that names no PR, i.e. a direct push to main.
-    """
-    prs, direct = [], []
-    for line in reversed(lines):
-        subject = line.split(" ", 1)[1] if HASH_PREFIX.match(line) else line
-        match = MERGE_SUBJECT.match(subject) or SQUASH_SUBJECT.search(subject)
-        if not match:
-            direct.append(line)
-        elif int(match.group(1)) not in [number for number, _ in prs]:
-            prs.append((int(match.group(1)), line))
-    return prs, direct
-
-
 def git(*args):
     return subprocess.run(["git", *args], check=True, capture_output=True, text=True).stdout.strip()
 
@@ -196,10 +170,6 @@ def github_get(repo, path, token):
         return json.load(response)
 
 
-def fetch_pr(repo, number, token):
-    return github_get(repo, f"pulls/{number}", token)
-
-
 def fetch_commit_prs(repo, sha, token):
     """The pull requests GitHub associates with a commit (merged or not)."""
     return github_get(repo, f"commits/{sha}/pulls", token)
@@ -213,56 +183,38 @@ def merged_into_main(prs):
     return None
 
 
-def collect(tag, fetch, commit_prs=lambda sha: []):
+def collect(tag, commit_prs):
     """Returns (text, report lines, warnings) for the commits between the previous tag and `tag`.
 
-    `fetch(number)` returns a PR; `commit_prs(sha)` returns the PRs GitHub associates
-    with a commit. A first-parent commit whose subject names no PR is looked up with
-    the latter: a rebase-merged PR leaves its commits on main with no PR marker, and
-    is a PR all the same. Only a commit no merged PR into main contains is reported
-    as a direct push.
+    `commit_prs(sha)` returns the PRs GitHub associates with a commit. Every
+    first-parent commit is looked up that way, whatever its subject says: GitHub
+    knows which PR produced a merge commit, a squash merge or a rebase-merged
+    commit, while a subject is free text ("Polish (#45)" can name any issue or
+    PR). A commit that no PR merged into main is reported as a direct push.
 
     Warnings name what the notes leave out that a person may have meant to include:
-    a direct push to main, a "(#N)" that is not a PR, a PR whose text was not used.
+    a direct push to main, or a PR whose text was not used.
     """
     previous = previous_tag(tag)
     revisions = f"{previous}..{tag}" if previous else tag
     lines = git("log", "--first-parent", "--format=%H %s", revisions).splitlines()
 
     notes, report, warnings, maintenance = [], [], [], False
-    # Oldest first, one entry per PR: (number, commit line, PR if already fetched).
-    entries, seen = [], set()
-    for line in reversed(lines):
+    seen = set()
+    for line in reversed(lines):  # oldest first
         sha, _, subject = line.partition(" ")
         short = f"{sha[:7]} {subject}"
-        match = MERGE_SUBJECT.match(subject) or SQUASH_SUBJECT.search(subject)
-        if match:
-            number, pr = int(match.group(1)), None
-        else:
-            pr = merged_into_main(commit_prs(sha))
-            if pr is None:
-                maintenance = True
-                report.append(f"{short}: direct push, not in the notes")
-                warnings.append(f"Commit {short} reached main without a PR, so it is not in the Play notes. "
-                                "If users will notice it, edit the Play draft's notes before sending it for review.")
-                continue
-            number = pr["number"]
-        if number not in seen:
-            seen.add(number)
-            entries.append((number, short, pr))
-
-    for number, line, pr in entries:
-        try:
-            pr = pr or fetch(number)
-        except urllib.error.HTTPError as error:
-            if error.code != 404:
-                raise
-            # A subject ending in "(#N)" where #N is an issue, not a PR.
+        pr = merged_into_main(commit_prs(sha))
+        if pr is None:
             maintenance = True
-            report.append(f"#{number}: not a pull request ({line}), not in the notes")
-            warnings.append(f"Commit {line} names #{number}, which is not a pull request, so it is not in "
-                            "the Play notes. If users will notice it, edit the Play draft's notes.")
+            report.append(f"{short}: direct push, not in the notes")
+            warnings.append(f"Commit {short} reached main without a PR, so it is not in the Play notes. "
+                            "If users will notice it, edit the Play draft's notes before sending it for review.")
             continue
+        number = pr["number"]
+        if number in seen:  # a rebase merge puts several commits on main
+            continue
+        seen.add(number)
         note, reason = classify(pr)
         if note:
             notes.append(note)
@@ -322,8 +274,7 @@ def main(argv):
 
     if len(argv) == 2 and argv[0] == "collect":
         repo, token = os.environ["GITHUB_REPOSITORY"], os.environ["GITHUB_TOKEN"]
-        text, report, warnings = collect(argv[1], lambda number: fetch_pr(repo, number, token),
-                                         lambda sha: fetch_commit_prs(repo, sha, token))
+        text, report, warnings = collect(argv[1], lambda sha: fetch_commit_prs(repo, sha, token))
         print("\n".join(report), file=sys.stderr)
         for warning in warnings:
             print(f"::warning::{warning}", file=sys.stderr)
