@@ -20,6 +20,7 @@ code ever holds the token. Stdlib only.
 """
 
 import argparse
+import hashlib
 import json
 import os
 import sys
@@ -63,29 +64,44 @@ class Play:
         return json.loads(raw) if raw else {}
 
 
-def already_on_track(play, edit, track, version_code):
-    """Whether a release on `track` already carries this version code."""
+def already_uploaded(play, edit, track, version_code, sha256):
+    """Whether `track` already carries THIS bundle (same version code and sha256).
+
+    A version code on the track with a different bundle is an error, never a
+    skip: it means the version was reused (a re-pushed tag) or the build reported
+    a version code it did not build, and either way Play would keep the old one.
+    """
     try:
         releases = play.call("GET", f"/edits/{edit}/tracks/{track}").get("releases", [])
     except PlayError as error:
         if "HTTP 404" in str(error):
             return False
         raise
-    return any(str(version_code) in release.get("versionCodes", []) for release in releases)
+    if not any(str(version_code) in release.get("versionCodes", []) for release in releases):
+        return False
+    bundles = play.call("GET", f"/edits/{edit}/bundles").get("bundles", [])
+    if any(bundle.get("versionCode") == version_code and bundle.get("sha256") == sha256 for bundle in bundles):
+        return True
+    raise PlayError(f"version code {version_code} is already on the {track} track with a different bundle "
+                    f"(this one's sha256 is {sha256}). Release it under a new version: push a new tag.")
 
 
 def publish(play, args, notes):
     edit = play.call("POST", "/edits", body={})["id"]
     try:
+        with open(args.aab, "rb") as aab:
+            content = aab.read()
         # A re-run after a commit that reached Google but whose response did not
         # reach us would otherwise fail forever: Play refuses a version code it
-        # has already seen. If the track already has it, the upload is done.
-        if args.version_code and already_on_track(play, edit, args.track, args.version_code):
+        # has already seen. If the track already has this exact bundle, the
+        # upload is done.
+        sha256 = hashlib.sha256(content).hexdigest()
+        if args.version_code and already_uploaded(play, edit, args.track, args.version_code, sha256):
             play.call("DELETE", f"/edits/{edit}")
-            print(f"Already on the {args.track} track: version code {args.version_code}. Nothing to upload.")
+            print(f"Already on the {args.track} track: version code {args.version_code}, sha256 {sha256}. "
+                  "Nothing to upload.")
             return args.version_code
-        with open(args.aab, "rb") as aab:
-            bundle = play.call("POST", f"/edits/{edit}/bundles", upload=aab.read(), timeout=600)
+        bundle = play.call("POST", f"/edits/{edit}/bundles", upload=content, timeout=600)
         version_code = bundle["versionCode"]
         print(f"Uploaded {args.aab}: versionCode {version_code}, sha256 {bundle.get('sha256', '?')}")
 
@@ -124,7 +140,8 @@ def main(argv):
     parser.add_argument("--mapping")
     parser.add_argument("--version-name", required=True)
     parser.add_argument("--version-code", type=int,
-                        help="if the track already has this version code, exit successfully without uploading")
+                        help="if the track already has this bundle under this version code, exit "
+                             "successfully without uploading; the same code with a different bundle fails")
     parser.add_argument("--notes-file", required=True)
     parser.add_argument("--track", default="production")
     parser.add_argument("--status", default="draft", choices=["draft", "completed", "halted", "inProgress"])

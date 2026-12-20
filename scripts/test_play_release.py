@@ -4,6 +4,7 @@ Run from the repo root: python3 -m unittest discover -s scripts -p 'test_*.py'
 """
 
 import contextlib
+import hashlib
 import http.server
 import importlib.util
 import io
@@ -372,6 +373,7 @@ class FakePlay(http.server.BaseHTTPRequestHandler):
     calls = []
     fail_on = None
     track_releases = []
+    bundles = []
 
     def log_message(self, *args):
         pass
@@ -387,6 +389,8 @@ class FakePlay(http.server.BaseHTTPRequestHandler):
             self.send_response(200)
             if self.path.endswith("/edits"):
                 payload = {"id": "E1"}
+            elif self.command == "GET" and self.path.endswith("/bundles"):
+                payload = {"bundles": FakePlay.bundles}
             elif "/bundles" in self.path:
                 payload = {"versionCode": 10108, "sha256": "abc"}
             elif self.command == "GET" and "/tracks/" in self.path:
@@ -412,7 +416,7 @@ class Publish(unittest.TestCase):
         cls.server.shutdown()
 
     def setUp(self):
-        FakePlay.calls, FakePlay.fail_on, FakePlay.track_releases = [], None, []
+        FakePlay.calls, FakePlay.fail_on, FakePlay.track_releases, FakePlay.bundles = [], None, [], []
         self.dir = tempfile.TemporaryDirectory()
         d = Path(self.dir.name)
         (d / "app.aab").write_bytes(b"AAB")
@@ -478,14 +482,28 @@ class Publish(unittest.TestCase):
         self.assertIn("::error::Google Play upload failed: FileNotFoundError", stderr.getvalue())
         self.assertEqual(FakePlay.calls, [])
 
+    AAB_SHA256 = hashlib.sha256(b"AAB").hexdigest()
+
     def test_a_rerun_after_a_committed_upload_succeeds_without_uploading(self):
-        # The commit reached Google but its response did not reach us; the re-run finds 10108 already there
+        # The commit reached Google but its response did not reach us; the re-run finds this bundle already there
         FakePlay.track_releases = [{"name": "1.1.8", "versionCodes": ["10108"], "status": "draft"}]
+        FakePlay.bundles = [{"versionCode": 10107, "sha256": "x"}, {"versionCode": 10108, "sha256": self.AAB_SHA256}]
         self.assertEqual(self.publish.main(self.argv + ["--version-code", "10108"]), 0)
         paths = [(method, path.rsplit("/", 1)[-1]) for method, path, _, _ in FakePlay.calls]
         self.assertEqual(paths[-1], ("DELETE", "E1"))
-        self.assertFalse(any("/bundles" in path for _, path, _, _ in FakePlay.calls))
+        self.assertFalse(any(method == "POST" and "/bundles" in path for method, path, _, _ in FakePlay.calls))
         self.assertNotIn(("POST", "E1:commit"), paths)
+
+    def test_a_reused_version_code_with_a_different_bundle_fails(self):
+        # e.g. v1.2.3 deleted and re-pushed on a fixed commit: same code, different bundle
+        FakePlay.track_releases = [{"name": "1.1.8", "versionCodes": ["10108"], "status": "draft"}]
+        FakePlay.bundles = [{"versionCode": 10108, "sha256": "an-older-bundle"}]
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            self.assertEqual(self.publish.main(self.argv + ["--version-code", "10108"]), 1)
+        self.assertIn("already on the production track with a different bundle", stderr.getvalue())
+        self.assertFalse(any(m == "POST" and "/bundles" in path for m, path, _, _ in FakePlay.calls))
+        self.assertEqual(FakePlay.calls[-1][0], "DELETE")
 
     def test_a_version_code_not_on_the_track_is_uploaded(self):
         FakePlay.track_releases = [{"name": "1.1.7", "versionCodes": ["10107"], "status": "completed"}]
