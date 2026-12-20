@@ -118,7 +118,7 @@ To set up Play App Signing:
    - "On `main`" means "came through a PR with `build` green" **only while the Protect main ruleset is enforced as configured**, and even then it is not proof the change was vetted:
      - The ruleset has no bypass list, but an admin, or anything acting as you, can edit or disable it, push, and re-enable it. Its history is under **Settings → Rules → Rulesets → Protect main → History**; check it if anything about a release looks off.
      - It requires no approving review: a solo maintainer cannot approve their own PRs.
-     - `build` is whatever the PR's own `android-build.yml` says it is, since a pull request runs the workflow from its own branch. A PR that rewrites that workflow can make `build` green without building anything; read workflow changes in a PR before merging.
+     - The required check is anything named `build`. A pull request runs workflows from its own branch, so a PR that changes **any** file under `.github/workflows/` (editing `android-build.yml`, or adding a new workflow with a job named `build`) can make it green without building anything; read every workflow change in a PR before merging. Unless the ruleset pins the check to GitHub Actions (`"integration_id": 15368` on the `build` check), a commit status named `build` posted by any other integration counts too.
 
      So for a release, the question is whether you recognise every PR merged since the last tag, not only whether the commit is on `main`.
 

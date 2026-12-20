@@ -37,8 +37,9 @@ PR merged to main ──(nothing ships)──▶ owner pushes tag vX.Y.Z
 **Since 2026-12-20 the `Protect main` ruleset requires a PR and a green
 `build`, with no bypass list and no required approvals**, so GitHub refuses to
 merge a red or pending PR (while the ruleset is enforced: an admin can disable
-it, and a PR that edits `android-build.yml` defines its own `build`, so read a
-workflow change before trusting its green check). `release-note` is not required (it is skipped on Renovate
+it, and a PR that changes any file under `.github/workflows/` can define its
+own job named `build`, so read every workflow change before trusting a green
+`build`). `release-note` is not required (it is skipped on Renovate
 PRs). `allow_auto_merge` is on, but `renovate.json` keeps automerge off. Triage
 still checks `build` itself on the reviewed head: the ruleset says "green now",
 not "green on the commit you reviewed", and the merge is pinned to that head.
