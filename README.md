@@ -108,7 +108,14 @@ To set up Play App Signing:
 
 3. **Approve the `play` job** on the release workflow run (**Review deployments**), but only after checking it, because this approval is the last thing between a tag and a Play token:
    - **You pushed this tag yourself, just now.** Never approve a run you did not start: an agent session that acts as you can push tags and could approve too.
-   - **Its commit is on `main`:** `git fetch origin && git rev-list --first-parent origin/main | grep -qx "$(git rev-parse 'vX.Y.Z^{commit}')" && echo on main`. The run summary says the same, but that line comes from the tagged commit's own workflow, which a hostile tag could have edited; your own `git` check is the one to trust. "On `main`" only means "reviewed" if `main` takes changes through PRs alone: it has no ruleset today, so a direct push lands there too. A ruleset requiring a pull request on `main` closes that.
+   - **The commit this run executes is on `main`, and is the one you tagged.** Read it from the run, not from your local tag: a tag can be moved after you push it, and a second run can start under the same name. The run ID is in the run's URL.
+     ```bash
+     SHA=$(gh api repos/justinharringa/mytime/actions/runs/<run-id> --jq .head_sha)
+     git fetch origin && git rev-list --first-parent origin/main | grep -qx "$SHA" && echo "on main: $SHA"
+     git rev-parse 'vX.Y.Z^{commit}'   # must print the same SHA
+     ```
+     GitHub records `head_sha` itself, so the workflow cannot forge it. The run summary's on-main line comes from the tagged commit's own workflow, which a hostile tag could have edited. If more than one release run is waiting for `play`, approve none and find out why.
+   - "On `main`" only means "reviewed" if `main` takes changes through PRs alone: it has no ruleset today, so a direct push lands there too. A ruleset requiring a pull request on `main` closes that.
 
    Then **send it for review** in the Play Console (Publishing overview, or Production → the draft release). You can still edit the notes there first.
 
