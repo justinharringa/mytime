@@ -60,8 +60,10 @@ jobs:
     # compares between a PR and main: a patch of AGP, androidx.activity or
     # coroutines can move the app's kotlin-stdlib or the Kotlin compiler
     # through dependencies several levels down, which no POM read catches.
-    # Report only: it never fails the build.
+    # Report only: it never fails the build. It runs even when compiling or a
+    # test failed, since dependency resolution does not need a passing build.
     - name: Report resolved Kotlin versions
+      if: ${{ !cancelled() }}
       run: |
         resolved() {
           ./gradlew -q :mytime:dependencyInsight --configuration releaseRuntimeClasspath --dependency "$1" 2>/dev/null \

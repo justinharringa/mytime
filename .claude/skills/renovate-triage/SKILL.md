@@ -236,10 +236,13 @@ Renovate (`rebaseWhen: auto` rebases a conflicted PR).
    path, locally only: in a routine `gh api` refuses repos outside the session
    (403), so it cannot read upstream notes. **"Notes not read" is not an outcome:** if
    every route fails, report "notes unreachable" with each route tried.
-   **A `build` log without a readable `Resolved Kotlin:` line** (step 5) is
+   **A green `build` without a readable `Resolved Kotlin:` line** (step 5) is
    handled the same way: report it, and the PR is Ask first, not merely
    held, so it is notified (Unattended mode, item 1). A Kotlin move nobody
-   could rule out goes to the owner, never into a silent hold.
+   could rule out goes to the owner, never into a silent hold. A red or
+   still-running `build` is not this case: the existing rules for a red or
+   pending check apply (hold, and notify only if the PR's own change broke
+   it), and the line is read once `build` is green.
 
 4. What to look for, per dependency:
    - **Gradle**: removed or deprecated APIs the build scripts use
@@ -335,8 +338,9 @@ that failed.
       lines (Phase 2, step 5), neither `kotlin-stdlib` nor
       `kotlin-gradle-plugin` moves to a newer minor or tooling release
       between `main` and the PR, and `kotlinx-coroutines-core` changes only in
-      a coroutines PR. A missing line, or one saying `unknown`, fails this
-      line: Ask first
+      a coroutines PR. On a green `build`, a missing line or one saying
+      `unknown` fails this line: Ask first. (A red or pending `build` already
+      fails the line above; read this one once it is green.)
 - [ ] `build` is **SUCCESS on the current head SHA**. Pending is not success,
       and nothing on GitHub will stop a merge on red
 - [ ] For a Gradle wrapper or AGP PR: the notes show the pinned AGP supports
