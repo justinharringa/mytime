@@ -53,7 +53,7 @@ Both are bumped by Renovate, which is why this list names the file rather than a
 
 It holds what the build reads and nothing more:
 
-- **JDK**: Temurin 25, the JDK the CI `build` job runs (`java-version` in `.github/workflows/android-build.yml`), from the `eclipse-temurin` image pinned by digest. Bump the two together.
+- **JDK**: Temurin 25, the JDK the CI `build` job runs (`java-version` in `.github/workflows/android-build.yml`), from the `eclipse-temurin` image pinned by digest. Renovate groups the two in one **JDK** PR.
 - **Android SDK**: `platforms;android-36` (`compileSdk`), plus the `build-tools` version and the `platform-tools` that the pinned Android Gradle Plugin asks for, with the SDK licences accepted. If an AGP bump wants another package, the first build downloads it; update `.devcontainer/Dockerfile` to bake it in.
 - **git** (the version comes from `git describe`), with an SSH client for SSH remotes, and **python3** (the `scripts/` tests).
 
@@ -199,7 +199,7 @@ Until both variables are set, the `play` job is skipped with a warning and the A
 
 [Renovate](https://docs.renovatebot.com/) (the Mend-hosted GitHub App) opens the dependency PRs; `renovate.json` at the repository root is the config and explains each rule in its `description` fields. In short:
 
-- **Gradle wrapper**, **Android Gradle Plugin**, **Test dependencies** (JUnit, Robolectric, androidx.test), **GitHub Actions** (pinned to commit digests) and the **JDK** that `setup-java` installs each get their own PR, so a bump can be reviewed against the thing it is coupled to (the AGP ↔ Gradle compatibility matrix, Robolectric's supported SDK levels, the JDK guard in `build.gradle`).
+- **Gradle wrapper**, **Android Gradle Plugin**, **Test dependencies** (JUnit, Robolectric, androidx.test), **GitHub Actions** (pinned to commit digests) and the **JDK** (the one `setup-java` installs, together with the dev container's `eclipse-temurin` image) each get their own PR, so a bump can be reviewed against the thing it is coupled to (the AGP ↔ Gradle compatibility matrix, Robolectric's supported SDK levels, the JDK guard in `build.gradle`).
 - Everything is **manual review**, by choice. The preconditions for automerge exist since 2026-12-20 (the **Protect main** ruleset requires the `build` job, and `allow_auto_merge` is on); the config says how to turn it on.
 - No schedule windows and no PR limits, on purpose: an update Renovate holds back is reported identically to one that does not exist. The Dependency Dashboard issue lists everything Renovate sees.
 - The daily Renovate triage routine merges the low-risk PRs and notifies about the rest, following `.claude/skills/renovate-triage/SKILL.md`. That file is the authority on what may be merged without a human.

@@ -93,6 +93,18 @@
       ]
     },
     {
+      "description": "The dev container's JDK: the `eclipse-temurin` image in .devcontainer/Dockerfile (`ARG JDK_IMAGE`, pinned by tag and digest, read by the `dockerfile` manager). Same `groupName` as the setup-java rule above, so a JDK bump lands in one PR that moves CI and the container together; apart, merging either one alone leaves the container on a different JDK than the `build` job. Renovate still splits major from non-major (`separateMajorMinor`), so the image's patch and digest refreshes arrive as their own non-major `JDK` PR, which is fine: `java-version: '25'` already floats across patches. VERSIONING: the tag is the major only (`25-jdk-noble`), like `java-version: '25'`, and the digest pins the exact build, so a digest refresh is how a JDK patch arrives. The regex makes Renovate compare major-only tags and nothing else. Without it (2026-12-20, local `--dry-run=lookup`) the `workarounds:javaLTSVersions` regex from `config:recommended` could not parse four-part tags such as `25.0.5.1_2-jdk-noble`: pinned to that tag the image got no version updates at all, and pinned to `25-jdk-noble` it was offered `25.0.5_8-jdk-noble` as a 'patch', an older build than the digest already held. `jdk-noble` is captured as `compatibility`, which an update never changes, so a move to the next Ubuntu base is a manual edit. That preset also sets `allowedVersions` to LTS majors for this image; it is inherited, not added here, and agrees with 'Prefer LTS' above.",
+      "matchManagers": ["dockerfile"],
+      "matchDepNames": ["eclipse-temurin"],
+      "groupName": "JDK (setup-java)",
+      "versioning": "regex:^(?<major>\\d+)-(?<compatibility>jdk-noble)$",
+      "commitMessageTopic": "JDK",
+      "addLabels": ["toolchain"],
+      "prBodyNotes": [
+        "This PR moves the dev container's JDK image (`.devcontainer/Dockerfile`). Its major version must match `java-version` in both workflows; if this PR changes only one of them, do not merge it alone."
+      ]
+    },
+    {
       "description": "Major version updates require manual review (same rule as knuckles).",
       "matchUpdateTypes": ["major"],
       "labels": ["dependencies", "major-update", "renovate"],

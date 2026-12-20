@@ -2,8 +2,9 @@
 # the Android SDK packages the Gradle build reads. Nothing else; see README.md.
 #
 # The JDK matches `java-version` and `distribution` in
-# .github/workflows/android-build.yml (Temurin 25). Bump them together.
-ARG JDK_IMAGE=eclipse-temurin:25.0.5.1_2-jdk-noble@sha256:0538ad255ad3893e3598b0b46f0314ae258481d483428c28f0ec3743602ac210
+# .github/workflows/android-build.yml (Temurin 25). renovate.json groups this
+# image with that setting so they are bumped in one PR.
+ARG JDK_IMAGE=eclipse-temurin:25-jdk-noble@sha256:0538ad255ad3893e3598b0b46f0314ae258481d483428c28f0ec3743602ac210
 
 # ---- Stage 1: fetch the Android SDK packages --------------------------------
 # sdkmanager is only needed to install the packages, so it stays in this stage.
