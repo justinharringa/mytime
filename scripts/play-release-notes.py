@@ -34,6 +34,7 @@ import random
 import re
 import subprocess
 import sys
+import urllib.error
 import urllib.request
 
 # Google Play rejects "What's new" text over 500 characters per language.
@@ -70,6 +71,9 @@ NONE_VALUES = {"none", "n/a", "na", "no", "-"}
 HEADING = re.compile(r"^#{1,6}\s+(.*?)\s*#*\s*$")
 SECTION_TITLE = re.compile(r"release\s+notes?", re.IGNORECASE)
 COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
+# Candidate PR numbers in a commit subject. Only ever a hint, checked against
+# GitHub before use (see pr_for_commit).
+SUBJECT_PR = re.compile(r"^Merge pull request #(\d+) |\(#(\d+)\)\s*$")
 CONVENTIONAL_PREFIX = re.compile(r"^[a-z]+(\([^)]*\))?!?:\s*")
 
 # Sentinel: the section says `none`.
@@ -170,9 +174,39 @@ def github_get(repo, path, token):
         return json.load(response)
 
 
+def fetch_pr(repo, number, token):
+    return github_get(repo, f"pulls/{number}", token)
+
+
 def fetch_commit_prs(repo, sha, token):
     """The pull requests GitHub associates with a commit (merged or not)."""
     return github_get(repo, f"commits/{sha}/pulls", token)
+
+
+def pr_for_commit(sha, subject, commit_prs, fetch_pr):
+    """The PR that merged this commit into main, or None for a direct push.
+
+    GitHub's commit -> PR association is filled in shortly after a merge, so for
+    a commit merged just before the tag it can still be empty. Then the subject's
+    "Merge pull request #N" or "(#N)" is tried, but only accepted if GitHub says
+    that PR merged into main AS this very commit (its merge_commit_sha), so a
+    misleading subject cannot bring in another PR.
+    """
+    pr = merged_into_main(commit_prs(sha))
+    if pr is not None:
+        return pr
+    match = SUBJECT_PR.search(subject)
+    if not match:
+        return None
+    try:
+        candidate = fetch_pr(int(match.group(1) or match.group(2)))
+    except urllib.error.HTTPError as error:
+        if error.code == 404:  # an issue, not a PR
+            return None
+        raise
+    if candidate and candidate.get("merge_commit_sha") == sha and merged_into_main([candidate]):
+        return candidate
+    return None
 
 
 def merged_into_main(prs):
@@ -183,10 +217,11 @@ def merged_into_main(prs):
     return None
 
 
-def collect(tag, commit_prs):
+def collect(tag, commit_prs, fetch_pr=lambda number: None):
     """Returns (text, report lines, warnings) for the commits between the previous tag and `tag`.
 
-    `commit_prs(sha)` returns the PRs GitHub associates with a commit. Every
+    `commit_prs(sha)` returns the PRs GitHub associates with a commit, and
+    `fetch_pr(number)` one PR (see pr_for_commit for when it is used). Every
     first-parent commit is looked up that way, whatever its subject says: GitHub
     knows which PR produced a merge commit, a squash merge or a rebase-merged
     commit, while a subject is free text ("Polish (#45)" can name any issue or
@@ -204,7 +239,7 @@ def collect(tag, commit_prs):
     for line in reversed(lines):  # oldest first
         sha, _, subject = line.partition(" ")
         short = f"{sha[:7]} {subject}"
-        pr = merged_into_main(commit_prs(sha))
+        pr = pr_for_commit(sha, subject, commit_prs, fetch_pr)
         if pr is None:
             maintenance = True
             report.append(f"{short}: direct push, not in the notes")
@@ -274,7 +309,8 @@ def main(argv):
 
     if len(argv) == 2 and argv[0] == "collect":
         repo, token = os.environ["GITHUB_REPOSITORY"], os.environ["GITHUB_TOKEN"]
-        text, report, warnings = collect(argv[1], lambda sha: fetch_commit_prs(repo, sha, token))
+        text, report, warnings = collect(argv[1], lambda sha: fetch_commit_prs(repo, sha, token),
+                                         lambda number: fetch_pr(repo, number, token))
         print("\n".join(report), file=sys.stderr)
         for warning in warnings:
             print(f"::warning::{warning}", file=sys.stderr)

@@ -285,6 +285,71 @@ class Collect(unittest.TestCase):
         with self.assertRaises(urllib.error.HTTPError):
             notes.collect("v1.1.7", commit_prs)
 
+    def sha_of(self, subject):
+        log = notes.subprocess.run(["git", "log", "--format=%H %s"], check=True, capture_output=True, text=True).stdout
+        return next(line.split(" ", 1)[0] for line in log.splitlines() if line.split(" ", 1)[1] == subject)
+
+    def test_a_just_merged_pr_is_found_through_its_merge_commit(self):
+        # GitHub has not associated the commit yet: the lookup is empty, the subject names #62,
+        # and #62's merge_commit_sha is this commit
+        self.release("Merge pull request #62 from x/new-feature")
+        pr62 = dict(merged(62, "Brand new feature"), merge_commit_sha=self.sha_of("Merge pull request #62 from x/new-feature"))
+        text, _, warnings = notes.collect("v1.1.7", self.github({}), {62: pr62}.get)
+        self.assertEqual(text, "• Brand new feature")
+        self.assertEqual(warnings, [])
+
+    def test_a_subject_naming_a_pr_that_merged_as_another_commit_is_a_direct_push(self):
+        self.release("Polish (#45)")
+        pr45 = dict(merged(45, "Old feature"), merge_commit_sha="0" * 40)
+        text, _, warnings = notes.collect("v1.1.7", self.github({}), {45: pr45}.get)
+        self.assertNotIn("Old feature", text)
+        self.assertEqual(len(warnings), 1)
+        self.assertIn("reached main without a PR", warnings[0])
+
+    def test_a_fallback_pr_merged_into_another_branch_is_a_direct_push(self):
+        self.release("Merge pull request #63 from x/backport")
+        sha = self.sha_of("Merge pull request #63 from x/backport")
+        pr63 = dict(merged(63, "Backport", base="release-1.x"), merge_commit_sha=sha)
+        text, _, warnings = notes.collect("v1.1.7", self.github({}), {63: pr63}.get)
+        self.assertNotIn("Backport", text)
+        self.assertEqual(len(warnings), 1)
+
+    def test_a_subject_naming_an_issue_is_a_direct_push(self):
+        self.release("Handle midnight rollover (#16)")
+
+        def fetch_pr(number):
+            raise urllib.error.HTTPError("https://api.github.com/repos/o/r/pulls/16", 404, "Not Found", {}, None)
+
+        text, _, warnings = notes.collect("v1.1.7", self.github({}), fetch_pr)
+        self.assertEqual(text, "• " + notes.maintenance_line("v1.1.7"))
+        self.assertEqual(len(warnings), 1)
+
+    def test_any_other_error_on_the_fallback_fails_the_release(self):
+        self.release("Merge pull request #62 from x/y")
+
+        def fetch_pr(number):
+            raise urllib.error.HTTPError("https://api.github.com/repos/o/r/pulls/62", 502, "Bad Gateway", {}, None)
+
+        with self.assertRaises(urllib.error.HTTPError):
+            notes.collect("v1.1.7", self.github({}), fetch_pr)
+
+    def test_main_wires_up_the_fallback(self):
+        self.release("Merge pull request #62 from x/y")
+        sha = self.sha_of("Merge pull request #62 from x/y")
+        saved = notes.fetch_commit_prs, notes.fetch_pr, dict(os.environ)
+        notes.fetch_commit_prs = lambda repo, s, token: []
+        notes.fetch_pr = lambda repo, number, token: dict(merged(62, "Brand new feature"), merge_commit_sha=sha)
+        os.environ.update(GITHUB_REPOSITORY="o/r", GITHUB_TOKEN="t")
+        out, err = io.StringIO(), io.StringIO()
+        try:
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                self.assertEqual(notes.main(["collect", "v1.1.7"]), 0)
+        finally:
+            notes.fetch_commit_prs, notes.fetch_pr = saved[0], saved[1]
+            os.environ.clear()
+            os.environ.update(saved[2])
+        self.assertEqual(out.getvalue().strip(), "• Brand new feature")
+
     def test_main_wires_up_the_commit_lookup(self):
         # What release.yml runs: main() must hand collect() the real lookup
         self.release("Add the picker")
