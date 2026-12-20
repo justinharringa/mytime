@@ -50,6 +50,32 @@ jobs:
         restore-keys: |
           ${{ runner.os }}-gradle-
           
+    # What Gradle actually resolves, which is what the renovate-triage skill
+    # compares between a PR and main: a patch of AGP, androidx.activity or
+    # coroutines can move the app's kotlin-stdlib or the Kotlin compiler
+    # through dependencies several levels down, which no POM read catches.
+    # Report only (continue-on-error): it never fails the build. It runs
+    # before the build and the tests, so no code from an updated library has
+    # run on the runner yet to change what it reports (a plugin's still runs
+    # at configuration time). Like every step here, it is skipped if the
+    # wrapper check failed.
+    - name: Report resolved Kotlin versions
+      continue-on-error: true
+      run: |
+        resolved() {
+          ./gradlew -q :mytime:dependencyInsight --configuration releaseRuntimeClasspath --dependency "$1" 2>/dev/null \
+            | grep -m1 -oE "^${1//./\\.}(-[a-z]+)*:[^ ]+" | awk -F: '{print $NF}'
+        }
+        stdlib=$(resolved org.jetbrains.kotlin:kotlin-stdlib)
+        coroutines=$(resolved org.jetbrains.kotlinx:kotlinx-coroutines-core)
+        kgp=$(./gradlew -q buildEnvironment 2>/dev/null \
+          | grep -m1 -oE 'org\.jetbrains\.kotlin:kotlin-gradle-plugin:[^ ]+( -> [^ ]+)?' | sed -E 's/.* -> //; s/.*://')
+        pin=$(sed -nE "s/.*id 'org\.jetbrains\.kotlin\.jvm' version '([^']+)'.*/\1/p" build.gradle)
+        line="Resolved Kotlin: kotlin-stdlib=${stdlib:-unknown} kotlinx-coroutines-core=${coroutines:-unknown} kotlin-gradle-plugin=${kgp:-unknown} (pin org.jetbrains.kotlin.jvm=${pin:-unknown})"
+        echo "$line"
+        echo "$line" >> "$GITHUB_STEP_SUMMARY"
+        case "$line" in *unknown*) echo "::warning::Could not resolve every Kotlin version: $line" ;; esac
+
     - name: Build with Gradle
       run: ./gradlew build -x assembleRelease
       
