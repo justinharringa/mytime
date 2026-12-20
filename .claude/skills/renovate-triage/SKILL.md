@@ -392,6 +392,13 @@ Google, and `Run lint checks` can pick up new lint rules from a newer AGP only.
 A step the PR cannot affect is not the PR's fault, but the PR is still not
 mergeable: hold it and say why.
 
+**A `generate…OssLicenses` failure is the bump's.** The About screen's licence
+list is generated from the runtime classpath (`mytime/oss-licenses.gradle`), and
+that task fails when a library, often a new transitive one, declares a licence
+the app has no text for, or none, or ships a NOTICE file. Hold the PR and notify
+with the library and licence the log names. Adding a licence is the owner's
+decision, not triage's.
+
 Merge, **one PR at a time**, matching the repo's merge-commit history:
 
 ```bash

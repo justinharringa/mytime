@@ -1,0 +1,224 @@
+// The open-source licence list on the About screen.
+//
+// For each build variant, a task writes the asset open_source_licenses.json from what Gradle
+// resolves for that variant's runtime classpath: every library that ships in the app, with the
+// name and licence its own POM declares, and the full text of each licence. Nothing is listed
+// by hand, so a dependency bump (also a transitive one) cannot leave the screen out of date.
+//
+// The build fails when a library declares a licence that is not in LICENSES below, or none at
+// all: someone has to read that licence and add its text before the app can ship the library.
+// It also fails when a library ships a NOTICE file, because the screen cannot show one yet, and
+// when a jar or aar is on the classpath as a file, or an aar bundles further jars, because
+// nothing says what their licence is.
+
+import groovy.json.JsonOutput
+import groovy.xml.XmlSlurper
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier
+import org.gradle.api.artifacts.component.ProjectComponentIdentifier
+import org.gradle.api.artifacts.result.ResolvedArtifactResult
+import org.gradle.maven.MavenModule
+import org.gradle.maven.MavenPomArtifact
+
+import java.util.zip.ZipFile
+import java.util.zip.ZipInputStream
+
+// The licences the app carries the text of, by SPDX identifier.
+//   name: as shown in the app
+//   text: the file with the licence's full text
+//   urls: the licence URLs a POM may give for it, as normalizedUrl() returns them
+// To add one: read the licence (some ask for more than their text, such as a NOTICE file's
+// content), put its text in a file under mytime/licenses/, and add an entry here.
+def LICENSES = [
+        'Apache-2.0': [
+                name: 'Apache License 2.0',
+                // The app's own licence, so the repository already has the text
+                text: rootProject.file('LICENSE'),
+                urls: ['apache.org/licenses/license-2.0'],
+        ],
+]
+
+// The app's own licence: a key of LICENSES
+def APP_LICENSE = 'Apache-2.0'
+
+// "http://www.apache.org/licenses/LICENSE-2.0.txt" and "https://apache.org/licenses/LICENSE-2.0"
+// are the same licence
+def normalizedUrl = { String url ->
+    url.trim().toLowerCase(Locale.ROOT)
+            .replaceFirst('^https?://', '')
+            .replaceFirst('^www\\.', '')
+            .replaceFirst('/$', '')
+            .replaceFirst('\\.(txt|html)$', '')
+}
+
+def pomOf = { String group, String module, String version ->
+    def poms = dependencies.createArtifactResolutionQuery()
+            .forModule(group, module, version)
+            .withArtifacts(MavenModule, MavenPomArtifact)
+            .execute()
+            .resolvedComponents
+            .collectMany { it.getArtifacts(MavenPomArtifact) }
+            .findAll { it instanceof ResolvedArtifactResult }
+    if (poms.isEmpty()) {
+        throw new GradleException("No POM found for ${group}:${module}:${version}, so its licence is unknown. " +
+                "See mytime/oss-licenses.gradle.")
+    }
+    // No DOCTYPE allowed: a POM has none, and it is the way into XML entity tricks
+    return new XmlSlurper(false, false, false).parse(poms.first().file)
+}
+
+// The <licenses> of a POM, or of the nearest parent POM that has any: Maven inherits them
+def licensesIn
+licensesIn = { pom, int parentsLeft ->
+    def licenses = pom.licenses.license.collect { [name: it.name.text().trim(), url: it.url.text().trim()] }
+    if (licenses.isEmpty() && parentsLeft > 0 && !pom.parent.isEmpty()) {
+        def parent = pom.parent
+        return licensesIn(pomOf(parent.groupId.text().trim(), parent.artifactId.text().trim(),
+                parent.version.text().trim()), parentsLeft - 1)
+    }
+    return licenses
+}
+
+// A NOTICE file sits at the top of a jar or under META-INF/, as NOTICE, NOTICE.txt, NOTICES,
+// META-INF/FastDoubleParser-NOTICE and so on. Rather one name too many than one too few: a
+// wrong match stops the build with the name, a missed one ships without the attribution.
+def isNotice = { String entry ->
+    def path = entry.toUpperCase(Locale.ROOT)
+    def atTheTopOrInMetaInf = !path.contains('/') || path.startsWith('META-INF/')
+    return atTheTopOrInMetaInf && path.contains('NOTICE') && !path.endsWith('/') && !path.endsWith('.CLASS')
+}
+
+// What is in a .jar or .aar that the About screen cannot account for:
+//   notices:      its NOTICE files, also those in the jars inside an .aar
+//   embeddedJars: the jars an .aar bundles under libs/, which are someone's code without a POM
+def unaccountedIn = { File archive ->
+    def notices = []
+    def embeddedJars = []
+    new ZipFile(archive).withCloseable { zip ->
+        zip.entries().each { entry ->
+            if (isNotice(entry.name)) {
+                notices << entry.name
+            }
+            def embedded = entry.name ==~ /libs\/.*\.jar/
+            if (embedded) {
+                embeddedJars << entry.name
+            }
+            if (embedded || entry.name == 'classes.jar') {
+                new ZipInputStream(zip.getInputStream(entry)).withCloseable { jar ->
+                    for (def inner = jar.nextEntry; inner != null; inner = jar.nextEntry) {
+                        if (isNotice(inner.name)) {
+                            notices << "${entry.name}!/${inner.name}"
+                        }
+                    }
+                }
+            }
+        }
+    }
+    return [notices: notices, embeddedJars: embeddedJars]
+}
+
+// One entry per library with a file on the classpath, sorted by coordinates. The app's own
+// modules (libraries/timecalc) are not libraries: the app's licence covers them.
+def componentsOn = { Configuration runtimeClasspath ->
+    def artifacts = runtimeClasspath.incoming.artifacts.artifacts
+            .findAll { !(it.id.componentIdentifier instanceof ProjectComponentIdentifier) }
+    artifacts.each { artifact ->
+        // A jar or aar added as a file, files('libs/some.jar'), has no POM to say what it is
+        if (!(artifact.id.componentIdentifier instanceof ModuleComponentIdentifier)) {
+            throw new GradleException("${artifact.file.name} (${artifact.id.componentIdentifier}) is on the runtime " +
+                    "classpath without Maven coordinates, so its licence is unknown and the About screen cannot " +
+                    "list it. Depend on a published module instead, or teach mytime/oss-licenses.gradle about it.")
+        }
+    }
+    artifacts.each { artifact ->
+        def unaccounted = unaccountedIn(artifact.file)
+        if (!unaccounted.notices.isEmpty()) {
+            // Apache-2.0 section 4(d): a NOTICE file's attributions go wherever the licence is shown
+            throw new GradleException("${artifact.id.componentIdentifier} ships a NOTICE file " +
+                    "(${unaccounted.notices.join(', ')}), and its licence may ask for that text to be shown with " +
+                    "the licence. The About screen cannot show one yet: add that before shipping this library. " +
+                    "See mytime/oss-licenses.gradle.")
+        }
+        if (!unaccounted.embeddedJars.isEmpty()) {
+            throw new GradleException("${artifact.id.componentIdentifier} bundles ${unaccounted.embeddedJars.join(', ')}: " +
+                    "code with no POM to say whose it is or under which licence, so the About screen cannot list " +
+                    "it. Find that out before shipping this library. See mytime/oss-licenses.gradle.")
+        }
+    }
+    return artifacts.collect { it.id.componentIdentifier }.unique().collect { id ->
+        def coordinates = "${id.group}:${id.module}"
+        def pom = pomOf(id.group, id.module, id.version)
+        def declared = licensesIn(pom, 5)
+        if (declared.isEmpty()) {
+            throw new GradleException("${coordinates}:${id.version} declares no licence in its POM. Find out its " +
+                    "licence before shipping it; see mytime/oss-licenses.gradle.")
+        }
+        def licenseIds = declared.collect { license ->
+            def known = LICENSES.find { it.value.urls.contains(normalizedUrl(license.url)) }
+            if (known == null) {
+                throw new GradleException("${coordinates}:${id.version} is under a licence the app has no text " +
+                        "for: \"${license.name}\" (${license.url}). Read the licence, then add it to LICENSES in " +
+                        "mytime/oss-licenses.gradle.")
+            }
+            known.key
+        }.unique()
+        def name = pom.name.text().trim()
+        [
+                // A missing name, or one left as "${project.artifactId}", says less than the coordinates
+                name       : name.isEmpty() || name.contains('${') ? coordinates : name,
+                coordinates: coordinates,
+                version    : id.version,
+                licenses   : licenseIds,
+        ]
+    }.sort { it.coordinates }
+}
+
+abstract class GenerateOssLicenses extends DefaultTask {
+
+    /** The whole asset. An input, so the task reruns when a dependency or a licence text changes. */
+    @Input
+    abstract Property<String> getJson()
+
+    @OutputDirectory
+    abstract DirectoryProperty getOutputDirectory()
+
+    @TaskAction
+    void generate() {
+        def directory = outputDirectory.get().asFile
+        directory.mkdirs()
+        new File(directory, 'open_source_licenses.json').setText(json.get(), 'UTF-8')
+    }
+}
+
+androidComponents {
+    onVariants(selector().all()) { variant ->
+        def variantName = variant.name.capitalize()
+        def runtimeClasspath = configurations.named("${variant.name}RuntimeClasspath")
+        def generate = tasks.register("generate${variantName}OssLicenses", GenerateOssLicenses) {
+            group = 'build'
+            description = "Lists the open-source libraries in the ${variant.name} build and their licences, " +
+                    "for the About screen"
+            // Worked out when the task is about to run, not while configuring (it resolves
+            // dependencies), and then only once
+            json.finalizeValueOnRead()
+            json = provider {
+                def components = componentsOn(runtimeClasspath.get())
+                def used = ([APP_LICENSE] + components.collectMany { it.licenses }).unique()
+                JsonOutput.prettyPrint(JsonOutput.toJson([
+                        appLicense: APP_LICENSE,
+                        licenses  : used.collect { id ->
+                            [id: id, name: LICENSES[id].name, text: LICENSES[id].text.getText('UTF-8')]
+                        },
+                        components: components,
+                ]))
+            }
+            outputDirectory = layout.buildDirectory.dir("generated/ossLicenses/${variant.name}")
+        }
+        variant.sources.assets.addGeneratedSourceDirectory(generate, { it.outputDirectory })
+
+        // The debug list is generated for the unit tests anyway. Generate the release one in
+        // `check` too, so a licence the app has no text for fails every build, not first a release.
+        if (variant.buildType == 'release') {
+            tasks.named('check') { dependsOn generate }
+        }
+    }
+}

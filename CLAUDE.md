@@ -33,6 +33,16 @@ The `release-note` check's job summary shows how the PR will appear. It only
 fails when the note is empty or too long, so a green check does not mean the
 label is right. Renovate PRs (`renovate/*`) are always behind-the-scenes.
 
+## The open-source licence list is generated
+
+The About screen's library list comes from Gradle's runtime classpath at build
+time (`mytime/oss-licenses.gradle`; README, "Open-source licences"). Do not
+keep a list by hand. If `generate…OssLicenses` fails, a library declares a
+licence the app has no text for, or ships a NOTICE file: that is a decision
+about what the app may ship, so say so and ask before adding the licence. Never
+map an unknown licence URL to a text that is already there, or skip the NOTICE
+check, to make the build pass.
+
 ## Releasing is the owner's
 
 Never push a tag or dispatch `release.yml`, and never approve a deployment to
