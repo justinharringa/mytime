@@ -15,6 +15,7 @@ import androidx.lifecycle.lifecycleScope
 import com.harringa.mytime.repository.CheckInContentProvider
 import com.harringa.mytime.view.CheckInAdapter
 import java.time.LocalDateTime
+import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -28,6 +29,8 @@ import kotlinx.coroutines.withContext
 private const val TAG = "MyTimeMainActivity"
 
 private const val RELOAD_DEBOUNCE_MILLIS = 100L
+
+private const val STATE_PICKED_BEFORE_ABOUT = "pickedBeforeAbout"
 
 // Same format as the check-in times in the list
 private val CHECK_IN_TIME_FORMATTER = DateTimeFormatter.ofPattern("HH:mm")
@@ -49,9 +52,17 @@ class MyTimeMainActivity : ComponentActivity() {
     private lateinit var timePicker: TimePicker
     private var reload: Job? = null
 
+    // The time onResume last put in the picker, to tell whether the user has picked another since
+    private var shownTime: LocalTime? = null
+
+    // The time the user had picked when About opened, until the main screen shows it again
+    private var pickedBeforeAbout: LocalTime? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
+        // The activity can be recreated while About is open (rotation)
+        pickedBeforeAbout = savedInstanceState?.getString(STATE_PICKED_BEFORE_ABOUT)?.let(LocalTime::parse)
 
         checkInContentProvider = CheckInContentProvider.getInstance(this)
 
@@ -60,12 +71,28 @@ class MyTimeMainActivity : ComponentActivity() {
         timePicker = findViewById(R.id.timePicker)
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString(STATE_PICKED_BEFORE_ABOUT, pickedBeforeAbout?.toString())
+    }
+
+    // The picker shows the current time whenever the user comes back to the app, so a check-in
+    // is one tap. Coming back from About is the exception, for a time picked before opening it.
     override fun onResume() {
         super.onResume()
         updateCheckInList()
-        val now = LocalDateTime.now()
-        timePicker.hour = now.hour
-        timePicker.minute = now.minute
+        val picked = pickedBeforeAbout
+        pickedBeforeAbout = null
+        if (picked != null) {
+            // Set, not just left alone: a recreated activity starts with a fresh picker
+            timePicker.hour = picked.hour
+            timePicker.minute = picked.minute
+        } else {
+            val now = LocalDateTime.now()
+            timePicker.hour = now.hour
+            timePicker.minute = now.minute
+            shownTime = LocalTime.of(now.hour, now.minute)
+        }
     }
 
     override fun onCreateOptionsMenu(menu: Menu): Boolean {
@@ -76,6 +103,8 @@ class MyTimeMainActivity : ComponentActivity() {
     // One branch per item in res/menu/main.xml
     override fun onOptionsItemSelected(item: MenuItem): Boolean = when (item.itemId) {
         R.id.action_about -> {
+            // An untouched picker is not kept: it may be out of date by the time About closes
+            pickedBeforeAbout = LocalTime.of(timePicker.hour, timePicker.minute).takeIf { it != shownTime }
             startActivity(Intent(this, AboutActivity::class.java))
             true
         }
