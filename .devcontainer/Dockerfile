@@ -13,10 +13,12 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends unzip \
     && rm -rf /var/lib/apt/lists/*
 
-# Android SDK Command-line Tools 24.0, from
-# https://developer.android.com/studio#command-line-tools-only
-ADD --checksum=sha256:c71a5ad028f8cd0ed744b0876beb0007f93d082a7ba3e215685bb2b6420da9d3 \
-    https://dl.google.com/android/repository/commandlinetools-linux-17093898_latest.zip \
+# Android SDK Command-line Tools 22.0. Deliberately not the newest: from 23.0
+# on, `sdkmanager` is a shim that downloads the "latest" Android CLI binary
+# when it runs, which no checksum here could pin. 22.0 is the last release
+# whose sdkmanager is the self-contained Java tool.
+ADD --checksum=sha256:4e4c464f145a7512b57d088ac6c278c03c9eea610886b35a5e0804e74eedf583 \
+    https://dl.google.com/android/repository/commandlinetools-linux-15859902_latest.zip \
     /tmp/cmdline-tools.zip
 
 # - platforms;android-36 is `compileSdk` in mytime/build.gradle.
@@ -25,13 +27,18 @@ ADD --checksum=sha256:c71a5ad028f8cd0ed744b0876beb0007f93d082a7ba3e215685bb2b642
 #   missing, it downloads into the SDK on the first build (the licences are
 #   accepted below and the SDK directory is writable); update this list to
 #   bake it in.
-# `yes` exits with SIGPIPE once sdkmanager stops reading, hence no pipefail.
+# `yes` exits with SIGPIPE once sdkmanager stops reading, hence no pipefail;
+# the `test` lines check what the two sdkmanager runs were for.
 RUN unzip -q /tmp/cmdline-tools.zip -d /tmp \
     && yes | /tmp/cmdline-tools/bin/sdkmanager --sdk_root=/opt/android-sdk --licenses > /dev/null \
+    && test -s /opt/android-sdk/licenses/android-sdk-license \
     && /tmp/cmdline-tools/bin/sdkmanager --sdk_root=/opt/android-sdk \
         "platforms;android-36" \
         "build-tools;36.0.0" \
         "platform-tools" \
+    && test -f /opt/android-sdk/platforms/android-36/android.jar \
+    && test -x /opt/android-sdk/build-tools/36.0.0/aapt2 \
+    && test -x /opt/android-sdk/platform-tools/adb \
     && rm -rf /opt/android-sdk/.temp /opt/android-sdk/.knownPackages
 
 # ---- Stage 2: the dev container ---------------------------------------------
@@ -44,9 +51,11 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends git python3 \
     && rm -rf /var/lib/apt/lists/*
 
-# Owned by the non-root user so AGP can add a package it finds missing.
-COPY --from=android-sdk --chown=ubuntu:ubuntu /opt/android-sdk /opt/android-sdk
-ENV ANDROID_HOME=/opt/android-sdk
+# In the non-root user's home so that AGP can add a package it finds missing:
+# when the host user's uid is not 1000, the dev container tooling renumbers
+# `ubuntu` to match and re-owns its home directory, and nothing else.
+COPY --from=android-sdk --chown=ubuntu:ubuntu /opt/android-sdk /home/ubuntu/android-sdk
+ENV ANDROID_HOME=/home/ubuntu/android-sdk
 
 # `ubuntu` (uid 1000) ships with the base image.
 USER ubuntu

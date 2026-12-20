@@ -59,6 +59,8 @@ It holds what the build reads and nothing more:
 
 There is no emulator or IDE extension: tests run on Robolectric. The image is `linux/amd64` only, because the Android build tools ship no arm64 Linux binaries, so on Apple Silicon it runs emulated and slower.
 
+On Windows, a checkout with CRLF line endings (Git for Windows' default) is shared with the container as is, and `./gradlew` and the shell scripts then fail to start. Use **Dev Containers: Clone Repository in Container Volume**, or clone with `git clone --config core.autocrlf=input`.
+
 ## CI/CD Pipeline
 
 This project uses trunk-based development with comprehensive GitHub Actions workflows:
