@@ -35,8 +35,10 @@ PR merged to main ──(nothing ships)──▶ owner pushes tag vX.Y.Z
 | `release-note` (Release Note) | PRs, **skipped on `renovate/*` branches** | Previews the PR's Google Play note. Skipped on every Renovate PR by design (Renovate PRs are always behind-the-scenes); a skip is not a failure |
 
 **Since 2026-12-20 the `Protect main` ruleset requires a PR and a green
-`build`, with no bypass and no required approvals**, so GitHub refuses to merge
-a red or pending PR. `release-note` is not required (it is skipped on Renovate
+`build`, with no bypass list and no required approvals**, so GitHub refuses to
+merge a red or pending PR (while the ruleset is enforced: an admin can disable
+it, and a PR that edits `android-build.yml` defines its own `build`, so read a
+workflow change before trusting its green check). `release-note` is not required (it is skipped on Renovate
 PRs). `allow_auto_merge` is on, but `renovate.json` keeps automerge off. Triage
 still checks `build` itself on the reviewed head: the ruleset says "green now",
 not "green on the commit you reviewed", and the merge is pinned to that head.

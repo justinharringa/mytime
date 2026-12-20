@@ -115,7 +115,12 @@ To set up Play App Signing:
      git rev-parse 'vX.Y.Z^{commit}'   # must print the same SHA
      ```
      GitHub records `head_sha` itself, so the workflow cannot forge it. The run summary's on-main line comes from the tagged commit's own workflow, which a hostile tag could have edited. If more than one release run is waiting for `play`, approve none and find out why.
-   - "On `main`" means "came through a PR with `build` green": the **Protect main** ruleset requires both and has no bypass, not even for admins. It requires no approving review (a solo maintainer cannot approve their own PRs), so it is not proof that a second person read the change.
+   - "On `main`" means "came through a PR with `build` green" **only while the Protect main ruleset is enforced as configured**, and even then it is not proof the change was vetted:
+     - The ruleset has no bypass list, but an admin, or anything acting as you, can edit or disable it, push, and re-enable it. Its history is under **Settings → Rules → Rulesets → Protect main → History**; check it if anything about a release looks off.
+     - It requires no approving review: a solo maintainer cannot approve their own PRs.
+     - `build` is whatever the PR's own `android-build.yml` says it is, since a pull request runs the workflow from its own branch. A PR that rewrites that workflow can make `build` green without building anything; read workflow changes in a PR before merging.
+
+     So for a release, the question is whether you recognise every PR merged since the last tag, not only whether the commit is on `main`.
 
    `v*` tags are protected by two more rulesets: only admins can create them (**Release tags: admins only**), and nobody can move or delete one (**Release tags are immutable**). To delete a bad tag, disable the latter in **Settings → Rules → Rulesets**, delete the tag, and enable it again.
 

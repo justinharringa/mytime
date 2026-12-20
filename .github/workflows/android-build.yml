@@ -10,8 +10,9 @@ on:
 # Read-only: this job runs Gradle, its plugins and dependencies, and third-party
 # actions on every push to main. Without this block it would get the
 # repository's default token permissions, which may include write. The
-# "Protect main" ruleset (2026-12-20, no bypass) already refuses a direct push
-# to main; this keeps the build from writing anywhere else either.
+# "Protect main" ruleset (2026-12-20) refuses a direct push to main while it is
+# enforced, though an admin can disable it; this keeps the build from writing
+# anywhere, ruleset or not.
 permissions:
   contents: read
 
