@@ -68,7 +68,7 @@ This project uses trunk-based development with comprehensive GitHub Actions work
 
 - Builds the signed release App Bundle (AAB)
 - Builds the Google Play "What's new" text from the PRs merged since the previous tag (`scripts/play-release-notes.py`): the title of each PR labelled `enhancement` or `bug` becomes a bullet
-- Creates the GitHub release with those notes plus the commit list, and attaches the AAB
+- Creates the GitHub release with those notes plus the commit list, and attaches the AAB, but only after the Play upload was approved and succeeded (or when Play publishing is not set up): a rejected run publishes nothing
 - Uploads the AAB, its R8 mapping and the notes to the Google Play **production track as a draft** (`scripts/play-publish.py`). This runs in a separate `play` job, the only one allowed to mint the Google sign-in token: the build job, which runs Gradle and third-party actions, cannot.
 - Only runs when you push a version tag
 
@@ -103,8 +103,8 @@ To set up Play App Signing:
 
 2. **GitHub Actions automatically**:
    - Builds the signed release App Bundle (AAB)
-   - Creates the GitHub release, with the AAB attached
-   - Uploads the AAB and the release notes to Google Play as a draft production release
+   - Once you approve the `play` job (step 3), uploads the AAB and the release notes to Google Play as a draft production release
+   - Then creates the GitHub release, with the AAB attached. A rejected run publishes neither.
 
 3. **Approve the `play` job** on the release workflow run (**Review deployments**), but only after checking it, because this approval is the last thing between a tag and a Play token:
    - **You pushed this tag yourself, just now.** Never approve a run you did not start: an agent session that acts as you can push tags and could approve too.

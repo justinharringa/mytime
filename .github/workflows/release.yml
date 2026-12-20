@@ -167,8 +167,14 @@ jobs:
   # The only job that can write to the repository. It creates the GitHub
   # Release from the bundle and notes the `release` job built, and runs no
   # Gradle and no checkout.
+  #
+  # Only after the `play` job succeeded, i.e. after the owner approved it, so a
+  # rejected run publishes nothing, here or in Play. When Play publishing is not
+  # configured `play` is skipped, and the release is created as before. If
+  # `play` fails, re-running it from the run page also creates the release.
   github-release:
-    needs: release
+    needs: [release, play]
+    if: ${{ !cancelled() && needs.release.result == 'success' && (needs.play.result == 'success' || needs.play.result == 'skipped') }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
