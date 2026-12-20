@@ -8,7 +8,8 @@
 // The build fails when a library declares a licence that is not in LICENSES below, or none at
 // all: someone has to read that licence and add its text before the app can ship the library.
 // It also fails when a library ships a NOTICE file, because the screen cannot show one yet, and
-// when a jar or aar is on the classpath as a file, because nothing says what its licence is.
+// when a jar or aar is on the classpath as a file, or an aar bundles further jars, because
+// nothing says what their licence is.
 
 import groovy.json.JsonOutput
 import groovy.xml.XmlSlurper
@@ -77,27 +78,42 @@ licensesIn = { pom, int parentsLeft ->
     return licenses
 }
 
-// The NOTICE files in a .jar or .aar, also in the classes.jar inside an .aar
-def noticeFilesIn = { File archive ->
-    // NOTICE, NOTICE.txt, META-INF/NOTICE.md: not a class that happens to be called Notice
-    def isNotice = { String entry -> entry ==~ /(?i)(.*\/)?NOTICE(\.(txt|md|html))?/ }
-    def found = []
+// A NOTICE file sits at the top of a jar or under META-INF/, as NOTICE, NOTICE.txt, NOTICES,
+// META-INF/FastDoubleParser-NOTICE and so on. Rather one name too many than one too few: a
+// wrong match stops the build with the name, a missed one ships without the attribution.
+def isNotice = { String entry ->
+    def path = entry.toUpperCase(Locale.ROOT)
+    def atTheTopOrInMetaInf = !path.contains('/') || path.startsWith('META-INF/')
+    return atTheTopOrInMetaInf && path.contains('NOTICE') && !path.endsWith('/') && !path.endsWith('.CLASS')
+}
+
+// What is in a .jar or .aar that the About screen cannot account for:
+//   notices:      its NOTICE files, also those in the jars inside an .aar
+//   embeddedJars: the jars an .aar bundles under libs/, which are someone's code without a POM
+def unaccountedIn = { File archive ->
+    def notices = []
+    def embeddedJars = []
     new ZipFile(archive).withCloseable { zip ->
         zip.entries().each { entry ->
             if (isNotice(entry.name)) {
-                found << entry.name
-            } else if (entry.name == 'classes.jar') {
-                new ZipInputStream(zip.getInputStream(entry)).withCloseable { classes ->
-                    for (def inner = classes.nextEntry; inner != null; inner = classes.nextEntry) {
+                notices << entry.name
+            }
+            def embedded = entry.name ==~ /libs\/.*\.jar/
+            if (embedded) {
+                embeddedJars << entry.name
+            }
+            if (embedded || entry.name == 'classes.jar') {
+                new ZipInputStream(zip.getInputStream(entry)).withCloseable { jar ->
+                    for (def inner = jar.nextEntry; inner != null; inner = jar.nextEntry) {
                         if (isNotice(inner.name)) {
-                            found << "classes.jar!/${inner.name}"
+                            notices << "${entry.name}!/${inner.name}"
                         }
                     }
                 }
             }
         }
     }
-    return found
+    return [notices: notices, embeddedJars: embeddedJars]
 }
 
 // One entry per library with a file on the classpath, sorted by coordinates. The app's own
@@ -114,12 +130,18 @@ def componentsOn = { Configuration runtimeClasspath ->
         }
     }
     artifacts.each { artifact ->
-        def notices = noticeFilesIn(artifact.file)
-        if (!notices.isEmpty()) {
+        def unaccounted = unaccountedIn(artifact.file)
+        if (!unaccounted.notices.isEmpty()) {
             // Apache-2.0 section 4(d): a NOTICE file's attributions go wherever the licence is shown
-            throw new GradleException("${artifact.id.componentIdentifier} ships a NOTICE file (${notices.join(', ')}), " +
-                    "and its licence may ask for that text to be shown with the licence. The About screen cannot " +
-                    "show one yet: add that before shipping this library. See mytime/oss-licenses.gradle.")
+            throw new GradleException("${artifact.id.componentIdentifier} ships a NOTICE file " +
+                    "(${unaccounted.notices.join(', ')}), and its licence may ask for that text to be shown with " +
+                    "the licence. The About screen cannot show one yet: add that before shipping this library. " +
+                    "See mytime/oss-licenses.gradle.")
+        }
+        if (!unaccounted.embeddedJars.isEmpty()) {
+            throw new GradleException("${artifact.id.componentIdentifier} bundles ${unaccounted.embeddedJars.join(', ')}: " +
+                    "code with no POM to say whose it is or under which licence, so the About screen cannot list " +
+                    "it. Find that out before shipping this library. See mytime/oss-licenses.gradle.")
         }
     }
     return artifacts.collect { it.id.componentIdentifier }.unique().collect { id ->

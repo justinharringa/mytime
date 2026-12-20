@@ -214,16 +214,27 @@ public class MyTimeMainActivityTest {
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
             final int pickedHour = pickAnHourThatIsNotNow(scenario);
 
-            scenario.onActivity(activity -> shadowOf(activity).clickMenuItem(R.id.action_about));
+            openAbout(scenario);
+            ShadowSystemClock.advanceBy(Duration.ofMinutes(4));
             // About covers the main screen, then closes
             leaveAndComeBack(scenario);
 
             assertEquals(pickedHour, pickedHour(scenario));
+        }
+    }
 
-            // Only that once: leaving the app afterwards shows the current time again
+    // When the system recreates an activity that is not in front, it resumes it, pauses it and
+    // resumes it again. The second resume must not put the current time over the pick.
+    @Test
+    public void timePickedBeforeOpeningAboutIsStillThereAfterResumingTwice() {
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            final int pickedHour = pickAnHourThatIsNotNow(scenario);
+
+            openAbout(scenario);
+            leaveAndComeBack(scenario);
             leaveAndComeBack(scenario);
 
-            assertTimePickerShowsNow(scenario);
+            assertEquals(pickedHour, pickedHour(scenario));
         }
     }
 
@@ -234,8 +245,14 @@ public class MyTimeMainActivityTest {
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
             pickAnHourThatIsNotNow(scenario);
 
-            scenario.onActivity(activity -> shadowOf(activity).clickMenuItem(R.id.action_about));
+            openAbout(scenario);
             ShadowSystemClock.advanceBy(Duration.ofMinutes(6));
+            leaveAndComeBack(scenario);
+
+            assertTimePickerShowsNow(scenario);
+
+            // And it stays dropped: the picker is back to showing the current time on every return
+            pickAnHourThatIsNotNow(scenario);
             leaveAndComeBack(scenario);
 
             assertTimePickerShowsNow(scenario);
@@ -243,40 +260,17 @@ public class MyTimeMainActivityTest {
     }
 
     @Test
-    public void timePickedBeforeOpeningAboutIsKeptForAShortVisit() {
+    public void aTimePickedAfterComingBackFromAboutReplacesTheOnePickedBefore() {
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
-            final int pickedHour = pickAnHourThatIsNotNow(scenario);
-
-            scenario.onActivity(activity -> shadowOf(activity).clickMenuItem(R.id.action_about));
-            ShadowSystemClock.advanceBy(Duration.ofMinutes(4));
+            final int firstPick = pickAnHourThatIsNotNow(scenario);
+            openAbout(scenario);
             leaveAndComeBack(scenario);
 
-            assertEquals(pickedHour, pickedHour(scenario));
-        }
-    }
-
-    // After coming back from About with a picked time, whatever the picker shows is the user's
-    // pick: also the time the picker happened to show when the app was opened
-    @Test
-    public void aLaterPickOfTheTimeFirstShownIsKeptToo() {
-        final TimeZone originalZone = TimeZone.getDefault();
-        TimeZone.setDefault(TimeZone.getTimeZone("GMT"));
-        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
-            final int hourFirstShown = pickedHour(scenario);
-            pickAnHourThatIsNotNow(scenario);
-            scenario.onActivity(activity -> shadowOf(activity).clickMenuItem(R.id.action_about));
+            final int secondPick = (firstPick + 2) % 24;
+            scenario.onActivity(activity -> ((TimePicker) activity.findViewById(R.id.timePicker)).setHour(secondPick));
             leaveAndComeBack(scenario);
 
-            scenario.onActivity(activity ->
-                    ((TimePicker) activity.findViewById(R.id.timePicker)).setHour(hourFirstShown));
-            scenario.onActivity(activity -> shadowOf(activity).clickMenuItem(R.id.action_about));
-            // So that "now" is no longer the hour first shown
-            TimeZone.setDefault(TimeZone.getTimeZone("GMT+05:00"));
-            leaveAndComeBack(scenario);
-
-            assertEquals(hourFirstShown, pickedHour(scenario));
-        } finally {
-            TimeZone.setDefault(originalZone);
+            assertEquals(secondPick, pickedHour(scenario));
         }
     }
 
@@ -288,21 +282,27 @@ public class MyTimeMainActivityTest {
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
             final int pickedHour = pickAnHourThatIsNotNow(scenario);
 
-            scenario.onActivity(activity -> shadowOf(activity).clickMenuItem(R.id.action_about));
+            openAbout(scenario);
             scenario.recreate();
+
+            assertEquals(pickedHour, pickedHour(scenario));
+
+            // The recreated screen knows the picker holds a pick: a second visit keeps it too
+            openAbout(scenario);
+            leaveAndComeBack(scenario);
 
             assertEquals(pickedHour, pickedHour(scenario));
         }
     }
 
-    // The user may stay in About, or leave the app from there, for a long time. A picker they
-    // had not touched would then offer a stale time for a one-tap check-in.
+    // The user may stay in About, or leave the app from there, for a while. A picker they had
+    // not touched would then offer a stale time for a one-tap check-in.
     @Test
     public void untouchedTimePickerShowsNowAfterAbout() {
         final TimeZone originalZone = TimeZone.getDefault();
         TimeZone.setDefault(TimeZone.getTimeZone("GMT"));
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
-            scenario.onActivity(activity -> shadowOf(activity).clickMenuItem(R.id.action_about));
+            openAbout(scenario);
             // The clock moves on five hours while About is open (the test cannot wait, so the
             // time zone changes instead)
             TimeZone.setDefault(TimeZone.getTimeZone("GMT+05:00"));
@@ -310,6 +310,48 @@ public class MyTimeMainActivityTest {
             leaveAndComeBack(scenario);
 
             assertTimePickerShowsNow(scenario);
+        } finally {
+            TimeZone.setDefault(originalZone);
+        }
+    }
+
+    // Leaving the app replaced the pick with the current time, so there is no pick to keep
+    @Test
+    public void aPickAlreadyReplacedByTheCurrentTimeIsNotKept() {
+        final TimeZone originalZone = TimeZone.getDefault();
+        TimeZone.setDefault(TimeZone.getTimeZone("GMT"));
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            pickAnHourThatIsNotNow(scenario);
+            leaveAndComeBack(scenario);
+
+            openAbout(scenario);
+            TimeZone.setDefault(TimeZone.getTimeZone("GMT+05:00"));
+            leaveAndComeBack(scenario);
+
+            assertTimePickerShowsNow(scenario);
+        } finally {
+            TimeZone.setDefault(originalZone);
+        }
+    }
+
+    // A pick is the user moving the picker, whatever time it ends up on: also back on the time
+    // it showed to begin with
+    @Test
+    public void aPickOfTheTimeThePickerAlreadyShowedIsKeptToo() {
+        final TimeZone originalZone = TimeZone.getDefault();
+        TimeZone.setDefault(TimeZone.getTimeZone("GMT"));
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            final int hourFirstShown = pickedHour(scenario);
+            pickAnHourThatIsNotNow(scenario);
+            scenario.onActivity(activity ->
+                    ((TimePicker) activity.findViewById(R.id.timePicker)).setHour(hourFirstShown));
+
+            openAbout(scenario);
+            // So that "now" is no longer the hour first shown
+            TimeZone.setDefault(TimeZone.getTimeZone("GMT+05:00"));
+            leaveAndComeBack(scenario);
+
+            assertEquals(hourFirstShown, pickedHour(scenario));
         } finally {
             TimeZone.setDefault(originalZone);
         }
@@ -342,6 +384,10 @@ public class MyTimeMainActivityTest {
         AtomicInteger hour = new AtomicInteger();
         scenario.onActivity(activity -> hour.set(((TimePicker) activity.findViewById(R.id.timePicker)).getHour()));
         return hour.get();
+    }
+
+    private static void openAbout(ActivityScenario<MyTimeMainActivity> scenario) {
+        scenario.onActivity(activity -> assertTrue(shadowOf(activity).clickMenuItem(R.id.action_about)));
     }
 
     /** Pauses and resumes the activity, as when another screen covers it and goes away again. */
