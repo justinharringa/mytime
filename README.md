@@ -11,7 +11,7 @@ A simple Android time tracking application built with Kotlin.
 
 ## Build Requirements
 
-- **JDK**: 21 (LTS). The build stops with a clear error on older JDKs. Android Studio's bundled JDK works; on the command line, point `JAVA_HOME` at a JDK 21. The app itself still compiles to Java 17 bytecode.
+- **JDK**: 21 or newer. The build stops with a clear error on older JDKs. CI and the dev container use Temurin 25 (`java-version` in the workflows); Android Studio's bundled JDK works too. On the command line, point `JAVA_HOME` at a JDK 21 or newer. The app itself still compiles to Java 17 bytecode.
 - **Android SDK**: API 36 (Android 16)
 - **Gradle**: the version pinned in `gradle/wrapper/gradle-wrapper.properties` (use the wrapper)
 - **Android Gradle Plugin**: the version pinned in the root `build.gradle`
@@ -71,7 +71,7 @@ This project uses trunk-based development with comprehensive GitHub Actions work
 
 **Triggers:** Push to `main`, Pull Requests, Manual dispatch
 
-- Builds the project with JDK 21
+- Builds the project with the JDK set by `java-version` in the workflow (Temurin 25)
 - Runs all unit tests
 - Checks CI version numbering (`scripts/check-version-info.sh`)
 - Adds a test coverage table to the job summary and uploads the coverage reports
@@ -283,7 +283,7 @@ This eliminates the need for manual parsing of build.gradle files and reduces th
 This app is compliant with:
 
 - ✅ **Google Play target SDK requirements** (API 36)
-- ✅ **JDK 21 (LTS) build**, with the app compiled to Java 17 bytecode (Kotlin sources, Java unit tests)
+- ✅ **Builds on JDK 21 or newer** (CI uses 25), with the app compiled to Java 17 bytecode (Kotlin sources, Java unit tests)
 - ✅ **Java 8 Time API** support (minSdk 26)
 - ✅ **Backward compatibility** (minSdk 26 - Android 8.0+)
 
