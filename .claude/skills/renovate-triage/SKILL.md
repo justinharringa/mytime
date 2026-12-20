@@ -159,16 +159,27 @@ the minimum Gradle, deprecate DSL the modules use, and ships a new R8 whose keep
 behaviour no test exercises. A patch keeps all three. (Since #47 the release
 bundle is built on every PR, so a new R8 at least has to build.)
 
-The same split applies to what ships inside the app since #30:
+The same split applies to what ships inside the app since #30. Each of the
+three has its own `renovate.json` group, so each arrives as its own PR:
+`chore: update Kotlin to v…` (branch `renovate/kotlin`),
+`chore: update kotlinx.coroutines to v…` (`renovate/kotlinx.coroutines`) and
+`chore: update androidx.activity to v…` (`renovate/androidx.activity`).
+Classify by the changed line, not the title: the groups match by family, so a
+PR can carry a second artifact of the same family if one has been added.
 
 - **Kotlin** is the `org.jetbrains.kotlin.jvm` plugin line in the root
   `build.gradle`. It is applied only to `timecalc`, but AGP's built-in Kotlin
-  uses the newer of its own Kotlin Gradle plugin and this one, so the bump also
-  moves the compiler for `:mytime` and the `kotlin-stdlib` in the app. A minor
-  is a new compiler with its own supported Gradle and AGP range.
+  takes its Kotlin Gradle plugin from the same classpath (AGP 9.0 to 9.5 bring
+  2.2.10 and Gradle aligns it up to this line; from AGP 9.6 this line is used
+  as it is), so the bump also moves the compiler for `:mytime` and the
+  `kotlin-stdlib` in the app. A minor is a language release: a new compiler,
+  and the only kind of release that has raised Kotlin's minimum Gradle or AGP
+  (2.5.0 raised Gradle from 7.6.3 to 8.14 and AGP from 8.5.2 to 8.8.2).
 - **`androidx.activity`** is the activity's base class (`ComponentActivity`):
   lifecycle, saved state and Back handling. The Robolectric tests cover launch,
-  recreation and reopening, not a device or predictive Back.
+  recreation and reopening, not a device or predictive Back. Its minors are
+  where AndroidX has raised `minSdk` (1.12.0: API 21 to 23) and `compileSdk`,
+  and where the transitive `lifecycle` and `core` versions move.
 - **`kotlinx-coroutines-android`** runs every database call and the main-thread
   hand-back. Under R8 its main dispatcher is found through rules the library
   ships, which only the minified app exercises.
@@ -205,10 +216,11 @@ Renovate (`rebaseWhen: auto` rebases a conflicted PR).
    | Gradle wrapper | `https://docs.gradle.org/<version>/release-notes.html` (also `gradle/gradle` GitHub releases, tag `v<version>`) |
    | Android Gradle Plugin | `https://developer.android.com/build/releases/gradle-plugin`; older releases under `https://developer.android.com/build/releases/past-releases` |
    | AGP ↔ Gradle compatibility | `https://developer.android.com/build/releases/gradle-plugin#updating-gradle` |
-   | Kotlin | `JetBrains/kotlin` GitHub releases, tag `v<version>` |
+   | Kotlin | `JetBrains/kotlin` GitHub releases, tag `v<version>`; for a language or tooling release also `https://kotlinlang.org/docs/whatsnew<XY>.html` (`whatsnew25.html` for 2.5.0, `whatsnew2520.html` for 2.5.20). `https://kotlinlang.org/docs/releases.html` says which kind each release is |
    | Kotlin ↔ Gradle and AGP compatibility | the table under *Apply the plugin* on `https://kotlinlang.org/docs/gradle-configure-project.html` |
+   | AGP ↔ Kotlin (built-in Kotlin) | *Choose a Kotlin Gradle plugin version* on `https://developer.android.com/build/migrate-to-built-in-kotlin#kgp-version`: the minimum Kotlin Gradle plugin an AGP accepts (2.2.10 for AGP 9.0 to 9.6) |
    | androidx.activity | `https://developer.android.com/jetpack/androidx/releases/activity` |
-   | kotlinx.coroutines | `Kotlin/kotlinx.coroutines` GitHub releases, tag `<version>` (no `v`) |
+   | kotlinx.coroutines | `Kotlin/kotlinx.coroutines` GitHub releases, tag `<version>` (no `v`). The same text is in `https://raw.githubusercontent.com/Kotlin/kotlinx.coroutines/master/CHANGES.md`, which answers where the GitHub API does not |
    | Robolectric | `robolectric/robolectric` GitHub releases, tag `robolectric-<version>` |
    | androidx.test | `https://developer.android.com/jetpack/androidx/releases/test` |
    | JUnit 4 | `junit-team/junit4` (dormant; a 4.x release would be news in itself) |
@@ -228,7 +240,9 @@ Renovate (`rebaseWhen: auto` rebases a conflicted PR).
      whether the AGP pinned in the root `build.gradle` supports the new Gradle.
    - **AGP**: the minimum Gradle (compare with
      `gradle/wrapper/gradle-wrapper.properties`), the minimum JDK (CI and
-     `build.gradle` require 21), R8 or shrinker changes, and DSL removals.
+     `build.gradle` require 21), the minimum Kotlin Gradle plugin for built-in
+     Kotlin (compare with the `org.jetbrains.kotlin.jvm` line), R8 or shrinker
+     changes, and DSL removals.
      For a **JDK bump**, also read the AGP row for the pinned version on
      https://developer.android.com/build/releases/gradle-plugin and the AGP
      issue list for the target JDK (AGP warned about JDK 25 in
@@ -246,13 +260,21 @@ Renovate (`rebaseWhen: auto` rebases a conflicted PR).
      this repo built green on Gradle 9.9.4 and AGP 9.5.3. So let `build` decide,
      and name a pin above the maximum in the Report (it is not a reason to
      hold or to notify). Also read for deprecations that
-     became errors, and for the minimum Kotlin of `kotlinx-coroutines-android`.
+     became errors. A Kotlin bump never needs a coroutines bump: a newer
+     compiler reads every older binary.
    - **androidx.activity**: a raised minimum `compileSdk` or AGP (the `build`
      check fails on that, so read it to explain a red run), changes to
      `ComponentActivity`'s Back handling or lifecycle, and new transitive
      libraries (they can add components to the merged manifest).
-   - **kotlinx.coroutines**: the Kotlin version it needs (compare with the
-     root `build.gradle`), and changes to `Dispatchers.Main`,
+   - **kotlinx.coroutines**: the Kotlin it was built with. The notes do not
+     give a minimum; they say "Kotlin was updated to 2.2.20" (1.11.0). Compare
+     that with the root `build.gradle`: a compiler reads binaries from its own
+     language release and older, and "most" from the next one, with no
+     guarantee
+     (https://kotlinlang.org/docs/kotlin-evolution-principles.html#evolving-the-binary-format).
+     Built with a language release newer than the pin, it fails the notes
+     line of Phase 3: ask, naming the Kotlin PR to merge before it. (`build`
+     compiles the app against it, so a real mismatch is also red.) Also read for changes to `Dispatchers.Main`,
      `limitedParallelism` or the library's R8 rules.
 
 ## Phase 3: LOW RISK rubric
@@ -394,7 +416,22 @@ tag: `gh api repos/$R/compare/<tag>...main --jq .ahead_by`.
   Kotlin; the tests are still Java. Guava and its `renovate.json` rule are gone,
   so the Guava notes above are history. New pins: the `org.jetbrains.kotlin.jvm`
   plugin (2.5.0, grouped as **Kotlin**), `androidx.activity:activity` 1.13.1 and
-  `kotlinx-coroutines-android` 1.11.0, the last two ungrouped. `androidx.activity`
+  `kotlinx-coroutines-android` 1.11.0 (each got its own group in #74, next
+  entry). `androidx.activity`
   brings `androidx.core`, `lifecycle` and others in transitively, at the versions
   it asks for; Renovate does not see those. The buckets for the three were
   written with the migration and have not met a real PR yet.
+- **2026-12-20, rules for the three checked against Renovate (#74).** A local
+  `renovate --platform=local --dry-run=lookup` reads all three with the
+  `gradle` manager: depName `org.jetbrains.kotlin.jvm` (depType `plugin`),
+  `androidx.activity:activity` and
+  `org.jetbrains.kotlinx:kotlinx-coroutines-android`. All were current, so it
+  proposed nothing; in a scratch copy with the three versions lowered it
+  proposed one branch each (`renovate/kotlin`, `renovate/androidx.activity`,
+  `renovate/kotlinx.coroutines`). Coroutines is not grouped with Kotlin:
+  `renovate.json` says why. Two things the run taught: Maven Central
+  rate-limits the lookup's burst of requests (HTTP 429, and Renovate then
+  aborts with `external-host-error` and prints no updates), so rerun it after
+  a minute, the cache fills in; and from a cloud session `api.github.com`
+  refuses repositories outside the session even to anonymous `curl`, while
+  `raw.githubusercontent.com` answers.
