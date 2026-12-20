@@ -61,8 +61,6 @@ There is no emulator or IDE extension: tests run on Robolectric. The image is `l
 
 The container works as the non-root `ubuntu` user, which the dev container tooling renumbers to match your host user. If you are root on the host, or use rootless Docker, that user cannot write to the checkout: set `"remoteUser": "root"` locally.
 
-On Windows, a checkout with CRLF line endings (Git for Windows' default) is shared with the container as is, and `./gradlew` and the shell scripts then fail to start. Use **Dev Containers: Clone Repository in Container Volume**, or clone with `git clone --config core.autocrlf=input`.
-
 ## CI/CD Pipeline
 
 This project uses trunk-based development with comprehensive GitHub Actions workflows:

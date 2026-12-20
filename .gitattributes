@@ -1,0 +1,12 @@
+# Check text files out with LF on every platform, whatever core.autocrlf says.
+# The dev container and WSL share a Windows checkout with Linux, where a CRLF
+# `gradlew` or shell script does not start ("/bin/sh\r: bad interpreter").
+* text=auto eol=lf
+
+# Windows batch files need CRLF, and gradlew.bat is committed that way: leave
+# its bytes alone rather than convert them.
+*.bat -text
+
+# Never text, whatever their content looks like.
+*.jar binary
+*.png binary
