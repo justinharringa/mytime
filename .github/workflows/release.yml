@@ -29,6 +29,7 @@ jobs:
       pull-requests: read
     outputs:
       version_name: ${{ steps.release_notes.outputs.version_name }}
+      version_code: ${{ steps.release_notes.outputs.version_code }}
 
     steps:
     - name: Checkout code
@@ -117,6 +118,7 @@ jobs:
         MIN_SDK=$(echo "$VERSION_OUTPUT" | grep "MIN_SDK=" | sed 's/MIN_SDK=//')
         JAVA_VERSION=$(echo "$VERSION_OUTPUT" | grep "JAVA_VERSION=" | sed 's/JAVA_VERSION=//')
         echo "version_name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
+        echo "version_code=$VERSION_CODE" >> "$GITHUB_OUTPUT"
         PLAY_NOTES=$(cat play-notes.txt)
 
         # Create release body
@@ -169,7 +171,8 @@ jobs:
   # Gradle and no checkout.
   #
   # Only after the `play` job succeeded, i.e. after the owner approved it, so a
-  # rejected run publishes nothing, here or in Play. When Play publishing is not
+  # rejected run publishes no release, here or in Play (its build artifact can
+  # still be downloaded from the run page, as for any public repo's runs). When Play publishing is not
   # configured `play` is skipped, and the release is created as before. If
   # `play` fails, re-running it from the run page also creates the release.
   github-release:
@@ -246,6 +249,7 @@ jobs:
       env:
         PLAY_ACCESS_TOKEN: ${{ steps.gcp.outputs.access_token }}
         VERSION_NAME: ${{ needs.release.outputs.version_name }}
+        VERSION_CODE: ${{ needs.release.outputs.version_code }}
         PLAY_NOTES_LANGUAGE: ${{ vars.PLAY_NOTES_LANGUAGE || 'en-US' }}
       run: |
         BUNDLE_DIR="$RUNNER_TEMP/play-upload"
@@ -256,6 +260,7 @@ jobs:
           --aab "$1" \
           --mapping "$BUNDLE_DIR/mytime/build/outputs/mapping/release/mapping.txt" \
           --version-name "$VERSION_NAME" \
+          --version-code "$VERSION_CODE" \
           --notes-file "$BUNDLE_DIR/play-notes.txt" \
           --language "$PLAY_NOTES_LANGUAGE" \
           --track production \

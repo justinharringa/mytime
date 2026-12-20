@@ -235,7 +235,7 @@ class Collect(unittest.TestCase):
         self.assertEqual(text, "• One\n• " + notes.maintenance_line("v1.1.7"))
         self.assertEqual(len(warnings), 1)
         self.assertIn("Fix a crash on rotation", warnings[0])
-        self.assertIn("reached main without a PR", warnings[0])
+        self.assertIn("is not linked to a merged PR", warnings[0])
 
     def test_the_subject_is_never_trusted_to_name_the_pr(self):
         # "(#16)" is an issue and "(#45)" an old PR; GitHub says PR #50 merged both commits
@@ -266,7 +266,7 @@ class Collect(unittest.TestCase):
         }))
         self.assertEqual(text, "• " + notes.maintenance_line("v1.1.7"))
         self.assertEqual(len(warnings), 2)
-        self.assertTrue(all("reached main without a PR" in w for w in warnings))
+        self.assertTrue(all("is not linked to a merged PR" in w for w in warnings))
 
     def test_an_outside_contributors_pr_is_reported(self):
         self.release("one", "two")
@@ -304,7 +304,7 @@ class Collect(unittest.TestCase):
         text, _, warnings = notes.collect("v1.1.7", self.github({}), {45: pr45}.get)
         self.assertNotIn("Old feature", text)
         self.assertEqual(len(warnings), 1)
-        self.assertIn("reached main without a PR", warnings[0])
+        self.assertIn("is not linked to a merged PR", warnings[0])
 
     def test_a_fallback_pr_merged_into_another_branch_is_a_direct_push(self):
         self.release("Merge pull request #63 from x/backport")
@@ -371,6 +371,7 @@ class Collect(unittest.TestCase):
 class FakePlay(http.server.BaseHTTPRequestHandler):
     calls = []
     fail_on = None
+    track_releases = []
 
     def log_message(self, *args):
         pass
@@ -388,12 +389,14 @@ class FakePlay(http.server.BaseHTTPRequestHandler):
                 payload = {"id": "E1"}
             elif "/bundles" in self.path:
                 payload = {"versionCode": 10108, "sha256": "abc"}
+            elif self.command == "GET" and "/tracks/" in self.path:
+                payload = {"track": "production", "releases": FakePlay.track_releases}
             else:
                 payload = {}
         self.end_headers()
         self.wfile.write(json.dumps(payload).encode())
 
-    do_POST = do_PUT = do_DELETE = respond
+    do_GET = do_POST = do_PUT = do_DELETE = respond
 
 
 class Publish(unittest.TestCase):
@@ -409,7 +412,7 @@ class Publish(unittest.TestCase):
         cls.server.shutdown()
 
     def setUp(self):
-        FakePlay.calls, FakePlay.fail_on = [], None
+        FakePlay.calls, FakePlay.fail_on, FakePlay.track_releases = [], None, []
         self.dir = tempfile.TemporaryDirectory()
         d = Path(self.dir.name)
         (d / "app.aab").write_bytes(b"AAB")
@@ -474,6 +477,21 @@ class Publish(unittest.TestCase):
             self.assertEqual(self.publish.main(argv), 1)
         self.assertIn("::error::Google Play upload failed: FileNotFoundError", stderr.getvalue())
         self.assertEqual(FakePlay.calls, [])
+
+    def test_a_rerun_after_a_committed_upload_succeeds_without_uploading(self):
+        # The commit reached Google but its response did not reach us; the re-run finds 10108 already there
+        FakePlay.track_releases = [{"name": "1.1.8", "versionCodes": ["10108"], "status": "draft"}]
+        self.assertEqual(self.publish.main(self.argv + ["--version-code", "10108"]), 0)
+        paths = [(method, path.rsplit("/", 1)[-1]) for method, path, _, _ in FakePlay.calls]
+        self.assertEqual(paths[-1], ("DELETE", "E1"))
+        self.assertFalse(any("/bundles" in path for _, path, _, _ in FakePlay.calls))
+        self.assertNotIn(("POST", "E1:commit"), paths)
+
+    def test_a_version_code_not_on_the_track_is_uploaded(self):
+        FakePlay.track_releases = [{"name": "1.1.7", "versionCodes": ["10107"], "status": "completed"}]
+        self.assertEqual(self.publish.main(self.argv + ["--version-code", "10108"]), 0)
+        self.assertTrue(any("/bundles" in path for _, path, _, _ in FakePlay.calls))
+        self.assertTrue(any(path.endswith("E1:commit") for _, path, _, _ in FakePlay.calls))
 
     def test_missing_token(self):
         del os.environ["PLAY_ACCESS_TOKEN"]

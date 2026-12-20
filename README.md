@@ -68,7 +68,7 @@ This project uses trunk-based development with comprehensive GitHub Actions work
 
 - Builds the signed release App Bundle (AAB)
 - Builds the Google Play "What's new" text from the PRs merged since the previous tag (`scripts/play-release-notes.py`): the title of each PR labelled `enhancement` or `bug` becomes a bullet
-- Creates the GitHub release with those notes plus the commit list, and attaches the AAB, but only after the Play upload was approved and succeeded (or when Play publishing is not set up): a rejected run publishes nothing
+- Creates the GitHub release with those notes plus the commit list, and attaches the AAB, but only after the Play upload was approved and succeeded (or when Play publishing is not set up): a rejected run publishes no release, here or in Play. Its build artifact (the signed bundle and R8 mapping) can still be downloaded from the run page for 30 days by any signed-in GitHub user, as for any public repository's runs
 - Uploads the AAB, its R8 mapping and the notes to the Google Play **production track as a draft** (`scripts/play-publish.py`). This runs in a separate `play` job, the only one allowed to mint the Google sign-in token: the build job, which runs Gradle and third-party actions, cannot.
 - Only runs when you push a version tag
 
@@ -104,7 +104,7 @@ To set up Play App Signing:
 2. **GitHub Actions automatically**:
    - Builds the signed release App Bundle (AAB)
    - Once you approve the `play` job (step 3), uploads the AAB and the release notes to Google Play as a draft production release
-   - Then creates the GitHub release, with the AAB attached. A rejected run publishes neither.
+   - Then creates the GitHub release, with the AAB attached. A rejected run publishes neither (its build artifact stays downloadable from the run page for 30 days, as for any public repository's runs).
 
 3. **Approve the `play` job** on the release workflow run (**Review deployments**), but only after checking it, because this approval is the last thing between a tag and a Play token:
    - **You pushed this tag yourself, just now.** Never approve a run you did not start: an agent session that acts as you can push tags and could approve too.
@@ -124,7 +124,7 @@ How the notes are built, per PR merged since the previous tag:
 - Labelled **`enhancement`** or **`bug`**: its title becomes a `•` bullet (any `type(scope):` prefix and trailing period dropped).
 - A **`## Release note`** section in the PR body replaces the title, for when the title is worded for developers. Writing one also counts without a label; `none` there keeps a labelled PR out.
 - Everything else, Renovate included, is summed up in **one** extra bullet: a light-hearted take on "Behind-the-scenes updates" from `MAINTENANCE` in `scripts/play-release-notes.py`, seeded by the tag so re-runs agree.
-- **Only PRs whose author has write access contribute text.** A PR's author can edit its title and body after merge, so an outside contributor's PR counts as maintenance whatever its label. So does a commit pushed to `main` without a PR. Both show up as warnings on the release run: if users will notice the change, add its line to the Play draft before sending it for review.
+- **Only PRs whose author has write access contribute text** (judged by GitHub's `author_association`, which means write access only while this repository is user-owned). A PR's author can edit its title and body after merge, so an outside contributor's PR counts as maintenance whatever its label. So does a commit pushed to `main` without a PR. Both show up as warnings on the release run: if users will notice the change, add its line to the Play draft before sending it for review.
 
 Labels, titles and bodies are read from the GitHub API at tag time, so fix any of them on the merged PR before tagging. The release workflow's log lists how each PR was classified. For example:
 

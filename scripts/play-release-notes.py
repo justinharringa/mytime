@@ -64,6 +64,10 @@ MAINTENANCE_BRANCH_PREFIXES = ("renovate/",)
 # A PR's title and body are read at tag time, and its author can edit both after
 # the merge. Only take text from authors who could have pushed it to main
 # anyway; anyone else's PR is maintenance, and the release log says so.
+# author_association means that only while the repo is user-owned: in an
+# organisation, MEMBER is any org member and COLLABORATOR can be read-only.
+# If mytime moves into an organisation, check write access per author instead
+# (GET /repos/{repo}/collaborators/{user}/permission).
 TRUSTED_AUTHORS = {"OWNER", "MEMBER", "COLLABORATOR"}
 
 NONE_VALUES = {"none", "n/a", "na", "no", "-"}
@@ -243,8 +247,10 @@ def collect(tag, commit_prs, fetch_pr=lambda number: None):
         if pr is None:
             maintenance = True
             report.append(f"{short}: direct push, not in the notes")
-            warnings.append(f"Commit {short} reached main without a PR, so it is not in the Play notes. "
-                            "If users will notice it, edit the Play draft's notes before sending it for review.")
+            warnings.append(f"Commit {short} is not linked to a merged PR, so it is not in the Play notes. Either "
+                            "it was pushed to main directly, or its PR merged moments ago and GitHub has not linked "
+                            "it yet: then re-run the whole workflow in a minute. If users will notice it, edit the "
+                            "Play draft's notes before sending it for review.")
             continue
         number = pr["number"]
         if number in seen:  # a rebase merge puts several commits on main

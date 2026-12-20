@@ -63,9 +63,27 @@ class Play:
         return json.loads(raw) if raw else {}
 
 
+def already_on_track(play, edit, track, version_code):
+    """Whether a release on `track` already carries this version code."""
+    try:
+        releases = play.call("GET", f"/edits/{edit}/tracks/{track}").get("releases", [])
+    except PlayError as error:
+        if "HTTP 404" in str(error):
+            return False
+        raise
+    return any(str(version_code) in release.get("versionCodes", []) for release in releases)
+
+
 def publish(play, args, notes):
     edit = play.call("POST", "/edits", body={})["id"]
     try:
+        # A re-run after a commit that reached Google but whose response did not
+        # reach us would otherwise fail forever: Play refuses a version code it
+        # has already seen. If the track already has it, the upload is done.
+        if args.version_code and already_on_track(play, edit, args.track, args.version_code):
+            play.call("DELETE", f"/edits/{edit}")
+            print(f"Already on the {args.track} track: version code {args.version_code}. Nothing to upload.")
+            return args.version_code
         with open(args.aab, "rb") as aab:
             bundle = play.call("POST", f"/edits/{edit}/bundles", upload=aab.read(), timeout=600)
         version_code = bundle["versionCode"]
@@ -105,6 +123,8 @@ def main(argv):
     parser.add_argument("--aab", required=True)
     parser.add_argument("--mapping")
     parser.add_argument("--version-name", required=True)
+    parser.add_argument("--version-code", type=int,
+                        help="if the track already has this version code, exit successfully without uploading")
     parser.add_argument("--notes-file", required=True)
     parser.add_argument("--track", default="production")
     parser.add_argument("--status", default="draft", choices=["draft", "completed", "halted", "inProgress"])
