@@ -311,8 +311,12 @@ Renovate (`rebaseWhen: auto` rebases a conflicted PR).
 
    ```bash
    J=<job id of `build` on the PR head, or on main's latest push run>
-   gh api repos/$R/actions/jobs/$J/logs | grep -m1 -oE 'Resolved Kotlin: .*'
+   gh api repos/$R/actions/jobs/$J/logs | grep -m1 -E '^[^ ]+ Resolved Kotlin: ' | cut -d' ' -f2-
    ```
+
+   Match only output lines, which start with a timestamp: the log also
+   echoes the step's own script, whose `line="Resolved Kotlin: ...unknown..."`
+   template a looser grep finds first and misreads as an unresolved version.
 
    Compare the two. A `kotlin-stdlib` or `kotlin-gradle-plugin` that moves
    to a newer minor or tooling release (step 4's terms) is a Kotlin move,
