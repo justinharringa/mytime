@@ -149,7 +149,9 @@ jobs:
           play-notes.txt
           release_notes.md
         if-no-files-found: error
-        retention-days: 7
+        # As long as the `play` job can wait for approval (30 days), or a late
+        # approval would find the bundle gone.
+        retention-days: 30
 
     # Set up once (see README "Google Play publishing"): until both variables
     # exist the `play` job is skipped, so tagging keeps working, but loudly.

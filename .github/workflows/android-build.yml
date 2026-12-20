@@ -7,6 +7,13 @@ on:
     branches: [ main ]
   workflow_dispatch:
 
+# Read-only: this job runs Gradle, its plugins and dependencies, and third-party
+# actions on every push to main, and main has no branch protection. Without this
+# block it would get the repository's default token permissions, which may
+# include write; then a compromised build could push to main (see release.yml).
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: ubuntu-latest
