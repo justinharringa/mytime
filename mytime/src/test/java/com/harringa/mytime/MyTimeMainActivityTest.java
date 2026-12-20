@@ -10,6 +10,7 @@ import android.widget.ListAdapter;
 import android.widget.ListView;
 import android.widget.TimePicker;
 
+import androidx.lifecycle.Lifecycle;
 import androidx.test.core.app.ActivityScenario;
 import androidx.test.core.app.ApplicationProvider;
 
@@ -23,8 +24,10 @@ import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.shadows.ShadowToast;
 
+import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -118,7 +121,49 @@ public class MyTimeMainActivityTest {
             final LocalDateTime saved = provider.getAll().get(0);
             assertEquals(7, saved.getHour());
             assertEquals(30, saved.getMinute());
+            assertEquals(0, saved.getSecond());
             assertTrue(saved.toLocalDate().equals(dayBefore) || saved.toLocalDate().equals(LocalDate.now()));
+        }
+    }
+
+    // A save belongs to the process, not to the activity that started it
+    @Test
+    public void checkInTappedJustBeforeRecreationIsSavedAndListed() {
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            waitForListRows(scenario, 1);
+
+            scenario.onActivity(activity -> {
+                TimePicker timePicker = activity.findViewById(R.id.timePicker);
+                timePicker.setHour(7);
+                timePicker.setMinute(30);
+                activity.findViewById(R.id.checkIn).performClick();
+            });
+            scenario.recreate();
+
+            waitForListRows(scenario, 2);
+            assertEquals(2, provider.getAll().size());
+        }
+    }
+
+    @Test
+    public void timePickerReturnsToNowWhenTheActivityResumes() {
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            scenario.onActivity(activity -> {
+                TimePicker timePicker = activity.findViewById(R.id.timePicker);
+                timePicker.setHour((LocalTime.now().getHour() + 3) % 24);
+            });
+
+            scenario.moveToState(Lifecycle.State.STARTED);
+            scenario.moveToState(Lifecycle.State.RESUMED);
+
+            scenario.onActivity(activity -> {
+                TimePicker timePicker = activity.findViewById(R.id.timePicker);
+                final LocalTime shown = LocalTime.of(timePicker.getHour(), timePicker.getMinute());
+                // Allow for the minute changing, also across midnight
+                final long minutesBehindNow = Math.floorMod(
+                        Duration.between(shown, LocalTime.now()).toMinutes(), 24 * 60);
+                assertTrue("picker shows " + shown, minutesBehindNow <= 1);
+            });
         }
     }
 

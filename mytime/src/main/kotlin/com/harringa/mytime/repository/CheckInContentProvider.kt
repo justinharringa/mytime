@@ -4,6 +4,7 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.util.Log
+import androidx.core.database.sqlite.transaction
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -37,15 +38,10 @@ class CheckInContentProvider private constructor(context: Context) {
         Log.d(TAG, "millis: $millis")
         Log.d(TAG, "date: ${checkIn.year}-${checkIn.monthValue}-${checkIn.dayOfMonth}")
 
-        val db = database
-        db.beginTransaction()
-        try {
-            db.insert(DatabaseHelper.CHECKIN_TABLE, null, contentValues)
-            db.setTransactionSuccessful()
-            return true
-        } finally {
-            db.endTransaction()
+        database.transaction {
+            insert(DatabaseHelper.CHECKIN_TABLE, null, contentValues)
         }
+        return true
     }
 
     // Check-ins are shown and totalled by the minute, so a duplicate is an existing check-in in
