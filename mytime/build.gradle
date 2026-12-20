@@ -178,6 +178,9 @@ dependencies {
     testImplementation 'androidx.test:core:1.7.0'
 }
 
+// The About screen's open-source licence list, generated from the runtime classpath above
+apply from: 'oss-licenses.gradle'
+
 // Task to display current version information
 tasks.register('showVersion') {
     group = 'versioning'

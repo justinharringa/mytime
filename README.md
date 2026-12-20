@@ -7,6 +7,7 @@ A simple Android time tracking application built with Kotlin.
 - Time tracking and check-in functionality
 - List view of check-ins grouped by date
 - Simple UI built from standard Android widgets
+- About screen (in the menu): version, licence, a link to this repository, and the open-source licences of the libraries in the app
 - Runs on Android 8.0+ (API 26)
 
 ## Build Requirements
@@ -71,6 +72,7 @@ This project uses trunk-based development with comprehensive GitHub Actions work
 
 - Builds the project with the JDK set by `java-version` in the workflow
 - Runs all unit tests
+- Fails if a library in the release build is under a licence the app has no text for, or ships a `NOTICE` file (see [Open-source licences](#open-source-licences))
 - Checks CI version numbering (`scripts/check-version-info.sh`)
 - Adds a test coverage table to the job summary and uploads the coverage reports
 - Generates debug APK (for testing)
@@ -221,7 +223,8 @@ mytime/
 │   ├── src/main/kotlin/  # Kotlin source code
 │   ├── src/test/java/    # Unit tests (Java, Robolectric)
 │   ├── src/main/res/     # Android resources
-│   └── build.gradle      # App module build config
+│   ├── build.gradle      # App module build config
+│   └── oss-licenses.gradle # Generates the About screen's open-source licence list
 ├── libraries/timecalc/   # Time calculation library
 ├── build.gradle          # Root project build config
 └── gradle.properties     # Gradle properties
@@ -232,6 +235,16 @@ mytime/
 - **Kotlin**: the standard library, plus **kotlinx.coroutines** for work off the main thread. The app module uses the Android Gradle Plugin's built-in Kotlin; `libraries/timecalc`, a plain JVM library, applies the Kotlin JVM plugin, whose version is pinned in the root `build.gradle`.
 - **AndroidX Activity**: `ComponentActivity`, for `lifecycleScope`. The app still uses the framework theme and widgets, not AppCompat.
 - **Java 8 Time API**: Built-in date/time manipulation (replaced Joda Time)
+
+### Open-source licences
+
+The About screen lists every library that ships in the app, with its version and licence, followed by the full licence text. Nobody maintains that list: `mytime/oss-licenses.gradle` writes it at build time (`generate<Variant>OssLicenses`, into the `open_source_licenses.json` asset) from the variant's **runtime classpath as Gradle resolves it**, so it includes transitive libraries and follows every dependency bump. Each library's name and licence come from its own POM (or a parent POM, where the licence is inherited).
+
+The build **fails** when a library declares a licence that is not in `LICENSES` in that file, or declares none, naming the library and the licence. `./gradlew check` (so `build`, and CI) generates the release list as well as the debug one, so this shows up on the pull request that adds the library, not at release time. To fix it, read the licence first: some require more than their text (a `NOTICE` file's content, a copyright line). Then add its text under `mytime/licenses/` and an entry to `LICENSES`. Today everything is Apache-2.0, whose text is the repository's own `LICENSE`.
+
+The build also fails when a library ships a `NOTICE` file (none does today): Apache-2.0 asks for such a file's attributions to be shown with the licence, and the About screen has no place for them yet, so that has to be built first.
+
+Not covered: code that a library has copied into itself under another licence and does not declare in its POM.
 
 ## Version Management
 

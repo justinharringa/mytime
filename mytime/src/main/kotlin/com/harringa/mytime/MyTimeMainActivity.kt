@@ -1,7 +1,10 @@
 package com.harringa.mytime
 
+import android.content.Intent
 import android.os.Bundle
 import android.util.Log
+import android.view.Menu
+import android.view.MenuItem
 import android.view.View
 import android.widget.Button
 import android.widget.ListView
@@ -63,6 +66,20 @@ class MyTimeMainActivity : ComponentActivity() {
         val now = LocalDateTime.now()
         timePicker.hour = now.hour
         timePicker.minute = now.minute
+    }
+
+    override fun onCreateOptionsMenu(menu: Menu): Boolean {
+        menuInflater.inflate(R.menu.main, menu)
+        return super.onCreateOptionsMenu(menu)
+    }
+
+    // One branch per item in res/menu/main.xml
+    override fun onOptionsItemSelected(item: MenuItem): Boolean = when (item.itemId) {
+        R.id.action_about -> {
+            startActivity(Intent(this, AboutActivity::class.java))
+            true
+        }
+        else -> super.onOptionsItemSelected(item)
     }
 
     private fun checkIn(button: View) {

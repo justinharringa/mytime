@@ -3,7 +3,6 @@
 
     <string name="app_name">My Time</string>
 
-    <string name="action_settings">Settings</string>
     <string name="checkInButton">Check In</string>
     <string name="defaultCheckInTimeText">checkInTimes</string>
     <string name="checkInDateHeadingText">checkInDateHeading</string>
@@ -26,5 +25,16 @@
         <item quantity="one">%d minute</item>
         <item quantity="other">%d minutes</item>
     </plurals>
+
+    <!-- The About screen, and the menu entry that opens it -->
+    <string name="aboutTitle">About</string>
+    <!-- %1$s is the version name, such as 1.2.3, and %2$d the version code, such as 10203 -->
+    <string name="aboutVersion">Version %1$s (build %2$d)</string>
+    <!-- %1$s is a license's name, such as "Apache License 2.0" -->
+    <string name="aboutAppLicense">Licensed under the %1$s</string>
+    <!-- The whole text is the link: TalkBack reads it out and says it is a link -->
+    <string name="aboutSourceLink"><a href="https://github.com/justinharringa/mytime">Source code on GitHub</a></string>
+    <string name="aboutLicensesHeading">Open-source licenses</string>
+    <string name="aboutLicensesIntro">My Time is built with the open-source software below. The full text of each license follows the list.</string>
 
 </resources>

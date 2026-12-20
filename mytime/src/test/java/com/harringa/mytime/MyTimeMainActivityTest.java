@@ -2,9 +2,15 @@ package com.harringa.mytime;
 
 import static com.harringa.mytime.testing.Waits.waitUntil;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
+import static org.robolectric.Shadows.shadowOf;
 
+import android.content.Intent;
+import android.view.Menu;
+import android.view.MenuItem;
 import android.widget.Button;
 import android.widget.ListAdapter;
 import android.widget.ListView;
@@ -57,6 +63,50 @@ public class MyTimeMainActivityTest {
                 Button checkIn = activity.findViewById(R.id.checkIn);
                 assertNull(checkIn.getContentDescription());
                 assertEquals(activity.getString(R.string.checkInButton), checkIn.getText().toString());
+            });
+        }
+    }
+
+    @Test
+    public void menuOffersAbout() {
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            scenario.onActivity(activity -> {
+                Menu menu = shadowOf(activity).getOptionsMenu();
+                assertNotNull("the activity has no options menu", menu);
+                MenuItem about = menu.findItem(R.id.action_about);
+                assertNotNull("no About item in the menu", about);
+                // TalkBack reads a menu item's title
+                assertEquals("About", about.getTitle().toString());
+                assertNull(about.getContentDescription());
+                assertTrue(about.isVisible());
+                assertTrue(about.isEnabled());
+                // Last, also once other items join it
+                assertEquals(about, menu.getItem(menu.size() - 1));
+            });
+        }
+    }
+
+    @Test
+    public void aboutMenuItemOpensTheAboutScreen() {
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            scenario.onActivity(activity -> {
+                assertTrue(shadowOf(activity).clickMenuItem(R.id.action_about));
+
+                Intent started = shadowOf(activity).getNextStartedActivity();
+                assertNotNull("nothing was started", started);
+                assertEquals(AboutActivity.class.getName(), started.getComponent().getClassName());
+                assertNull(shadowOf(activity).getNextStartedActivity());
+            });
+        }
+    }
+
+    @Test
+    public void aMenuItemTheActivityDoesNotKnowIsLeftToTheSystem() {
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            scenario.onActivity(activity -> {
+                assertFalse(shadowOf(activity).clickMenuItem(R.id.checkIn));
+
+                assertNull(shadowOf(activity).getNextStartedActivity());
             });
         }
     }
