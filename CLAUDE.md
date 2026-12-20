@@ -1,6 +1,6 @@
 # mytime — notes for agents
 
-An Android app (Java, Gradle modules `:mytime` and `:libraries:timecalc`).
+An Android app (Kotlin, with unit tests in Java; Gradle modules `:mytime` and `:libraries:timecalc`).
 README.md covers the build; VERSIONING.md covers version numbers.
 
 ## Labels decide the Google Play release notes

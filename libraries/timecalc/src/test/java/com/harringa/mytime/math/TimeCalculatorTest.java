@@ -5,9 +5,9 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
+import java.util.Arrays;
 import java.util.List;
 
-import com.google.common.collect.Lists;
 import org.junit.BeforeClass;
 import org.junit.Test;
 
@@ -39,7 +39,7 @@ public class TimeCalculatorTest {
 
     @Test
     public void whenTwoInstances5And3MinutesAgoThen2Minutes() throws Exception {
-        final List<LocalDateTime> dateTimes = Lists.newArrayList(FIVE_MINUTES_AGO, THREE_MINUTES_AGO);
+        final List<LocalDateTime> dateTimes = Arrays.asList(FIVE_MINUTES_AGO, THREE_MINUTES_AGO);
         assertThat(TimeCalculator.totalTime(dateTimes).toMinutes(),
                 is(equalTo(2L)));
 
@@ -47,7 +47,7 @@ public class TimeCalculatorTest {
 
     @Test
     public void when5And3And2And1MinutesAgoThen3Minutes() throws Exception {
-        final List<LocalDateTime> dateTimes = Lists.newArrayList(FIVE_MINUTES_AGO, THREE_MINUTES_AGO, TWO_MINUTES_AGO, ONE_MINUTE_AGO);
+        final List<LocalDateTime> dateTimes = Arrays.asList(FIVE_MINUTES_AGO, THREE_MINUTES_AGO, TWO_MINUTES_AGO, ONE_MINUTE_AGO);
         assertThat(TimeCalculator.totalTime(dateTimes).toMinutes(),
                 is(3L));
 
@@ -55,7 +55,7 @@ public class TimeCalculatorTest {
 
     @Test
     public void whenOnlyOneInstantFrom5MinutesAgoSentThenYield5Minutes() {
-        final List<LocalDateTime> dateTimes = Lists.newArrayList(FIVE_MINUTES_AGO);
+        final List<LocalDateTime> dateTimes = Arrays.asList(FIVE_MINUTES_AGO);
         assertThat(TimeCalculator.totalTime(dateTimes).toMinutes(),
                 is(equalTo(5L)));
 
@@ -63,21 +63,21 @@ public class TimeCalculatorTest {
 
     @Test
     public void whenOnlyOneInstantThenItCountsFromTheStartOfItsMinute() {
-        final List<LocalDateTime> dateTimes = Lists.newArrayList(FIVE_MINUTES_AGO.minusSeconds(30));
+        final List<LocalDateTime> dateTimes = Arrays.asList(FIVE_MINUTES_AGO.minusSeconds(30));
         assertThat(TimeCalculator.totalTime(dateTimes),
                 is(equalTo(Duration.ofMinutes(6))));
     }
 
     @Test
     public void whenOnlyOneInstantFor5MinutesFromNowThenYield0Minutes() {
-        final List<LocalDateTime> dateTimes = Lists.newArrayList(NOW.plus(FIVE_MINUTES));
+        final List<LocalDateTime> dateTimes = Arrays.asList(NOW.plus(FIVE_MINUTES));
         assertThat(TimeCalculator.totalTime(dateTimes).toMinutes(),
                 is(equalTo(0L)));
     }
 
     @Test
     public void whenOnlyOneInstantFrom2DaysAgoThenYield0Minutes() {
-        final List<LocalDateTime> dateTimes = Lists.newArrayList(NOW.minus(Duration.ofDays(2)));
+        final List<LocalDateTime> dateTimes = Arrays.asList(NOW.minus(Duration.ofDays(2)));
         assertThat(TimeCalculator.totalTime(dateTimes).toMinutes(),
                 is(equalTo(0L)));
     }
@@ -85,7 +85,7 @@ public class TimeCalculatorTest {
     @Test
     public void testPeriodWith2IntervalsOf59MinutesShouldReturn58Minutes() throws Exception {
         final List<LocalDateTime> dateTimes =
-                Lists.newArrayList(FOUR_HOURS_AGO,
+                Arrays.asList(FOUR_HOURS_AGO,
                         THREE_HOURS_ONE_MINUTE_AGO,
                         TWO_HOURS_AGO,
                         ONE_HOUR_ONE_MINUTE_AGO);
@@ -98,7 +98,7 @@ public class TimeCalculatorTest {
     @Test
     public void testPeriodWith2IntervalsOf59MinutesShouldReturn1Hour() throws Exception {
         final List<LocalDateTime> dateTimes =
-                Lists.newArrayList(FOUR_HOURS_AGO,
+                Arrays.asList(FOUR_HOURS_AGO,
                         THREE_HOURS_ONE_MINUTE_AGO,
                         TWO_HOURS_AGO,
                         ONE_HOUR_ONE_MINUTE_AGO);
