@@ -2,7 +2,6 @@ package com.harringa.mytime
 
 import android.content.Intent
 import android.os.Bundle
-import android.os.SystemClock
 import android.util.Log
 import android.view.Menu
 import android.view.MenuItem
@@ -31,13 +30,8 @@ private const val TAG = "MyTimeMainActivity"
 
 private const val RELOAD_DEBOUNCE_MILLIS = 100L
 
-private const val STATE_KEPT_TIME = "keptTime"
-private const val STATE_KEPT_UNTIL = "keptUntil"
-
-// How long after About opened a time the user had picked is shown again on resume, instead of
-// the current time: longer than looking at About takes. After that the user has been away
-// (About can stay open in the background for days) and gets the current time, as on any return.
-private const val PICKED_TIME_KEPT_MILLIS = 5 * 60 * 1000L
+private const val STATE_PICKED_TIME = "pickedTime"
+private const val STATE_PICKED_IN_SESSION = "pickedInSession"
 
 // Same format as the check-in times in the list
 private val CHECK_IN_TIME_FORMATTER = DateTimeFormatter.ofPattern("HH:mm")
@@ -59,21 +53,17 @@ class MyTimeMainActivity : ComponentActivity() {
     private lateinit var timePicker: TimePicker
     private var reload: Job? = null
 
-    // Whether the user has moved the picker since it last showed the current time
-    private var pickedByUser = false
-
-    // The time to show on resume instead of the current time, as long as
-    // SystemClock.elapsedRealtime() is before keptUntil. Set when About opens over a time the
-    // user picked, so that the pick is still there on the way back.
-    private var keptTime: LocalTime? = null
-    private var keptUntil = 0L
+    // The time the user has set the picker to, and the stay in the app during which they did
+    // (MyTimeApplication.foregroundSession). Null while the picker shows the current time that
+    // onResume put there. Saved with the activity, as a recreated one starts with a fresh picker.
+    private var pickedTime: LocalTime? = null
+    private var pickedInSession: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
-        // The activity can be recreated while About is open (rotation), with a fresh picker
-        keptTime = savedInstanceState?.getString(STATE_KEPT_TIME)?.let(LocalTime::parse)
-        keptUntil = savedInstanceState?.getLong(STATE_KEPT_UNTIL) ?: 0L
+        pickedTime = savedInstanceState?.getString(STATE_PICKED_TIME)?.let(LocalTime::parse)
+        pickedInSession = savedInstanceState?.getString(STATE_PICKED_IN_SESSION)
 
         checkInContentProvider = CheckInContentProvider.getInstance(this)
 
@@ -82,36 +72,40 @@ class MyTimeMainActivity : ComponentActivity() {
         timePicker = findViewById(R.id.timePicker)
         // Also called, before they return, by the calls in onResume that set the picker
         timePicker.setOnTimeChangedListener { _, hour, minute ->
-            pickedByUser = true
-            // A pick made after coming back from About replaces the one made before it
-            if (keptTime != null) {
-                keptTime = LocalTime.of(hour, minute)
-            }
+            pickedTime = LocalTime.of(hour, minute)
+            pickedInSession = foregroundSession()
         }
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        outState.putString(STATE_KEPT_TIME, keptTime?.toString())
-        outState.putLong(STATE_KEPT_UNTIL, keptUntil)
+        outState.putString(STATE_PICKED_TIME, pickedTime?.toString())
+        outState.putString(STATE_PICKED_IN_SESSION, pickedInSession)
     }
 
     // The picker shows the current time whenever the user comes back to the app, so a check-in
-    // is one tap. The exception is a time picked before opening About: see keptTime.
+    // is one tap. While the app stays in front, a time the user picked stays: through a visit to
+    // About, a rotation, and the system resuming the activity more than once in a row.
     override fun onResume() {
         super.onResume()
         updateCheckInList()
-        // Showing the kept time does not use it up. The system can resume an activity twice in
-        // a row (when it recreates one that is not in front), and the second resume must not
-        // put the current time over the pick the first one restored.
-        val kept = keptTime.takeIf { SystemClock.elapsedRealtime() < keptUntil }
-        keptTime = kept
-        val time = kept ?: LocalTime.now()
+        val picked = pickedTime.takeIf { pickedInSession == foregroundSession() }
+        val time = picked ?: LocalTime.now()
         timePicker.hour = time.hour
         timePicker.minute = time.minute
         // After setting the picker, which its listener took for a pick
-        pickedByUser = kept != null
+        pickedTime = picked
     }
+
+    override fun onPause() {
+        super.onPause()
+        commitTypedTime()
+    }
+
+    // Digits typed into the picker only become its time when their field loses focus
+    private fun commitTypedTime() = timePicker.clearFocus()
+
+    private fun foregroundSession(): String = (application as MyTimeApplication).foregroundSession
 
     override fun onCreateOptionsMenu(menu: Menu): Boolean {
         menuInflater.inflate(R.menu.main, menu)
@@ -121,9 +115,6 @@ class MyTimeMainActivity : ComponentActivity() {
     // One branch per item in res/menu/main.xml
     override fun onOptionsItemSelected(item: MenuItem): Boolean = when (item.itemId) {
         R.id.action_about -> {
-            // An untouched picker is not kept: it would be out of date when About closes
-            keptTime = if (pickedByUser) LocalTime.of(timePicker.hour, timePicker.minute) else null
-            keptUntil = SystemClock.elapsedRealtime() + PICKED_TIME_KEPT_MILLIS
             startActivity(Intent(this, AboutActivity::class.java))
             true
         }
@@ -135,6 +126,8 @@ class MyTimeMainActivity : ComponentActivity() {
 
         // Prevent rapid button clicks
         button.isEnabled = false
+
+        commitTypedTime()
 
         val newTime = LocalDateTime.now()
             .withHour(timePicker.hour)
