@@ -16,16 +16,18 @@ import android.widget.ListView;
 import android.widget.TimePicker;
 import android.widget.Toast;
 
-import com.google.common.collect.ImmutableListMultimap;
-import com.google.common.collect.Multimaps;
 import com.harringa.mytime.repository.CheckInContentProvider;
 import com.harringa.mytime.view.CheckInAdapter;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.stream.Collectors;
 
 public class MyTimeMainActivity extends Activity implements View.OnClickListener {
 
@@ -34,7 +36,6 @@ public class MyTimeMainActivity extends Activity implements View.OnClickListener
     // across activity recreation (e.g. a save started just before rotation finishes before
     // the new activity reloads the list)
     private static final ExecutorService DATABASE_EXECUTOR = Executors.newSingleThreadExecutor();
-    private static final DateTimeFormatter GROUP_BY_DATE_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd");
     // Same format as the check-in times in the list
     private static final DateTimeFormatter CHECK_IN_TIME_FORMATTER = DateTimeFormatter.ofPattern("HH:mm");
     private CheckInContentProvider checkInContentProvider;
@@ -138,8 +139,9 @@ public class MyTimeMainActivity extends Activity implements View.OnClickListener
         // uncaught exception handler (and crash reporting) instead of vanishing into a Future
         DATABASE_EXECUTOR.execute(() -> {
             final List<LocalDateTime> allCheckIns = checkInContentProvider.getAll();
-            final ImmutableListMultimap<String, LocalDateTime> result =
-                    Multimaps.index(allCheckIns, input -> input.format(GROUP_BY_DATE_FORMATTER));
+            // A LinkedHashMap, so the days keep the order of the check-ins: newest first
+            final Map<LocalDate, List<LocalDateTime>> result = allCheckIns.stream().collect(
+                    Collectors.groupingBy(LocalDateTime::toLocalDate, LinkedHashMap::new, Collectors.toList()));
             runOnUiThread(() -> {
                 if (!isFinishing() && !isDestroyed()) {
                     checkInList.setAdapter(new CheckInAdapter(MyTimeMainActivity.this, result));
