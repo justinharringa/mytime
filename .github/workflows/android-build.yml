@@ -8,9 +8,10 @@ on:
   workflow_dispatch:
 
 # Read-only: this job runs Gradle, its plugins and dependencies, and third-party
-# actions on every push to main, and main has no branch protection. Without this
-# block it would get the repository's default token permissions, which may
-# include write; then a compromised build could push to main (see release.yml).
+# actions on every push to main. Without this block it would get the
+# repository's default token permissions, which may include write. The
+# "Protect main" ruleset (2026-12-20, no bypass) already refuses a direct push
+# to main; this keeps the build from writing anywhere else either.
 permissions:
   contents: read
 

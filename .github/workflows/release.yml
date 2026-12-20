@@ -15,7 +15,8 @@ jobs:
     # labels, title and body. This job runs Gradle, its plugins and
     # dependencies, and third-party actions, so it gets no write access: with
     # contents: write, a compromised build could push a commit onto main
-    # (which has no branch protection), and a later tag of main would then
+    # (before the "Protect main" ruleset of 2026-12-20, which now refuses direct
+    # pushes; this stays read-only regardless), and a later tag of main would
     # pass both the on-main check below and the approver's own. The
     # `github-release` job creates the GitHub Release instead.
     #

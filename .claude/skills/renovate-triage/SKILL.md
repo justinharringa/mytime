@@ -1,6 +1,6 @@
 ---
 name: renovate-triage
-description: Triage mytime's open Renovate PRs from evidence, not titles. Classify each PR by posture, read the upstream notes (AGP and androidx publish theirs on developer.android.com, not GitHub), require the `build` check green on the current head (nothing on GitHub enforces it: `main` has no ruleset), merge what passes the LOW RISK rubric one PR at a time, and verify each merge commit's run on `main`. Merging deploys nothing; a release is a tag push (which uploads a draft to Play) plus sending that draft for review, both the owner's. Works unattended from a cloud session (`gh api` REST). Use when asked to triage, review or clear mytime's Renovate PRs or its Dependency Dashboard, or when the Daily Renovate Triage routine reaches this repo.
+description: Triage mytime's open Renovate PRs from evidence, not titles. Classify each PR by posture, read the upstream notes (AGP and androidx publish theirs on developer.android.com, not GitHub), require the `build` check green on the current head (the `Protect main` ruleset also requires it, but pending is not green), merge what passes the LOW RISK rubric one PR at a time, and verify each merge commit's run on `main`. Merging deploys nothing; a release is a tag push (which uploads a draft to Play) plus sending that draft for review, both the owner's. Works unattended from a cloud session (`gh api` REST). Use when asked to triage, review or clear mytime's Renovate PRs or its Dependency Dashboard, or when the Daily Renovate Triage routine reaches this repo.
 ---
 
 # Renovate Triage: mytime
@@ -34,9 +34,17 @@ PR merged to main ──(nothing ships)──▶ owner pushes tag vX.Y.Z
 | `renovate.json (config validator)` (Renovate Config Validation) | PRs and pushes that touch `renovate.json` | `renovate-config-validator --strict` |
 | `release-note` (Release Note) | PRs, **skipped on `renovate/*` branches** | Previews the PR's Google Play note. Skipped on every Renovate PR by design (Renovate PRs are always behind-the-scenes); a skip is not a failure |
 
-**Nothing enforces these.** `main` has no ruleset and no classic protection,
-and `allow_auto_merge` is off. GitHub will merge a red PR if asked, so
-**triage checks `build` itself.**
+**Since 2026-12-20 the `Protect main` ruleset requires a PR and a green
+`build`, with no bypass and no required approvals**, so GitHub refuses to merge
+a red or pending PR. `release-note` is not required (it is skipped on Renovate
+PRs). `allow_auto_merge` is on, but `renovate.json` keeps automerge off. Triage
+still checks `build` itself on the reviewed head: the ruleset says "green now",
+not "green on the commit you reviewed", and the merge is pinned to that head.
+
+If a merge is refused with a review-required error on a PR whose `build` is
+green, it is most likely the ruleset's
+`require_extra_approval_for_unattributed_changes`, which GitHub set when the
+ruleset was created. Do not work around it: notify the owner with the PR.
 
 **Not covered by any pre-merge check:**
 - **The release build's behaviour at runtime.** Since #47 (2026-11-15) `build`
@@ -101,8 +109,8 @@ makes the read a POST, and read every page; `.author.login` only in local
 `gh pr view --json` and `gh pr list --json`), never as a bare list. The only write is the merge (`gh api -X PUT
 .../merge` with `merge_method=merge` and `sha=<reviewed head>`, the routine's own
 call); no branch updates, auto-merge, reviews, issue or file writes.
-Nothing on GitHub enforces `build` here (no ruleset), so it is enforced only by this
-text: a hard stop. Never run `scripts/version.sh`, push a tag or dispatch `release.yml`.
+The `Protect main` ruleset refuses a red or pending `build` too, but triage checks
+it on the reviewed head before calling merge: a hard stop. Never run `scripts/version.sh`, push a tag or dispatch `release.yml`.
 
 
 ## Phase 0: Inventory

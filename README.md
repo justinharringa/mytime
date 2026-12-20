@@ -115,7 +115,9 @@ To set up Play App Signing:
      git rev-parse 'vX.Y.Z^{commit}'   # must print the same SHA
      ```
      GitHub records `head_sha` itself, so the workflow cannot forge it. The run summary's on-main line comes from the tagged commit's own workflow, which a hostile tag could have edited. If more than one release run is waiting for `play`, approve none and find out why.
-   - "On `main`" only means "reviewed" if `main` takes changes through PRs alone: it has no ruleset today, so a direct push lands there too. A ruleset requiring a pull request on `main` closes that.
+   - "On `main`" means "came through a PR with `build` green": the **Protect main** ruleset requires both and has no bypass, not even for admins. It requires no approving review (a solo maintainer cannot approve their own PRs), so it is not proof that a second person read the change.
+
+   `v*` tags are protected by two more rulesets: only admins can create them (**Release tags: admins only**), and nobody can move or delete one (**Release tags are immutable**). To delete a bad tag, disable the latter in **Settings → Rules → Rulesets**, delete the tag, and enable it again.
 
    Then **send it for review** in the Play Console (Publishing overview, or Production → the draft release). You can still edit the notes there first.
 
@@ -177,7 +179,7 @@ Until both variables are set, the `play` job is skipped with a warning and the A
 [Renovate](https://docs.renovatebot.com/) (the Mend-hosted GitHub App) opens the dependency PRs; `renovate.json` at the repository root is the config and explains each rule in its `description` fields. In short:
 
 - **Gradle wrapper**, **Android Gradle Plugin**, **Test dependencies** (JUnit, Robolectric, androidx.test), **GitHub Actions** (pinned to commit digests) and the **JDK** that `setup-java` installs each get their own PR, so a bump can be reviewed against the thing it is coupled to (the AGP ↔ Gradle compatibility matrix, Robolectric's supported SDK levels, the JDK guard in `build.gradle`).
-- Everything is **manual review**; nothing automerges until `main` has a ruleset requiring the `build` job. The config says how to turn it on.
+- Everything is **manual review**, by choice. The preconditions for automerge exist since 2026-12-20 (the **Protect main** ruleset requires the `build` job, and `allow_auto_merge` is on); the config says how to turn it on.
 - No schedule windows and no PR limits, on purpose: an update Renovate holds back is reported identically to one that does not exist. The Dependency Dashboard issue lists everything Renovate sees.
 - The daily Renovate triage routine merges the low-risk PRs and notifies about the rest, following `.claude/skills/renovate-triage/SKILL.md`. That file is the authority on what may be merged without a human.
 
