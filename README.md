@@ -106,7 +106,11 @@ To set up Play App Signing:
    - Creates the GitHub release, with the AAB attached
    - Uploads the AAB and the release notes to Google Play as a draft production release
 
-3. **Approve the `play` job** on the release workflow run (**Review deployments**), then **send it for review** in the Play Console (Publishing overview, or Production → the draft release). You can still edit the notes there first.
+3. **Approve the `play` job** on the release workflow run (**Review deployments**), but only after checking it, because this approval is the last thing between a tag and a Play token:
+   - **You pushed this tag yourself, just now.** Never approve a run you did not start: an agent session that acts as you can push tags and could approve too.
+   - **Its commit is on `main`:** `git fetch origin && git rev-list --first-parent origin/main | grep -qx "$(git rev-parse 'vX.Y.Z^{commit}')" && echo on main`. The run summary says the same, but that line comes from the tagged commit's own workflow, which a hostile tag could have edited; your own `git` check is the one to trust.
+
+   Then **send it for review** in the Play Console (Publishing overview, or Production → the draft release). You can still edit the notes there first.
 
 How the notes are built, per PR merged since the previous tag:
 
@@ -135,7 +139,17 @@ Labels, titles and bodies are read from the GitHub API at tag time, so fix any o
    - **Required reviewers**: yourself. Leave "Prevent self-review" off, or you could never approve your own release.
    - **Deployment branches and tags**: *Selected branches and tags*, with one tag rule, `v*`.
 
-   This is the gate against a `v*` tag pushed on an unreviewed commit: no token claim says a commit is on `main`, so knuckles only issues the Play token to a job in this environment, and the job waits for your approval. Do it before the next tag, because a job that names a missing environment creates it **unprotected**.
+   - **Allow administrators to bypass configured protection rules**: off, or an admin (you, or anything acting as you) can run the job without approving it:
+     ```bash
+     gh api -X PUT repos/justinharringa/mytime/environments/play --input - <<'EOF'
+     {"reviewers": [{"type": "User", "id": 1042638}], "prevent_self_review": false,
+      "can_admins_bypass": false,
+      "deployment_branch_policy": {"protected_branches": false, "custom_branch_policies": true}}
+     EOF
+     ```
+     (`1042638` is the owner's GitHub user ID. A `PUT` sets every field it names, so this one repeats the reviewer and policy settings above; the `v*` tag rule is a separate object and is kept.)
+
+   This is the gate against a `v*` tag pushed on an unreviewed commit: no token claim says a commit is on `main`, so knuckles only issues the Play token to a job in this environment, and the job waits for your approval. It is only as good as the check you make before approving (see the release steps). Do it before the next tag, because a job that names a missing environment creates it **unprotected**.
 
 Until both variables are set, the `play` job is skipped with a warning and the AAB is only on the GitHub release. Once they are, each release's `play` job waits for you to **Review deployments → Approve** on the workflow run, then uploads the draft.
 

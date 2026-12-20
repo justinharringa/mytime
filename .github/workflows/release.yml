@@ -31,6 +31,22 @@ jobs:
       with:
         fetch-depth: 0  # full history and tags, so release notes can diff against the previous tag
 
+    # A release is a tag on a commit that is already on main. This catches a tag
+    # pushed on a branch by mistake before anything is built or published, and
+    # puts the verdict in the run summary for whoever approves the `play` job.
+    # It is NOT the defence against a deliberate one: it runs from the tagged
+    # commit's own release.yml, which an attacker could have edited. The approver
+    # checking the commit themselves is that defence (README, "Release Process").
+    - name: Check the tag is on main
+      run: |
+        git fetch --quiet origin main
+        if git rev-list --first-parent origin/main | grep -qx "$GITHUB_SHA"; then
+          echo "Tag $GITHUB_REF_NAME is commit $GITHUB_SHA, on main's first-parent line." >> "$GITHUB_STEP_SUMMARY"
+        else
+          echo "::error::$GITHUB_REF_NAME ($GITHUB_SHA) is not a commit on main's first-parent line. Tag a commit on main."
+          exit 1
+        fi
+
     - name: Set up JDK 21
       uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
       with:
@@ -180,10 +196,14 @@ jobs:
       with:
         persist-credentials: false
 
+    # Into its own directory, never over the checkout: the artifact was written
+    # by the build job, and a compromised build could add files to it, such as a
+    # replacement scripts/play-publish.py. Nothing in this directory is run.
     - name: Download the bundle
       uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
       with:
         name: play-upload
+        path: ${{ runner.temp }}/play-upload
 
     - name: Authenticate to Google Play
       id: gcp
@@ -201,14 +221,15 @@ jobs:
         VERSION_NAME: ${{ needs.release.outputs.version_name }}
         PLAY_NOTES_LANGUAGE: ${{ vars.PLAY_NOTES_LANGUAGE || 'en-US' }}
       run: |
-        set -- mytime/build/outputs/bundle/release/mytime-*.aab
+        BUNDLE_DIR="$RUNNER_TEMP/play-upload"
+        set -- "$BUNDLE_DIR"/mytime/build/outputs/bundle/release/mytime-*.aab
         [ "$#" -eq 1 ] && [ -f "$1" ] || { echo "::error::expected exactly one bundle, found: $*"; exit 1; }
         python3 scripts/play-publish.py \
           --package com.harringa.mytime \
           --aab "$1" \
-          --mapping mytime/build/outputs/mapping/release/mapping.txt \
+          --mapping "$BUNDLE_DIR/mytime/build/outputs/mapping/release/mapping.txt" \
           --version-name "$VERSION_NAME" \
-          --notes-file play-notes.txt \
+          --notes-file "$BUNDLE_DIR/play-notes.txt" \
           --language "$PLAY_NOTES_LANGUAGE" \
           --track production \
           --status draft
