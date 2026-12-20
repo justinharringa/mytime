@@ -57,12 +57,6 @@
       ]
     },
     {
-      "description": "Guava ships every release twice, as `-android` and `-jre`, and this app pins the `-android` flavour in both modules. Renovate's default maven versioning sorts those suffixes as plain qualifiers, where `jre` > `android`, so on 2026-11-08 a local `renovate --platform=local --dry-run=lookup` proposed 33.7.1-android -> 33.8.0-jre while 33.8.0-android sat on Maven Central beside it. That is the flavour swap Guava's own release policy warns against (the jre flavour assumes Java 8+ library APIs Android lacks). This is the regex versioning Renovate's own docs give for exactly this package: the suffix is captured as `compatibility`, which an update is never allowed to change, so Renovate now offers only `-android` releases. Not a suppression: every `-android` release is still proposed, and the `guava-monorepo` preset still lands both modules' pins in one PR.",
-      "matchManagers": ["gradle"],
-      "matchDepNames": ["com.google.guava:guava"],
-      "versioning": "regex:^(?<major>\\d+)(\\.(?<minor>\\d+))?(\\.(?<patch>\\d+))?(-(?<compatibility>.*))?$"
-    },
-    {
       "description": "Test-only dependencies (JUnit, Robolectric, androidx.test) in one PR. They are exercised by the same `./gradlew test` run in android-build.yml and nothing about them ships in the app. Robolectric is the one to read notes for: each release names the Android SDK levels it supports, and `compileSdk` in mytime/build.gradle has to be inside that set or every Robolectric test fails to boot the framework.",
       "matchManagers": ["gradle"],
       "matchDepNames": [

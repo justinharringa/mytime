@@ -133,8 +133,8 @@ android {
     }
     packaging {
         resources {
-            // kotlin-stdlib's builtins metadata, which only Kotlin reflection reads, and the app
-            // uses none. R8 keeps or inlines the stdlib code the app's Kotlin calls.
+            // The builtins metadata from kotlin-stdlib (kotlin/*.kotlin_builtins). Only Kotlin
+            // reflection reads it, and the app has no kotlin-reflect.
             excludes += 'kotlin/**'
         }
     }
@@ -162,9 +162,6 @@ base {
 }
 
 dependencies {
-    // Guava for immutable collections and utilities
-    implementation 'com.google.guava:guava:33.8.0-android'
-
     // RecyclerView - not used (using ListView instead for minimal method count)
     // implementation 'androidx.recyclerview:recyclerview:1.3.2'
     // Material Design - not used (using basic widgets for minimal method count)

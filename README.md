@@ -1,6 +1,6 @@
 # MyTime Android App
 
-A simple Android time tracking application built with Java.
+A simple Android time tracking application built with Kotlin.
 
 ## Features
 
@@ -204,7 +204,8 @@ This project follows **trunk-based development**:
 mytime/
 ├── .github/workflows/     # GitHub Actions workflows
 ├── mytime/               # Main Android app module
-│   ├── src/main/java/    # Java source code
+│   ├── src/main/kotlin/  # Kotlin source code
+│   ├── src/test/java/    # Unit tests (Java, Robolectric)
 │   ├── src/main/res/     # Android resources
 │   └── build.gradle      # App module build config
 ├── libraries/timecalc/   # Time calculation library
@@ -214,7 +215,8 @@ mytime/
 
 ## Dependencies
 
-- **Guava**: Google's core Java libraries (immutable collections)
+- **Kotlin**: the standard library, plus **kotlinx.coroutines** for work off the main thread. The app module uses the Android Gradle Plugin's built-in Kotlin; `libraries/timecalc`, a plain JVM library, applies the Kotlin JVM plugin, whose version is pinned in the root `build.gradle`.
+- **AndroidX Activity**: `ComponentActivity`, for `lifecycleScope`. The app still uses the framework theme and widgets, not AppCompat.
 - **Java 8 Time API**: Built-in date/time manipulation (replaced Joda Time)
 
 ## Version Management
@@ -265,7 +267,7 @@ This eliminates the need for manual parsing of build.gradle files and reduces th
 This app is compliant with:
 
 - ✅ **Google Play target SDK requirements** (API 36)
-- ✅ **JDK 21 (LTS) build**, with the app compiled to Java 17 bytecode
+- ✅ **JDK 21 (LTS) build**, with the app compiled to Java 17 bytecode (Kotlin sources, Java unit tests)
 - ✅ **Java 8 Time API** support (minSdk 26)
 - ✅ **Backward compatibility** (minSdk 26 - Android 8.0+)
 
