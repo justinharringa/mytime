@@ -9,6 +9,11 @@ plugins {
      */
 
     id 'com.android.application' version '9.5.3' apply false
+
+    // For libraries/timecalc, a plain JVM library: AGP's built-in Kotlin only covers Android
+    // modules. Declared here so every module uses one Kotlin Gradle plugin; AGP brings its own
+    // onto this classpath and uses the newer of the two.
+    id 'org.jetbrains.kotlin.jvm' version '2.5.0' apply false
 }
 
 // Unit tests run the Android 16 (SDK 36) framework under Robolectric, and those framework

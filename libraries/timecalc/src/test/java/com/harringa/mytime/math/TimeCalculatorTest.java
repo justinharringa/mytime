@@ -62,6 +62,13 @@ public class TimeCalculatorTest {
     }
 
     @Test
+    public void whenOnlyOneInstantThenItCountsFromTheStartOfItsMinute() {
+        final List<LocalDateTime> dateTimes = Lists.newArrayList(FIVE_MINUTES_AGO.minusSeconds(30));
+        assertThat(TimeCalculator.totalTime(dateTimes),
+                is(equalTo(Duration.ofMinutes(6))));
+    }
+
+    @Test
     public void whenOnlyOneInstantFor5MinutesFromNowThenYield0Minutes() {
         final List<LocalDateTime> dateTimes = Lists.newArrayList(NOW.plus(FIVE_MINUTES));
         assertThat(TimeCalculator.totalTime(dateTimes).toMinutes(),
