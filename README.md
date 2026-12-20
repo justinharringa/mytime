@@ -108,7 +108,7 @@ To set up Play App Signing:
 
 3. **Approve the `play` job** on the release workflow run (**Review deployments**), but only after checking it, because this approval is the last thing between a tag and a Play token:
    - **You pushed this tag yourself, just now.** Never approve a run you did not start: an agent session that acts as you can push tags and could approve too.
-   - **Its commit is on `main`:** `git fetch origin && git rev-list --first-parent origin/main | grep -qx "$(git rev-parse 'vX.Y.Z^{commit}')" && echo on main`. The run summary says the same, but that line comes from the tagged commit's own workflow, which a hostile tag could have edited; your own `git` check is the one to trust.
+   - **Its commit is on `main`:** `git fetch origin && git rev-list --first-parent origin/main | grep -qx "$(git rev-parse 'vX.Y.Z^{commit}')" && echo on main`. The run summary says the same, but that line comes from the tagged commit's own workflow, which a hostile tag could have edited; your own `git` check is the one to trust. "On `main`" only means "reviewed" if `main` takes changes through PRs alone: it has no ruleset today, so a direct push lands there too. A ruleset requiring a pull request on `main` closes that.
 
    Then **send it for review** in the Play Console (Publishing overview, or Production → the draft release). You can still edit the notes there first.
 

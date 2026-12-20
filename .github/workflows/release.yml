@@ -11,8 +11,13 @@ permissions: {}
 jobs:
   release:
     runs-on: ubuntu-latest
-    # contents: write creates the GitHub Release; pull-requests: read lets
-    # play-release-notes.py read each PR's labels, title and body.
+    # Read-only. pull-requests: read lets play-release-notes.py read each PR's
+    # labels, title and body. This job runs Gradle, its plugins and
+    # dependencies, and third-party actions, so it gets no write access: with
+    # contents: write, a compromised build could push a commit onto main
+    # (which has no branch protection), and a later tag of main would then
+    # pass both the on-main check below and the approver's own. The
+    # `github-release` job creates the GitHub Release instead.
     #
     # No id-token here. This job runs Gradle, its plugins and dependencies, and
     # third-party actions, and any step in a job granted id-token: write can mint
@@ -20,7 +25,7 @@ jobs:
     # (it is release.yml on a v* tag either way). The `play` job below holds it,
     # and runs none of that code.
     permissions:
-      contents: write
+      contents: read
       pull-requests: read
     outputs:
       version_name: ${{ steps.release_notes.outputs.version_name }}
@@ -133,23 +138,8 @@ jobs:
         - Min SDK: $MIN_SDK
         - Java Version: $JAVA_VERSION
         EOF
-        
-        echo "notes<<EOF" >> $GITHUB_OUTPUT
-        cat release_notes.md >> $GITHUB_OUTPUT
-        echo "EOF" >> $GITHUB_OUTPUT
 
-    - name: Create Release
-      uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3
-      with:
-        files: |
-          mytime/build/outputs/bundle/release/mytime-*.aab
-        body: ${{ steps.release_notes.outputs.notes }}
-        draft: false
-        prerelease: false
-      env:
-        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-    - name: Hand the bundle to the Play job
+    - name: Hand the bundle to the release and Play jobs
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
       with:
         name: play-upload
@@ -157,6 +147,7 @@ jobs:
           mytime/build/outputs/bundle/release/mytime-*.aab
           mytime/build/outputs/mapping/release/mapping.txt
           play-notes.txt
+          release_notes.md
         if-no-files-found: error
         retention-days: 7
 
@@ -170,6 +161,34 @@ jobs:
         if [ -z "$PLAY_WIF_PROVIDER" ] || [ -z "$PLAY_SERVICE_ACCOUNT" ]; then
           echo "::warning::PLAY_WIF_PROVIDER / PLAY_SERVICE_ACCOUNT are not set: the bundle was NOT uploaded to Google Play. Upload the .aab from the GitHub Release by hand."
         fi
+
+  # The only job that can write to the repository. It creates the GitHub
+  # Release from the bundle and notes the `release` job built, and runs no
+  # Gradle and no checkout.
+  github-release:
+    needs: release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+    # Into its own directory; nothing in it is run.
+    - name: Download the bundle
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+      with:
+        name: play-upload
+        path: ${{ runner.temp }}/play-upload
+
+    - name: Create Release
+      uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3
+      with:
+        files: |
+          ${{ runner.temp }}/play-upload/mytime/build/outputs/bundle/release/mytime-*.aab
+        body_path: ${{ runner.temp }}/play-upload/release_notes.md
+        draft: false
+        prerelease: false
+      env:
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
   # The only job that can mint the Play token. It runs our own upload script on
   # the bundle the `release` job built: no Gradle, no build actions.
