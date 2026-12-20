@@ -28,7 +28,6 @@ jobs:
     # official Gradle wrapper jar. A binary edited by a bot or by hand is
     # otherwise invisible in review and runs on every build and every release.
     - name: Validate Gradle wrapper
-      id: wrapper
       uses: gradle/actions/wrapper-validation@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6
 
     - name: Set up JDK
@@ -51,22 +50,17 @@ jobs:
         restore-keys: |
           ${{ runner.os }}-gradle-
           
-    - name: Build with Gradle
-      run: ./gradlew build -x assembleRelease
-      
-    - name: Run tests
-      run: ./gradlew test
-
     # What Gradle actually resolves, which is what the renovate-triage skill
     # compares between a PR and main: a patch of AGP, androidx.activity or
     # coroutines can move the app's kotlin-stdlib or the Kotlin compiler
     # through dependencies several levels down, which no POM read catches.
-    # Report only: it never fails the build. It runs even when compiling or a
-    # test failed, since dependency resolution does not need a passing build,
-    # but never when the wrapper check failed: that check exists so a
-    # rejected gradle-wrapper.jar is never run.
+    # Report only (continue-on-error): it never fails the build. It runs
+    # before the build and the tests, so no code from an updated library has
+    # run on the runner yet to change what it reports (a plugin's still runs
+    # at configuration time). Like every step here, it is skipped if the
+    # wrapper check failed.
     - name: Report resolved Kotlin versions
-      if: ${{ !cancelled() && steps.wrapper.outcome == 'success' }}
+      continue-on-error: true
       run: |
         resolved() {
           ./gradlew -q :mytime:dependencyInsight --configuration releaseRuntimeClasspath --dependency "$1" 2>/dev/null \
@@ -81,6 +75,12 @@ jobs:
         echo "$line"
         echo "$line" >> "$GITHUB_STEP_SUMMARY"
         case "$line" in *unknown*) echo "::warning::Could not resolve every Kotlin version: $line" ;; esac
+
+    - name: Build with Gradle
+      run: ./gradlew build -x assembleRelease
+      
+    - name: Run tests
+      run: ./gradlew test
 
     - name: Check version numbering
       run: ./scripts/check-version-info.sh
