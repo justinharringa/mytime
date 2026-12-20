@@ -147,8 +147,12 @@ its own PR, labelled `major-update`.
 
 | Bucket | Recognise by | Triage does |
 |---|---|---|
-| **Ask first** | any `major-update` PR (all action majors arrive as one grouped `GitHub Actions (major)` PR); the **JDK (setup-java)** group at any version; **Android Gradle Plugin minor** (9.4 → 9.5); **Kotlin minor** (2.5 → 2.6); **`androidx.activity`** or **`kotlinx-coroutines-android`** minor; any PR that changes the **version** of `softprops/action-gh-release` or `google-github-actions/auth` (release-only, never exercised by a PR); a Renovate config-migration PR (`renovate.json` edits); a Gradle wrapper PR that changes `gradle-wrapper.jar` (Phase 3); any PR touching a file other than the ones listed in Phase 3 | Gather the evidence (Phase 2), then notify. Do not merge |
-| **Candidate LOW RISK** | **Gradle wrapper** minor or patch; **Android Gradle Plugin** patch; **Kotlin** patch (2.5.0 → 2.5.20); **`androidx.activity`** or **`kotlinx-coroutines-android`** patch; **Test dependencies** minor or patch (JUnit, Robolectric, androidx.test); **GitHub Actions** `Pin dependencies` and digest refreshes (the version comment stays the same, but a floating `@vN` can move to a commit with new behaviour, as #44 did on 2026-11-14: read the commit, not just the comment); `security` PRs | Apply the rubric |
+| **Ask first** | any `major-update` PR (all action majors arrive as one grouped `GitHub Actions (major)` PR); the **JDK (setup-java)** group at any version; **Android Gradle Plugin minor** (9.4 → 9.5); **Kotlin minor** (2.5 → 2.6) or **tooling release** (any bump that crosses to a `x.y.20`, such as 2.5.0 or 2.5.10 → 2.5.20: Renovate calls it a patch, but it carries compiler and standard-library features); **`androidx.activity`** or **`kotlinx-coroutines-android`** minor; any PR that changes the **version** of `softprops/action-gh-release` or `google-github-actions/auth` (release-only, never exercised by a PR); a Renovate config-migration PR (`renovate.json` edits); a Gradle wrapper PR that changes `gradle-wrapper.jar` (Phase 3); any PR touching a file other than the ones listed in Phase 3 | Gather the evidence (Phase 2), then notify. Do not merge |
+| **Candidate LOW RISK** | **Gradle wrapper** minor or patch; **Android Gradle Plugin** patch; **Kotlin** bug-fix release (2.5.0 → 2.5.10, 2.5.20 → 2.5.21); **`androidx.activity`** or **`kotlinx-coroutines-android`** patch; **Test dependencies** minor or patch (JUnit, Robolectric, androidx.test); **GitHub Actions** `Pin dependencies` and digest refreshes (the version comment stays the same, but a floating `@vN` can move to a commit with new behaviour, as #44 did on 2026-11-14: read the commit, not just the comment); `security` PRs | Apply the rubric |
+
+**Ask first wins.** A PR that fits both rows (a `security` PR that is also an
+AGP, Kotlin, `androidx.activity` or coroutines minor) is Ask first, and so is a
+PR for a dependency that neither row names.
 
 Why AGP minors are Ask first while patches are candidates: a minor can raise
 the minimum Gradle, deprecate DSL the modules use, and ships a new R8 whose keep
@@ -170,7 +174,8 @@ The same split applies to what ships inside the app since #30:
   ships, which only the minified app exercises.
 
 A patch of any of the three is a candidate; a minor is Ask first, because the
-part most likely to change is the part no check runs.
+part most likely to change is the part no check runs. Kotlin's `x.y.20`
+releases count as minors here for the same reason.
 
 The first wave, opened 2026-11-09 within minutes of `renovate.json` landing,
 classifies as:
@@ -238,8 +243,9 @@ Renovate (`rebaseWhen: auto` rebases a conflicted PR).
      new version's *minimum* Gradle and AGP must not be above the pins. Its
      *maximum* is the newest it was tested with, not a limit: on 2026-12-20
      the table gave Kotlin 2.5.0 Gradle up to 9.8.1 and AGP up to 9.4.1 while
-     this repo built green on Gradle 9.9.4 and AGP 9.5.3. So report a pin above
-     the maximum, and let `build` decide. Also read for deprecations that
+     this repo built green on Gradle 9.9.4 and AGP 9.5.3. So let `build` decide,
+     and name a pin above the maximum in the Report (it is not a reason to
+     hold or to notify). Also read for deprecations that
      became errors, and for the minimum Kotlin of `kotlinx-coroutines-android`.
    - **androidx.activity**: a raised minimum `compileSdk` or AGP (the `build`
      check fails on that, so read it to explain a red run), changes to
