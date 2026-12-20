@@ -267,8 +267,12 @@ Renovate (`rebaseWhen: auto` rebases a conflicted PR).
      `ComponentActivity`'s Back handling or lifecycle, and new transitive
      libraries (they can add components to the merged manifest).
    - **kotlinx.coroutines**: the Kotlin it was built with. The notes do not
-     give a minimum; they say "Kotlin was updated to 2.2.20" (1.11.0). Compare
-     that with the root `build.gradle`: a compiler reads binaries from its own
+     give a minimum; a release that moves to a newer Kotlin says "Kotlin was
+     updated to 2.2.20" (1.11.0), and a release that keeps its Kotlin (1.10.1,
+     1.10.2) says nothing. So take the newest such line at or below the new
+     version in `CHANGES.md`; a patch with no line of its own is built with
+     the same Kotlin as the release before it, which is not a failed check.
+     Compare that with the root `build.gradle`: a compiler reads binaries from its own
      language release and older, and "most" from the next one, with no
      guarantee
      (https://kotlinlang.org/docs/kotlin-evolution-principles.html#evolving-the-binary-format).
