@@ -147,7 +147,7 @@ its own PR, labelled `major-update`.
 
 | Bucket | Recognise by | Triage does |
 |---|---|---|
-| **Ask first** | any `major-update` PR (all action majors arrive as one grouped `GitHub Actions (major)` PR); the **JDK (setup-java)** group at any version; **Android Gradle Plugin minor** (9.4 → 9.5); **Kotlin minor** (2.5 → 2.6) or **tooling release**: any bump whose range *includes* an `x.y.20`, judged from the version it starts at, not only the target (2.5.0 or 2.5.10 → 2.5.20, and also 2.5.0 → 2.5.21, which skips over it). Renovate calls these patches, but they carry compiler and standard-library features; an **AGP patch, or an `androidx.activity` or `kotlinx-coroutines-android` patch, that moves Kotlin**: it brings a Kotlin Gradle plugin or `kotlin-stdlib` that is a newer minor or tooling release than the `org.jetbrains.kotlin.jvm` pin (Phase 2 says how to check), because Gradle resolves the highest version anyone asks for, so the compiler or the app's standard library moves without a Kotlin PR; **`androidx.activity`** or **`kotlinx-coroutines-android`** minor; any PR that changes the **version** of `softprops/action-gh-release` or `google-github-actions/auth` (release-only, never exercised by a PR); a Renovate config-migration PR (`renovate.json` edits); a Gradle wrapper PR that changes `gradle-wrapper.jar` (Phase 3); any PR touching a file other than the ones listed in Phase 3 | Gather the evidence (Phase 2), then notify. Do not merge |
+| **Ask first** | any `major-update` PR (all action majors arrive as one grouped `GitHub Actions (major)` PR); the **JDK (setup-java)** group at any version; **Android Gradle Plugin minor** (9.4 → 9.5); **Kotlin minor** (2.5 → 2.6) or **tooling release**: any bump whose range *includes* an `x.y.20`, judged from the version it starts at, not only the target (2.5.0 or 2.5.10 → 2.5.20, and also 2.5.0 → 2.5.21, which skips over it). Renovate calls these patches, but they carry compiler and standard-library features; an **AGP patch, or an `androidx.activity` or `kotlinx-coroutines-android` patch, that moves Kotlin**: its `Resolved Kotlin:` line shows a `kotlin-gradle-plugin` or `kotlin-stdlib` a newer minor or tooling release than **main's** line (Phase 2, step 5), because Gradle resolves the highest version anyone asks for, so the compiler or the app's standard library moves without a Kotlin PR; **`androidx.activity`** or **`kotlinx-coroutines-android`** minor; any PR that changes the **version** of `softprops/action-gh-release` or `google-github-actions/auth` (release-only, never exercised by a PR); a Renovate config-migration PR (`renovate.json` edits); a Gradle wrapper PR that changes `gradle-wrapper.jar` (Phase 3); any PR touching a file other than the ones listed in Phase 3 | Gather the evidence (Phase 2), then notify. Do not merge |
 | **Candidate LOW RISK** | **Gradle wrapper** minor or patch; **Android Gradle Plugin** patch; **Kotlin** bug-fix release, with both ends on the same side of `x.y.20` (2.5.0 → 2.5.10, 2.5.20 → 2.5.21); **`androidx.activity`** or **`kotlinx-coroutines-android`** patch; **Test dependencies** minor or patch (JUnit, Robolectric, androidx.test); **GitHub Actions** `Pin dependencies` and digest refreshes (the version comment stays the same, but a floating `@vN` can move to a commit with new behaviour, as #44 did on 2026-11-14: read the commit, not just the comment); `security` PRs | Apply the rubric |
 
 **Ask first wins.** A PR that fits both rows (a `security` PR that is also an
@@ -253,9 +253,9 @@ Renovate (`rebaseWhen: auto` rebases a conflicted PR).
      `build.gradle` require 21), the minimum Kotlin Gradle plugin for built-in
      Kotlin (compare with the `org.jetbrains.kotlin.jvm` line), R8 or shrinker
      changes, and DSL removals. Also whether it moves Kotlin: an AGP that
-     depends on a newer Kotlin Gradle plugin than the pin moves the compiler
-     for both modules, since Gradle uses the higher. Read it from the
-     `Resolved Kotlin:` line (step 5), not the AGP POM.
+     depends on a newer Kotlin Gradle plugin than `main` resolves moves the
+     compiler for both modules, since Gradle uses the higher. Read it from
+     the `Resolved Kotlin:` line (step 5), not the AGP POM.
      For a **JDK bump**, also read the AGP row for the pinned version on
      https://developer.android.com/build/releases/gradle-plugin and the AGP
      issue list for the target JDK (AGP warned about JDK 25 in
@@ -321,9 +321,13 @@ Renovate (`rebaseWhen: auto` rebases a conflicted PR).
    echoes the step's own script, whose `line="Resolved Kotlin: ...unknown..."`
    template a looser grep finds first and misreads as an unresolved version.
 
-   Compare the two. A `kotlin-stdlib` or `kotlin-gradle-plugin` that moves
-   to a newer minor or tooling release (step 4's terms) is a Kotlin move,
-   whatever the PR is named. A `kotlinx-coroutines-core` change outside a
+   Compare the two: **`main`'s line is the baseline everywhere in this skill**,
+   not the `org.jetbrains.kotlin.jvm` pin, since `main` can already resolve
+   above the pin (after an approved library minor, say), and what matters is
+   what this PR changes. A `kotlin-stdlib` or `kotlin-gradle-plugin` that
+   moves to a newer minor or tooling release than `main`'s (step 4's terms) is
+   a Kotlin move, whatever the PR is named. A Kotlin PR moves them on purpose;
+   its bucket comes from its version range (Phase 1). A `kotlinx-coroutines-core` change outside a
    coroutines PR is a coroutines move. A line that is missing, or says
    `unknown`, cannot be read as "no move".
 
