@@ -65,6 +65,21 @@ public class MyTimeMainActivityTest {
         }
     }
 
+    @Test
+    public void listShowsTheNewestDayFirst() {
+        final LocalDateTime nextDay = EARLIER_CHECK_IN.plusDays(1);
+        assertTrue(provider.saveCheckIn(nextDay));
+
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            waitForListRows(scenario, 2);
+            scenario.onActivity(activity -> {
+                ListAdapter adapter = ((ListView) activity.findViewById(R.id.checkInListView)).getAdapter();
+                assertEquals(List.of(nextDay), adapter.getItem(0));
+                assertEquals(List.of(EARLIER_CHECK_IN), adapter.getItem(1));
+            });
+        }
+    }
+
     // Regression: onDestroy() closed the shared CheckInContentProvider, so the recreated
     // activity (rotation, any configuration change) crashed loading the list
     @Test

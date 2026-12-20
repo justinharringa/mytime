@@ -2,6 +2,8 @@ package com.harringa.mytime.view;
 
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertSame;
+import static org.junit.Assert.assertTrue;
 
 import android.content.Context;
 import android.graphics.Color;
@@ -13,8 +15,6 @@ import android.widget.TextView;
 
 import androidx.test.core.app.ApplicationProvider;
 
-import com.google.common.collect.ImmutableListMultimap;
-import com.google.common.collect.Multimaps;
 import com.harringa.mytime.R;
 
 import org.junit.Test;
@@ -24,6 +24,11 @@ import org.robolectric.RobolectricTestRunner;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 
 @RunWith(RobolectricTestRunner.class)
 public class CheckInAdapterTest {
@@ -45,6 +50,44 @@ public class CheckInAdapterTest {
     }
 
     @Test
+    public void rowsFollowTheOrderOfTheMap() {
+        CheckInAdapter adapter = adapterFor(
+                PAST_DAY.plusDays(1).atTime(9, 0), PAST_DAY.plusDays(1).atTime(17, 0),
+                PAST_DAY.atTime(9, 0), PAST_DAY.atTime(17, 0));
+
+        assertEquals("01/06/26", text(row(adapter, 0), R.id.checkInDate));
+        assertEquals("01/05/26", text(row(adapter, 1), R.id.checkInDate));
+    }
+
+    @Test
+    public void dayWithoutCheckInsGetsNoRow() {
+        Map<LocalDate, List<LocalDateTime>> byDate = new LinkedHashMap<>();
+        byDate.put(PAST_DAY, Collections.emptyList());
+        byDate.put(PAST_DAY.plusDays(1), Collections.singletonList(PAST_DAY.plusDays(1).atTime(9, 0)));
+        CheckInAdapter adapter = new CheckInAdapter(context, byDate);
+
+        assertEquals(1, adapter.getCount());
+        assertEquals("01/06/26", text(row(adapter, 0), R.id.checkInDate));
+    }
+
+    @Test
+    public void recycledRowShowsItsNewDay() {
+        CheckInAdapter adapter = adapterFor(
+                PAST_DAY.atTime(9, 0), PAST_DAY.atTime(17, 30),
+                PAST_DAY.plusDays(1).atTime(10, 0));
+        View recycled = row(adapter, 0);
+
+        View row = adapter.getView(1, recycled, new FrameLayout(context));
+
+        assertSame(recycled, row);
+        assertEquals("01/06/26", text(row, R.id.checkInDate));
+        assertEquals("10:00", text(row, R.id.checkInTimes));
+        assertEquals(context.getString(R.string.missingCheckInText), text(row, R.id.dateTotal));
+        assertEquals("Tuesday, January 6, 2026. Missing check in. Times: 10:00",
+                row.getContentDescription().toString());
+    }
+
+    @Test
     public void listsTheDaysCheckInTimesInOrder() {
         View row = row(adapterFor(PAST_DAY.atTime(17, 30), PAST_DAY.atTime(9, 0)), 0);
 
@@ -56,6 +99,14 @@ public class CheckInAdapterTest {
         View row = row(adapterFor(PAST_DAY.atTime(9, 0), PAST_DAY.atTime(17, 30)), 0);
 
         assertEquals("08h 30m", text(row, R.id.dateTotal));
+        assertEquals(context.getColor(R.color.forest_green), textColor(row, R.id.dateTotal));
+    }
+
+    @Test
+    public void dayOfExactlyEightHoursIsGreen() {
+        View row = row(adapterFor(PAST_DAY.atTime(9, 0), PAST_DAY.atTime(17, 0)), 0);
+
+        assertEquals("08h 00m", text(row, R.id.dateTotal));
         assertEquals(context.getColor(R.color.forest_green), textColor(row, R.id.dateTotal));
     }
 
@@ -82,6 +133,15 @@ public class CheckInAdapterTest {
 
         assertEquals(context.getString(R.string.missingCheckInText), text(row, R.id.dateTotal));
         assertEquals(Color.RED, textColor(row, R.id.dateTotal));
+    }
+
+    // Today's last check-in is still open, so it counts up to now rather than being flagged
+    @Test
+    public void todayWithAnUnpairedCheckInShowsATotal() {
+        View row = row(adapterFor(LocalDate.now().atStartOfDay()), 0);
+
+        assertTrue(text(row, R.id.dateTotal), text(row, R.id.dateTotal).matches("\\d\\dh \\d\\dm"));
+        assertTrue(row.getContentDescription().toString().contains(" Total "));
     }
 
     @Test
@@ -136,8 +196,8 @@ public class CheckInAdapterTest {
     }
 
     private CheckInAdapter adapterFor(LocalDateTime... checkIns) {
-        ImmutableListMultimap<String, LocalDateTime> byDate =
-                Multimaps.index(Arrays.asList(checkIns), checkIn -> checkIn.toLocalDate().toString());
+        Map<LocalDate, List<LocalDateTime>> byDate = Arrays.stream(checkIns).collect(
+                Collectors.groupingBy(LocalDateTime::toLocalDate, LinkedHashMap::new, Collectors.toList()));
         return new CheckInAdapter(context, byDate);
     }
 
