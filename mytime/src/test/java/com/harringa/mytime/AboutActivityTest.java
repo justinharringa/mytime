@@ -12,9 +12,11 @@ import android.app.Application;
 import android.content.Intent;
 import android.content.pm.PackageInfo;
 import android.net.Uri;
+import android.os.Looper;
+import android.os.SystemClock;
 import android.text.Spanned;
-import android.text.method.LinkMovementMethod;
 import android.text.style.URLSpan;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.accessibility.AccessibilityNodeInfo;
@@ -66,6 +68,14 @@ public class AboutActivityTest {
         return found;
     }
 
+    private void assertOpenedTheRepositoryOnce() {
+        Intent opened = shadowOf(application).getNextStartedActivity();
+        assertNotNull("nothing was opened", opened);
+        assertEquals(Intent.ACTION_VIEW, opened.getAction());
+        assertEquals(Uri.parse(REPOSITORY), opened.getData());
+        assertNull("opened twice", shadowOf(application).getNextStartedActivity());
+    }
+
     /** What an accessibility service such as TalkBack gets for a view. */
     private static AccessibilityNodeInfoCompat nodeOf(View view) {
         AccessibilityNodeInfo node = view.createAccessibilityNodeInfo();
@@ -101,29 +111,67 @@ public class AboutActivityTest {
     }
 
     @Test
-    public void sourceLinkOpensTheRepository() {
+    public void sourceLinkOpensTheRepositoryOnAClick() {
         try (ActivityScenario<AboutActivity> scenario = ActivityScenario.launch(AboutActivity.class)) {
             scenario.onActivity(activity -> {
                 TextView link = activity.findViewById(R.id.aboutSourceLink);
                 assertEquals("Source code on GitHub", link.getText().toString());
-                // Without it, a tap on the link does nothing
-                assertTrue(link.getMovementMethod() instanceof LinkMovementMethod);
 
-                Spanned text = (Spanned) link.getText();
-                URLSpan[] spans = text.getSpans(0, text.length(), URLSpan.class);
-                assertEquals(1, spans.length);
-                spans[0].onClick(link);
+                assertTrue(link.performClick());
 
-                Intent opened = shadowOf(application).getNextStartedActivity();
-                assertEquals(Intent.ACTION_VIEW, opened.getAction());
-                assertEquals(Uri.parse(REPOSITORY), opened.getData());
+                assertOpenedTheRepositoryOnce();
+                // With a LinkMovementMethod as well as the click listener, a tap on the link
+                // would reach both and open it twice. (Robolectric does not show that: its
+                // text layout does not place the touch on the link.)
+                assertNull(link.getMovementMethod());
             });
         }
     }
 
-    // TalkBack says "link" for text that carries a URLSpan, and activates it on a double tap
+    // How Switch Access, Voice Access and TalkBack activate a view. A LinkMovementMethod alone
+    // would leave this click without effect: it only answers a touch on the link.
     @Test
-    public void sourceLinkIsHandedToTalkBackAsALinkOverItsWholeText() {
+    public void sourceLinkOpensTheRepositoryOnAnAccessibilityClick() {
+        try (ActivityScenario<AboutActivity> scenario = ActivityScenario.launch(AboutActivity.class)) {
+            scenario.onActivity(activity -> {
+                TextView link = activity.findViewById(R.id.aboutSourceLink);
+
+                assertTrue(link.performAccessibilityAction(AccessibilityNodeInfo.ACTION_CLICK, null));
+
+                assertOpenedTheRepositoryOnce();
+            });
+        }
+    }
+
+    // A real touch, down and up, rather than a call to performClick()
+    @Test
+    public void sourceLinkOpensTheRepositoryOnATap() {
+        try (ActivityScenario<AboutActivity> scenario = ActivityScenario.launch(AboutActivity.class)) {
+            scenario.onActivity(activity -> {
+                TextView link = activity.findViewById(R.id.aboutSourceLink);
+                assertTrue("the link has no size: " + link.getWidth() + "x" + link.getHeight(),
+                        link.getWidth() > 20 && link.getHeight() > 0);
+                final float x = 10;
+                final float y = link.getHeight() / 2f;
+                final long now = SystemClock.uptimeMillis();
+
+                MotionEvent down = MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN, x, y, 0);
+                MotionEvent up = MotionEvent.obtain(now, now + 50, MotionEvent.ACTION_UP, x, y, 0);
+                assertTrue(link.dispatchTouchEvent(down));
+                assertTrue(link.dispatchTouchEvent(up));
+                down.recycle();
+                up.recycle();
+                // The view runs its click from the message queue
+                shadowOf(Looper.getMainLooper()).idle();
+
+                assertOpenedTheRepositoryOnce();
+            });
+        }
+    }
+
+    // TalkBack says "link" for text that carries a URLSpan
+    @Test
+    public void sourceLinkIsHandedToTalkBackAsAClickableLinkOverItsWholeText() {
         try (ActivityScenario<AboutActivity> scenario = ActivityScenario.launch(AboutActivity.class)) {
             scenario.onActivity(activity -> {
                 TextView link = activity.findViewById(R.id.aboutSourceLink);
@@ -137,8 +185,8 @@ public class AboutActivityTest {
                 assertEquals(REPOSITORY, spans[0].getURL());
                 assertEquals(0, spoken.getSpanStart(spans[0]));
                 assertEquals(spoken.length(), spoken.getSpanEnd(spans[0]));
-                // A long press would do nothing, so TalkBack should not offer one. (Whether the
-                // node is clickable depends on the Android version; TalkBack goes by the span.)
+                assertTrue(node.isClickable());
+                // A long press would do nothing, so TalkBack should not offer one
                 assertFalse(node.isLongClickable());
             });
         }

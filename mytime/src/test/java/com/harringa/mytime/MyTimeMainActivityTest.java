@@ -28,6 +28,7 @@ import org.junit.Rule;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
+import org.robolectric.shadows.ShadowSystemClock;
 import org.robolectric.shadows.ShadowToast;
 
 import java.time.Duration;
@@ -226,9 +227,64 @@ public class MyTimeMainActivityTest {
         }
     }
 
+    // About can stay open in the background for days. Yesterday's pick must not be what a
+    // check-in saves today.
+    @Test
+    public void timePickedBeforeOpeningAboutIsDroppedAfterALongAbsence() {
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            pickAnHourThatIsNotNow(scenario);
+
+            scenario.onActivity(activity -> shadowOf(activity).clickMenuItem(R.id.action_about));
+            ShadowSystemClock.advanceBy(Duration.ofMinutes(6));
+            leaveAndComeBack(scenario);
+
+            assertTimePickerShowsNow(scenario);
+        }
+    }
+
+    @Test
+    public void timePickedBeforeOpeningAboutIsKeptForAShortVisit() {
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            final int pickedHour = pickAnHourThatIsNotNow(scenario);
+
+            scenario.onActivity(activity -> shadowOf(activity).clickMenuItem(R.id.action_about));
+            ShadowSystemClock.advanceBy(Duration.ofMinutes(4));
+            leaveAndComeBack(scenario);
+
+            assertEquals(pickedHour, pickedHour(scenario));
+        }
+    }
+
+    // After coming back from About with a picked time, whatever the picker shows is the user's
+    // pick: also the time the picker happened to show when the app was opened
+    @Test
+    public void aLaterPickOfTheTimeFirstShownIsKeptToo() {
+        final TimeZone originalZone = TimeZone.getDefault();
+        TimeZone.setDefault(TimeZone.getTimeZone("GMT"));
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            final int hourFirstShown = pickedHour(scenario);
+            pickAnHourThatIsNotNow(scenario);
+            scenario.onActivity(activity -> shadowOf(activity).clickMenuItem(R.id.action_about));
+            leaveAndComeBack(scenario);
+
+            scenario.onActivity(activity ->
+                    ((TimePicker) activity.findViewById(R.id.timePicker)).setHour(hourFirstShown));
+            scenario.onActivity(activity -> shadowOf(activity).clickMenuItem(R.id.action_about));
+            // So that "now" is no longer the hour first shown
+            TimeZone.setDefault(TimeZone.getTimeZone("GMT+05:00"));
+            leaveAndComeBack(scenario);
+
+            assertEquals(hourFirstShown, pickedHour(scenario));
+        } finally {
+            TimeZone.setDefault(originalZone);
+        }
+    }
+
     // Rotating the phone while About is open recreates the main screen underneath
     @Test
     public void timePickedBeforeOpeningAboutSurvivesRecreationUnderAbout() {
+        // A phone has been on for longer than a visit to About may take
+        ShadowSystemClock.advanceBy(Duration.ofHours(1));
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
             final int pickedHour = pickAnHourThatIsNotNow(scenario);
 

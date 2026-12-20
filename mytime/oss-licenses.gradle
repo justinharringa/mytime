@@ -7,11 +7,13 @@
 //
 // The build fails when a library declares a licence that is not in LICENSES below, or none at
 // all: someone has to read that licence and add its text before the app can ship the library.
-// It also fails when a library ships a NOTICE file, because the screen cannot show one yet.
+// It also fails when a library ships a NOTICE file, because the screen cannot show one yet, and
+// when a jar or aar is on the classpath as a file, because nothing says what its licence is.
 
 import groovy.json.JsonOutput
 import groovy.xml.XmlSlurper
 import org.gradle.api.artifacts.component.ModuleComponentIdentifier
+import org.gradle.api.artifacts.component.ProjectComponentIdentifier
 import org.gradle.api.artifacts.result.ResolvedArtifactResult
 import org.gradle.maven.MavenModule
 import org.gradle.maven.MavenPomArtifact
@@ -102,7 +104,15 @@ def noticeFilesIn = { File archive ->
 // modules (libraries/timecalc) are not libraries: the app's licence covers them.
 def componentsOn = { Configuration runtimeClasspath ->
     def artifacts = runtimeClasspath.incoming.artifacts.artifacts
-            .findAll { it.id.componentIdentifier instanceof ModuleComponentIdentifier }
+            .findAll { !(it.id.componentIdentifier instanceof ProjectComponentIdentifier) }
+    artifacts.each { artifact ->
+        // A jar or aar added as a file, files('libs/some.jar'), has no POM to say what it is
+        if (!(artifact.id.componentIdentifier instanceof ModuleComponentIdentifier)) {
+            throw new GradleException("${artifact.file.name} (${artifact.id.componentIdentifier}) is on the runtime " +
+                    "classpath without Maven coordinates, so its licence is unknown and the About screen cannot " +
+                    "list it. Depend on a published module instead, or teach mytime/oss-licenses.gradle about it.")
+        }
+    }
     artifacts.each { artifact ->
         def notices = noticeFilesIn(artifact.file)
         if (!notices.isEmpty()) {

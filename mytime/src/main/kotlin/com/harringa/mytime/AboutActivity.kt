@@ -7,8 +7,8 @@ import android.os.Build
 import android.os.Bundle
 import android.text.SpannableString
 import android.text.Spanned
-import android.text.method.LinkMovementMethod
 import android.text.style.StyleSpan
+import android.text.style.URLSpan
 import android.view.ViewGroup
 import android.widget.TextView
 import androidx.activity.ComponentActivity
@@ -23,7 +23,8 @@ import com.harringa.mytime.licenses.paragraphsOf
  *
  * For TalkBack: every text is a plain TextView without a contentDescription (which would replace
  * the text), each section title is an accessibility heading so the long list and licence text
- * can be skipped, and the link is a URLSpan, which TalkBack announces as a link.
+ * can be skipped, and the link is a URLSpan over its whole text, which TalkBack announces as a
+ * link, in a view that opens it on a click, however the click arrives.
  */
 class AboutActivity : ComponentActivity() {
 
@@ -43,11 +44,12 @@ class AboutActivity : ComponentActivity() {
         )
         findViewById<TextView>(R.id.aboutAppLicense).text =
             getString(R.string.aboutAppLicense, licenses.appLicense.name)
-        findViewById<TextView>(R.id.aboutSourceLink).apply {
-            // Opens the link's URL on a tap. It also makes the view long-clickable, and older
-            // Android versions tell TalkBack so, which then offers a long press that does nothing.
-            movementMethod = LinkMovementMethod.getInstance()
-            isLongClickable = false
+        // The view opens its link, not a LinkMovementMethod: that only answers a touch on the
+        // link, where Switch Access, Voice Access, a keyboard and (depending on its version)
+        // TalkBack click the view. Having both would open the link twice on a tap.
+        findViewById<TextView>(R.id.aboutSourceLink).setOnClickListener { view ->
+            val text = (view as TextView).text as Spanned
+            text.getSpans(0, text.length, URLSpan::class.java).single().onClick(view)
         }
 
         markAsHeading(findViewById(R.id.aboutLicensesHeading))

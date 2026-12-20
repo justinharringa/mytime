@@ -2,6 +2,7 @@ package com.harringa.mytime
 
 import android.content.Intent
 import android.os.Bundle
+import android.os.SystemClock
 import android.util.Log
 import android.view.Menu
 import android.view.MenuItem
@@ -31,6 +32,12 @@ private const val TAG = "MyTimeMainActivity"
 private const val RELOAD_DEBOUNCE_MILLIS = 100L
 
 private const val STATE_PICKED_BEFORE_ABOUT = "pickedBeforeAbout"
+private const val STATE_ABOUT_OPENED_AT = "aboutOpenedAt"
+
+// How long after About opened a time picked before that is still shown on the way back: longer
+// than looking at About takes. After that the user has been away (About can stay open in the
+// background for days), and the picker shows the current time, as on any return to the app.
+private const val PICKED_TIME_KEPT_MILLIS = 5 * 60 * 1000L
 
 // Same format as the check-in times in the list
 private val CHECK_IN_TIME_FORMATTER = DateTimeFormatter.ofPattern("HH:mm")
@@ -58,11 +65,15 @@ class MyTimeMainActivity : ComponentActivity() {
     // The time the user had picked when About opened, until the main screen shows it again
     private var pickedBeforeAbout: LocalTime? = null
 
+    // SystemClock.elapsedRealtime() when About opened
+    private var aboutOpenedAt = 0L
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
         // The activity can be recreated while About is open (rotation)
         pickedBeforeAbout = savedInstanceState?.getString(STATE_PICKED_BEFORE_ABOUT)?.let(LocalTime::parse)
+        aboutOpenedAt = savedInstanceState?.getLong(STATE_ABOUT_OPENED_AT) ?: 0L
 
         checkInContentProvider = CheckInContentProvider.getInstance(this)
 
@@ -74,6 +85,7 @@ class MyTimeMainActivity : ComponentActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putString(STATE_PICKED_BEFORE_ABOUT, pickedBeforeAbout?.toString())
+        outState.putLong(STATE_ABOUT_OPENED_AT, aboutOpenedAt)
     }
 
     // The picker shows the current time whenever the user comes back to the app, so a check-in
@@ -81,12 +93,15 @@ class MyTimeMainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         updateCheckInList()
-        val picked = pickedBeforeAbout
+        val sinceAboutOpened = SystemClock.elapsedRealtime() - aboutOpenedAt
+        val picked = pickedBeforeAbout.takeIf { sinceAboutOpened < PICKED_TIME_KEPT_MILLIS }
         pickedBeforeAbout = null
         if (picked != null) {
             // Set, not just left alone: a recreated activity starts with a fresh picker
             timePicker.hour = picked.hour
             timePicker.minute = picked.minute
+            // Whatever the picker shows from here on is the user's pick, whichever time it is
+            shownTime = null
         } else {
             val now = LocalDateTime.now()
             timePicker.hour = now.hour
@@ -105,6 +120,7 @@ class MyTimeMainActivity : ComponentActivity() {
         R.id.action_about -> {
             // An untouched picker is not kept: it may be out of date by the time About closes
             pickedBeforeAbout = LocalTime.of(timePicker.hour, timePicker.minute).takeIf { it != shownTime }
+            aboutOpenedAt = SystemClock.elapsedRealtime()
             startActivity(Intent(this, AboutActivity::class.java))
             true
         }
