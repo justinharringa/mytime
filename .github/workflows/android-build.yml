@@ -28,6 +28,7 @@ jobs:
     # official Gradle wrapper jar. A binary edited by a bot or by hand is
     # otherwise invisible in review and runs on every build and every release.
     - name: Validate Gradle wrapper
+      id: wrapper
       uses: gradle/actions/wrapper-validation@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6
 
     - name: Set up JDK
@@ -61,9 +62,11 @@ jobs:
     # coroutines can move the app's kotlin-stdlib or the Kotlin compiler
     # through dependencies several levels down, which no POM read catches.
     # Report only: it never fails the build. It runs even when compiling or a
-    # test failed, since dependency resolution does not need a passing build.
+    # test failed, since dependency resolution does not need a passing build,
+    # but never when the wrapper check failed: that check exists so a
+    # rejected gradle-wrapper.jar is never run.
     - name: Report resolved Kotlin versions
-      if: ${{ !cancelled() }}
+      if: ${{ !cancelled() && steps.wrapper.outcome == 'success' }}
       run: |
         resolved() {
           ./gradlew -q :mytime:dependencyInsight --configuration releaseRuntimeClasspath --dependency "$1" 2>/dev/null \

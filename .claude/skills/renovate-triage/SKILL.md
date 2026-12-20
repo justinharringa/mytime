@@ -325,8 +325,11 @@ Renovate (`rebaseWhen: auto` rebases a conflicted PR).
    not the `org.jetbrains.kotlin.jvm` pin, since `main` can already resolve
    above the pin (after an approved library minor, say), and what matters is
    what this PR changes. A `kotlin-stdlib` or `kotlin-gradle-plugin` that
-   moves to a newer minor or tooling release than `main`'s (step 4's terms) is
-   a Kotlin move, whatever the PR is named. A Kotlin PR moves them on purpose;
+   moves to a newer minor or tooling release than `main`'s is a Kotlin move,
+   whatever the PR is named. The range rule from Phase 1 applies here too:
+   a move from `main`'s version to the PR's that includes an `x.y.20` (2.5.0
+   → 2.5.21, say) is a tooling-release move even though the target looks
+   like a bug-fix number. A Kotlin PR moves them on purpose;
    its bucket comes from its version range (Phase 1). A `kotlinx-coroutines-core` change outside a
    coroutines PR is a coroutines move. A line that is missing, or says
    `unknown`, cannot be read as "no move".
@@ -341,7 +344,8 @@ that failed.
 - [ ] Kotlin moves by at most a bug-fix release: in the `Resolved Kotlin:`
       lines (Phase 2, step 5), neither `kotlin-stdlib` nor
       `kotlin-gradle-plugin` moves to a newer minor or tooling release
-      between `main` and the PR, and `kotlinx-coroutines-core` changes only in
+      between `main` and the PR (by range: a move that includes an `x.y.20`
+      counts, Phase 2 step 5), and `kotlinx-coroutines-core` changes only in
       a coroutines PR. On a green `build`, a missing line or one saying
       `unknown` fails this line: Ask first. (A red or pending `build` already
       fails the line above; read this one once it is green.)
