@@ -157,10 +157,19 @@ jobs:
 
   # The only job that can mint the Play token. It runs our own upload script on
   # the bundle the `release` job built: no Gradle, no build actions.
+  #
+  # It waits for the owner's approval in the `play` environment, and the knuckles
+  # WIF provider only issues the token to a job in that environment
+  # (assertion.environment == "play"). That is what stops a v* tag pushed on an
+  # unreviewed commit, with an edited release.yml, from publishing: no token
+  # claim says the commit is on main. The environment must exist with a required
+  # reviewer BEFORE the next tag: a job naming a missing environment creates it
+  # unprotected. See README, "Google Play publishing".
   play:
     needs: release
     if: vars.PLAY_WIF_PROVIDER != '' && vars.PLAY_SERVICE_ACCOUNT != ''
     runs-on: ubuntu-latest
+    environment: play
     permissions:
       contents: read
       id-token: write

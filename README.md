@@ -106,7 +106,7 @@ To set up Play App Signing:
    - Creates the GitHub release, with the AAB attached
    - Uploads the AAB and the release notes to Google Play as a draft production release
 
-3. **Send it for review** in the Play Console (Publishing overview, or Production → the draft release). You can still edit the notes there first.
+3. **Approve the `play` job** on the release workflow run (**Review deployments**), then **send it for review** in the Play Console (Publishing overview, or Production → the draft release). You can still edit the notes there first.
 
 How the notes are built, per PR merged since the previous tag:
 
@@ -125,14 +125,19 @@ Labels, titles and bodies are read from the GitHub API at tag time, so fix any o
 
 ### 🤖 **Google Play publishing (one-time setup)**
 
-`release.yml` authenticates keylessly: GitHub's OIDC token is exchanged through GCP Workload Identity Federation for a short-lived token of the `play-publisher` service account. No JSON key exists. The GCP side lives in the knuckles repo (`infrastructure/terraform/gcp/play_publisher.tf`), which only accepts tokens from this repository's `release.yml` running on a `v*` tag.
+`release.yml` authenticates keylessly: GitHub's OIDC token is exchanged through GCP Workload Identity Federation for a short-lived token of the `play-publisher` service account. No JSON key exists. The GCP side lives in the knuckles repo (`infrastructure/terraform/gcp/play_publisher.tf`), which only accepts tokens from this repository's `release.yml` running on a `v*` tag, in the `play` environment.
 
 1. Apply the knuckles GCP stack, and note its `play_publisher_wif_provider_name` and `play_publisher_sa_email` outputs.
 2. In the Play Console: **Users and permissions → Invite new users**, enter the service account's email, and under **App permissions** add My Time with **Release to production, exclude devices, and use Play App Signing** and **Release apps to testing tracks**.
 3. In this repository's **Settings → Secrets and variables → Actions → Variables**, set `PLAY_WIF_PROVIDER` and `PLAY_SERVICE_ACCOUNT` to those two outputs. They are identifiers, not secrets.
 4. Optional: set `PLAY_NOTES_LANGUAGE` if the store listing's default language is not `en-US`.
+5. **Before the next tag**, in **Settings → Environments → New environment**, create `play`:
+   - **Required reviewers**: yourself. Leave "Prevent self-review" off, or you could never approve your own release.
+   - **Deployment branches and tags**: *Selected branches and tags*, with one tag rule, `v*`.
 
-Until both variables are set, the upload step is skipped with a warning and the AAB is only on the GitHub release.
+   This is the gate against a `v*` tag pushed on an unreviewed commit: no token claim says a commit is on `main`, so knuckles only issues the Play token to a job in this environment, and the job waits for your approval. Do it before the next tag, because a job that names a missing environment creates it **unprotected**.
+
+Until both variables are set, the `play` job is skipped with a warning and the AAB is only on the GitHub release. Once they are, each release's `play` job waits for you to **Review deployments → Approve** on the workflow run, then uploads the draft.
 
 ### 📋 **Workflow Triggers**
 
