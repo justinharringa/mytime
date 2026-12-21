@@ -9,6 +9,7 @@
     <string name="dateTotalHeading">dateTotalHeading</string>
     <string name="missingCheckInText">Missing Check In</string>
     <string name="duplicateCheckInMessage">Already checked in at %1$s</string>
+    <string name="checkInNotSavedMessage">The check-in at %1$s could not be saved.</string>
     <string name="checkInListDescription">List of check-in times grouped by date</string>
     <string name="timePickerDescription">Select check-in time</string>
 
@@ -25,6 +26,85 @@
         <item quantity="one">%d minute</item>
         <item quantity="other">%d minutes</item>
     </plurals>
+
+    <!-- Export and import. The two menu entries, which are also the titles of the messages
+         that say how an export or import went. -->
+    <string name="exportTitle">Export check-ins</string>
+    <string name="importTitle">Import check-ins</string>
+    <plurals name="exportedCheckIns">
+        <item quantity="one">Exported %d check-in</item>
+        <item quantity="other">Exported %d check-ins</item>
+    </plurals>
+    <!-- After an export, the app reads the file back as an import would. %1$s is one of the
+         sentences an import gives for a file it does not take. -->
+    <string name="exportNotImportable">The check-ins were written to the file, but My Time could not import that file again, so do not rely on it. %1$s</string>
+    <plurals name="exportedUnchecked">
+        <item quantity="one">Exported %d check-in, but the file could not be read back to check that it can be imported again.</item>
+        <item quantity="other">Exported %d check-ins, but the file could not be read back to check that it can be imported again.</item>
+    </plurals>
+    <plurals name="exportedNotThereYet">
+        <item quantity="one">Exported %d check-in, but read back just now, the file did not hold it yet. If the file is on a cloud drive, it may still be uploading. If it is not, do not rely on it.</item>
+        <item quantity="other">Exported %d check-ins, but read back just now, the file did not hold them all yet. If the file is on a cloud drive, it may still be uploading. If it is not, do not rely on it.</item>
+    </plurals>
+    <string name="exportInterrupted">Your last export may not have worked: My Time was stopped before you had closed its message. The file may be empty or incomplete, so do not rely on it. Export again.</string>
+    <string name="exportNotStarted">The check-ins could not be exported, and nothing was written to the file. If you chose a file that was there before, it is unchanged.</string>
+    <string name="exportNotOpened">The check-ins could not be exported, because the file could not be opened for writing. If you chose a file that was there before, check it before you rely on it.</string>
+    <!-- Not a promise to tell: if the system stops the app first, nobody does -->
+    <string name="exportStillRunning">The export is still running. Do not rely on the file until My Time tells you that it is done.</string>
+    <string name="importStillRunning">The import is still running. Do not rely on it until My Time tells you that it is done.</string>
+    <string name="exportFailed">The check-ins could not be written to the file. The file may be empty or incomplete, so do not rely on it. Export again.</string>
+    <!-- %1$s is importedCheckIns and %2$s skippedDuplicates: "Imported 42 check-ins, skipped 3
+         duplicates" -->
+    <string name="importedAndSkipped">%1$s, %2$s</string>
+    <plurals name="importedCheckIns">
+        <item quantity="one">Imported %d check-in</item>
+        <item quantity="other">Imported %d check-ins</item>
+    </plurals>
+    <plurals name="skippedDuplicates">
+        <item quantity="one">skipped %d duplicate</item>
+        <item quantity="other">skipped %d duplicates</item>
+    </plurals>
+    <string name="importedNoCheckIns">The file has no check-ins in it, so there was nothing to import.</string>
+    <!-- %1$s is one of the sentences below, which says what is wrong with the file -->
+    <string name="importNothingImported">%1$s Nothing was imported, and your check-ins are unchanged.</string>
+    <string name="importEmptyFile">The file is empty.</string>
+    <!-- %1$s is a line number, and %2$s the first line of an exported file -->
+    <string name="importNotAnExport">This is not a file exported from My Time. Line %1$s should read %2$s.</string>
+    <!-- %1$s is a version number, such as 2 -->
+    <string name="importNewerFormat">This file was exported in a newer format (version %1$s) than this version of My Time can read. Update My Time, then import the file again.</string>
+    <!-- %1$s is a line number, %2$s what that line of the file says, and %3$s a check-in time
+         as the file writes one: 2026-01-05T09:00-05:00 -->
+    <string name="importNotACheckIn">Line %1$s is not a check-in time: %2$s. A check-in time looks like %3$s.</string>
+    <string name="importLineTooLong">Line %1$s is too long to be a check-in time.</string>
+    <!-- %,d is the most check-ins a file may hold: 100,000 -->
+    <plurals name="importTooManyCheckIns">
+        <item quantity="one">The file has more than %,d check-in.</item>
+        <item quantity="other">The file has more than %,d check-ins.</item>
+    </plurals>
+    <!-- %1$,d is the most check-ins a file may hold for one day: 5,000. %2$s is a line number,
+         and %3$s that day, as 2026-01-05 -->
+    <plurals name="importTooManyOnOneDay">
+        <item quantity="one">With line %2$s, the file has more than %1$,d check-in on one day (%3$s), which is more than My Time can show.</item>
+        <item quantity="other">With line %2$s, the file has more than %1$,d check-ins on one day (%3$s), which is more than My Time can show.</item>
+    </plurals>
+    <!-- %1$,d is the most check-ins for one day: 5,000. %2$s is that day, as 2026-01-05 -->
+    <plurals name="importTooManyOnOneDayInAll">
+        <item quantity="one">With this file, My Time would hold more than %1$,d check-in on one day (%2$s), which is more than it can show.</item>
+        <item quantity="other">With this file, My Time would hold more than %1$,d check-ins on one day (%2$s), which is more than it can show.</item>
+    </plurals>
+    <!-- %,d is the most check-ins the app imports up to: 100,000 -->
+    <plurals name="importTooManyInAll">
+        <item quantity="one">With this file, My Time would hold more than %,d check-in, which is more than it can export and import again.</item>
+        <item quantity="other">With this file, My Time would hold more than %,d check-ins, which is more than it can export and import again.</item>
+    </plurals>
+    <!-- %1$s is a line number -->
+    <string name="importCutShort">The file stops after line %1$s, before the last line of an export, so part of it is missing.</string>
+    <!-- %1$s is a line number, and %2$s and %3$s are numbers of check-ins -->
+    <string name="importWrongCount">Line %1$s says the file holds %2$s check-ins, but it holds %3$s. The file is not as it was exported.</string>
+    <string name="importAfterTheEnd">Line %1$s comes after the last line of the export. A file can hold one export only.</string>
+    <string name="importUnreadable">The file could not be read.</string>
+    <string name="importNotSaved">The check-ins could not be saved.</string>
+    <string name="noFilePicker">This device has no app for choosing a file.</string>
 
     <!-- The About screen, and the menu entry that opens it -->
     <string name="aboutTitle">About</string>

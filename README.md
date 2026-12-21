@@ -7,8 +7,34 @@ A simple Android time tracking application built with Kotlin.
 - Time tracking and check-in functionality
 - List view of check-ins grouped by date
 - Simple UI built from standard Android widgets
+- Export and import (in the menu): every check-in to a CSV file you choose, and back. See [Export and import](#export-and-import)
 - About screen (in the menu): version, licence, a link to this repository, and the open-source licences of the libraries in the app
 - Runs on Android 8.0+ (API 26)
+
+## Export and import
+
+**Export check-ins** in the menu writes every check-in to a file, in a place and under a name you choose in Android's file picker (it suggests `mytime-2026-01-05.csv`, with the day's date). **Import check-ins** reads such a file back. Both go through the Storage Access Framework, so the app asks for no storage permission and only ever sees the one file you pick.
+
+The file is UTF-8 text: a first line that names the format and its version, then one check-in per line, oldest first, as an ISO-8601 date-time with its offset from UTC, then a last line with the number of check-ins. Every line is one value, so a spreadsheet opens the file as one column.
+
+```
+mytime-check-ins-v1
+2026-01-05T09:00-05:00
+2026-01-05T17:30-05:00
+mytime-check-ins-end-2
+```
+
+- Each check-in is the local time where the export was made, followed by the offset from UTC that time had there. Together they are one moment, which is what the app stores. So a file imported on a phone in another time zone, or after the clocks changed, gives the same check-ins, and the two 01:30s of the night the clocks go back stay two. A check-in saved with seconds by an old version of the app keeps them (`2026-01-05T09:00:30-05:00`).
+- A check-in without an offset (`2026-01-05T09:00`), as in a file written by hand, is read as a local time on the phone that imports it. An export never writes one.
+- The last line is how an import knows it has the whole file. A file without it, or with another number of check-ins than it says, was cut short on the way (an upload that stopped, a copy that ran out of space) and is not imported.
+- An import only adds. It never changes or removes a check-in. It skips a check-in in a minute that already has a saved one (the same rule as a second tap on **Check In**), so importing a file twice adds nothing. The message afterwards says how many were added and how many skipped.
+- The lines of one file are not held against each other. Before the app had that rule, a second tap in the same minute was saved too, and a database from then has such pairs: they come back as they were. A file that has a line twice therefore gets it imported twice.
+- The whole file is checked before anything is saved. If any line is wrong, nothing is imported and the message names the line.
+- Also read: a byte order mark, Windows, Unix or old Mac line endings, blank lines, spaces around a value, a value in double quotes, and seconds that are zero. Not read: anything else on a line, such as a second column, a time zone by name, or a date written another way; and anything after the last line, such as a second export.
+- An export reads its file back the way an import would, and only reports success if that gives every check-in it wrote. Otherwise it says the file is not one to rely on, and why. A cloud drive may still be uploading the file at that moment, or give back the older one it replaces; the message then says so. If the app is stopped before the user has seen how an export went, it says that the next time it opens.
+- A file may hold up to 100,000 check-ins, and an import does not take the app past that many in all, so an export of what was imported is never too large to import. It may hold up to 5,000 for one day, and an import does not leave a day with more than that either, counting what is saved for the day already: the list shows a day in one row, and the app cannot delete a check-in.
+
+The format is `CheckInCsv` in `mytime/src/main/kotlin/com/harringa/mytime/transfer/`. A change to what a line means takes the next version number in the first line, which this version of the app answers with "update the app" rather than a guess.
 
 ## Build Requirements
 

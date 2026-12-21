@@ -3,14 +3,18 @@ package com.harringa.mytime.repository;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertSame;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
 import android.content.Context;
 import android.content.ContextWrapper;
+import android.database.sqlite.SQLiteException;
 
 import androidx.test.core.app.ApplicationProvider;
 
+import com.harringa.mytime.testing.Databases;
 import com.harringa.mytime.testing.ResetCheckInContentProviderRule;
+import com.harringa.mytime.testing.TimeZoneRule;
 
 import org.junit.Before;
 import org.junit.Rule;
@@ -19,9 +23,14 @@ import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
 
 import java.io.File;
+import java.time.Instant;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.List;
 
 @RunWith(RobolectricTestRunner.class)
 public class CheckInContentProviderTest {
@@ -30,6 +39,9 @@ public class CheckInContentProviderTest {
 
     @Rule
     public final ResetCheckInContentProviderRule resetProvider = new ResetCheckInContentProviderRule();
+
+    @Rule
+    public final TimeZoneRule timeZone = new TimeZoneRule("Europe/Amsterdam");
 
     private final Context context = ApplicationProvider.getApplicationContext();
     private CheckInContentProvider provider;
@@ -101,6 +113,360 @@ public class CheckInContentProviderTest {
         assertEquals(Collections.singletonList(NINE_AM), provider.getAll());
     }
 
+    // ---- Saving several at once (an import) ----
+
+    @Test
+    public void savesEveryCheckInOfAListAndCountsThem() {
+        assertEquals(3, provider.saveCheckIns(moments(NINE_AM, NINE_AM.withHour(17), NINE_AM.withHour(12))));
+
+        assertEquals(
+                Arrays.asList(NINE_AM.withHour(17), NINE_AM.withHour(12), NINE_AM),
+                provider.getAll());
+    }
+
+    @Test
+    public void savingAnEmptyListSavesNothing() {
+        assertTrue(provider.saveCheckIn(NINE_AM));
+
+        assertEquals(0, provider.saveCheckIns(Collections.emptyList()));
+        assertEquals(Collections.singletonList(NINE_AM), provider.getAll());
+    }
+
+    @Test
+    public void aListKeepsItsSecondsAndMilliseconds() {
+        final LocalDateTime withSeconds = NINE_AM.withSecond(30);
+        final LocalDateTime withMilliseconds = NINE_AM.plusMinutes(1).withSecond(59).withNano(999_000_000);
+
+        assertEquals(2, provider.saveCheckIns(moments(withSeconds, withMilliseconds)));
+
+        assertEquals(Arrays.asList(withMilliseconds, withSeconds), provider.getAll());
+    }
+
+    @Test
+    public void aListSkipsTheCheckInsThatAreAlreadySaved() {
+        assertTrue(provider.saveCheckIn(NINE_AM));
+        assertTrue(provider.saveCheckIn(NINE_AM.withHour(17)));
+
+        assertEquals(1, provider.saveCheckIns(moments(NINE_AM, NINE_AM.withHour(12), NINE_AM.withHour(17))));
+
+        assertEquals(
+                Arrays.asList(NINE_AM.withHour(17), NINE_AM.withHour(12), NINE_AM),
+                provider.getAll());
+    }
+
+    @Test
+    public void savingTheSameListAgainSavesNothing() {
+        final List<Instant> checkIns = moments(NINE_AM, NINE_AM.plusMinutes(1), NINE_AM.withHour(17));
+        assertEquals(3, provider.saveCheckIns(checkIns));
+
+        assertEquals(0, provider.saveCheckIns(checkIns));
+        assertEquals(Arrays.asList(NINE_AM.withHour(17), NINE_AM.plusMinutes(1), NINE_AM), provider.getAll());
+    }
+
+    // The same rule as for one check-in: the whole minute, whichever of the two has the seconds
+    @Test
+    public void aListSkipsACheckInInTheSameMinuteAsASavedOne() {
+        assertTrue(provider.saveCheckIn(NINE_AM.withSecond(30)));
+        assertTrue(provider.saveCheckIn(NINE_AM.withHour(17)));
+
+        assertEquals(0, provider.saveCheckIns(moments(
+                NINE_AM, NINE_AM.withSecond(29), NINE_AM.withSecond(59).withNano(999_000_000),
+                NINE_AM.withHour(17).withSecond(1))));
+
+        assertEquals(Arrays.asList(NINE_AM.withHour(17), NINE_AM.withSecond(30)), provider.getAll());
+    }
+
+    @Test
+    public void aListSavesTheMinutesNextToASavedOne() {
+        assertTrue(provider.saveCheckIn(NINE_AM.withSecond(30)));
+
+        assertEquals(2, provider.saveCheckIns(moments(
+                NINE_AM.minusMinutes(1).withSecond(59).withNano(999_000_000), NINE_AM.plusMinutes(1))));
+
+        assertEquals(
+                Arrays.asList(
+                        NINE_AM.plusMinutes(1),
+                        NINE_AM.withSecond(30),
+                        NINE_AM.minusMinutes(1).withSecond(59).withNano(999_000_000)),
+                provider.getAll());
+    }
+
+    // A list is an exported file, and what was in the database it came from is to come back.
+    // Before the app had the duplicate rule, a second tap in the same minute was saved too: as
+    // the very same moment since 2024, with seconds of its own before that.
+    @Test
+    public void aListIsNotHeldAgainstItself() {
+        final List<Instant> list = moments(
+                NINE_AM, NINE_AM, NINE_AM.withHour(12).withSecond(10), NINE_AM.withHour(12).withSecond(40),
+                NINE_AM.plusMinutes(1));
+
+        assertEquals(5, provider.saveCheckIns(list));
+
+        assertEquals(
+                Arrays.asList(
+                        NINE_AM.withHour(12).withSecond(40), NINE_AM.withHour(12).withSecond(10),
+                        NINE_AM.plusMinutes(1), NINE_AM, NINE_AM),
+                provider.getAll());
+        // And once they are saved, the same list is all duplicates
+        assertEquals(0, provider.saveCheckIns(list));
+        assertEquals(5, provider.getAll().size());
+    }
+
+    @Test
+    public void aCheckInAfterAListIsADuplicateOfWhatTheListSaved() {
+        assertEquals(1, provider.saveCheckIns(moments(NINE_AM.withSecond(30))));
+
+        assertFalse(provider.saveCheckIn(NINE_AM));
+        assertEquals(Collections.singletonList(NINE_AM.withSecond(30)), provider.getAll());
+    }
+
+    // All or nothing: the last check-in is too far off to be stored
+    @Test
+    public void aListThatCannotBeSavedInFullIsNotSavedAtAll() {
+        assertTrue(provider.saveCheckIn(NINE_AM));
+        final List<Instant> checkIns = new ArrayList<>(moments(NINE_AM.withHour(12), NINE_AM.withHour(17)));
+        checkIns.add(Instant.MAX);
+
+        assertThrows(ArithmeticException.class, () -> provider.saveCheckIns(checkIns));
+
+        assertEquals(Collections.singletonList(NINE_AM), provider.getAll());
+        // And the database still works
+        assertTrue(provider.saveCheckIn(NINE_AM.withHour(12)));
+        assertEquals(Arrays.asList(NINE_AM.withHour(12), NINE_AM), provider.getAll());
+    }
+
+    // The same, when it is the database that refuses one, after it took the one before it
+    @Test
+    public void aListTheDatabaseRefusesPartOfIsNotSavedAtAll() {
+        assertTrue(provider.saveCheckIn(NINE_AM));
+        Databases.refuseToSave(context, moment(NINE_AM.withHour(17)));
+
+        assertThrows(SQLiteException.class, () -> provider.saveCheckIns(moments(
+                NINE_AM.withHour(12), NINE_AM.withHour(17), NINE_AM.withHour(18))));
+
+        assertEquals(Collections.singletonList(NINE_AM), provider.getAll());
+    }
+
+    // ---- No more than the limits of an import ----
+
+    @Test
+    public void aListThatFitsUnderTheMostInAllIsSaved() {
+        assertTrue(provider.saveCheckIn(NINE_AM));
+
+        assertEquals(
+                new SaveResult.Saved(2),
+                provider.saveCheckIns(moments(NINE_AM.withHour(12), NINE_AM.withHour(17)), inAll(3)));
+
+        assertEquals(3, provider.getAll().size());
+    }
+
+    @Test
+    public void aListThatWouldLeaveMoreThanTheMostInAllIsNotSavedAtAll() {
+        assertTrue(provider.saveCheckIn(NINE_AM));
+
+        assertEquals(
+                SaveResult.TooManyInAll.INSTANCE,
+                provider.saveCheckIns(
+                        moments(NINE_AM.withHour(12), NINE_AM.withHour(17), NINE_AM.withHour(18)), inAll(3)));
+
+        assertEquals(Collections.singletonList(NINE_AM), provider.getAll());
+        assertEquals(
+                SaveResult.TooManyInAll.INSTANCE, provider.saveCheckIns(moments(NINE_AM.withHour(12)), inAll(0)));
+        assertEquals(
+                SaveResult.TooManyInAll.INSTANCE, provider.saveCheckIns(moments(NINE_AM.withHour(12)), inAll(1)));
+        assertEquals(Collections.singletonList(NINE_AM), provider.getAll());
+    }
+
+    // What counts is what would be saved, not how long the list is
+    @Test
+    public void duplicatesDoNotCountTowardsTheLimits() {
+        assertTrue(provider.saveCheckIn(NINE_AM));
+        assertTrue(provider.saveCheckIn(NINE_AM.withHour(12)));
+
+        assertEquals(
+                new SaveResult.Saved(1),
+                provider.saveCheckIns(
+                        moments(NINE_AM, NINE_AM.withHour(12), NINE_AM.withHour(17)), new CheckInLimits(3, 3)));
+        // Nothing to add is never too many, also when the database is over a limit already
+        assertEquals(
+                new SaveResult.Saved(0),
+                provider.saveCheckIns(moments(NINE_AM, NINE_AM.withHour(12)), new CheckInLimits(1, 1)));
+        assertEquals(
+                new SaveResult.Saved(0), provider.saveCheckIns(Collections.emptyList(), new CheckInLimits(0, 0)));
+
+        assertEquals(3, provider.getAll().size());
+    }
+
+    // Two check-ins saved at the same moment, as a double tap once was, are two towards a limit
+    @Test
+    public void theLimitsCountCheckInsNotMoments() {
+        assertEquals(3, provider.saveCheckIns(moments(NINE_AM, NINE_AM, NINE_AM)));
+
+        assertEquals(
+                SaveResult.TooManyInAll.INSTANCE, provider.saveCheckIns(moments(NINE_AM.withHour(12)), inAll(3)));
+        assertEquals(
+                new SaveResult.TooManyOnOneDay(NINE_AM.toLocalDate()),
+                provider.saveCheckIns(moments(NINE_AM.withHour(12)), onOneDay(3)));
+        assertEquals(
+                new SaveResult.Saved(1), provider.saveCheckIns(moments(NINE_AM.withHour(12)), new CheckInLimits(4, 4)));
+        assertEquals(4, provider.getAll().size());
+    }
+
+    // The limit for a day is on what the day would hold, with what is saved for it already:
+    // the list shows that, whichever file it came in
+    @Test
+    public void aListThatWouldLeaveADayWithMoreThanTheMostIsNotSavedAtAll() {
+        assertEquals(2, provider.saveCheckIns(moments(NINE_AM, NINE_AM.withHour(17))));
+        final List<Instant> twoMoreThatDayAndOneTheNext =
+                moments(NINE_AM.plusDays(1), NINE_AM.withHour(12), NINE_AM.withHour(13));
+
+        assertEquals(
+                new SaveResult.TooManyOnOneDay(NINE_AM.toLocalDate()),
+                provider.saveCheckIns(twoMoreThatDayAndOneTheNext, onOneDay(3)));
+
+        assertEquals(Arrays.asList(NINE_AM.withHour(17), NINE_AM), provider.getAll());
+        assertEquals(new SaveResult.Saved(3), provider.saveCheckIns(twoMoreThatDayAndOneTheNext, onOneDay(4)));
+        assertEquals(5, provider.getAll().size());
+    }
+
+    @Test
+    public void aListAloneCanBeTooMuchForADay() {
+        assertEquals(
+                new SaveResult.TooManyOnOneDay(NINE_AM.toLocalDate()),
+                provider.saveCheckIns(
+                        moments(NINE_AM, NINE_AM.plusMinutes(1), NINE_AM.plusMinutes(2), NINE_AM.plusDays(1)),
+                        onOneDay(2)));
+
+        assertEquals(Collections.emptyList(), provider.getAll());
+    }
+
+    // Check-ins on other days do not count, however many there are: also on a day that has
+    // more than the most already, and gets none
+    @Test
+    public void theMostOnOneDayIsForEachDayOnItsOwn() {
+        assertEquals(5, provider.saveCheckIns(moments(
+                NINE_AM.minusDays(1), NINE_AM.minusDays(1).withHour(12), NINE_AM.minusDays(1).withHour(17),
+                NINE_AM.plusDays(1), NINE_AM)));
+
+        assertEquals(
+                new SaveResult.Saved(3),
+                provider.saveCheckIns(
+                        moments(NINE_AM.withHour(12), NINE_AM.plusDays(1).withHour(12), NINE_AM.plusDays(2)),
+                        onOneDay(2)));
+        assertEquals(8, provider.getAll().size());
+    }
+
+    @Test
+    public void theFirstDayThatWouldBeTooFullIsTheOneNamed() {
+        assertEquals(
+                new SaveResult.TooManyOnOneDay(NINE_AM.minusDays(3).toLocalDate()),
+                provider.saveCheckIns(
+                        moments(
+                                NINE_AM, NINE_AM.plusMinutes(1),
+                                NINE_AM.minusDays(3), NINE_AM.minusDays(3).plusMinutes(1),
+                                NINE_AM.plusDays(2), NINE_AM.plusDays(2).plusMinutes(1)),
+                        onOneDay(1)));
+    }
+
+    // The days are the phone's days, which are the list's rows
+    @Test
+    public void theMostOnOneDayGoesByThePhonesTimeZone() {
+        timeZone.moveTo("America/New_York");
+        // 23:30 and 00:30 in New York, which are 04:30 and 05:30 the same day on UTC
+        final List<Instant> eitherSideOfMidnight =
+                Arrays.asList(Instant.parse("2026-01-06T04:30:00Z"), Instant.parse("2026-01-06T05:30:00Z"));
+
+        assertEquals(new SaveResult.Saved(2), provider.saveCheckIns(eitherSideOfMidnight, onOneDay(1)));
+
+        timeZone.moveTo("UTC");
+        assertEquals(
+                new SaveResult.TooManyOnOneDay(LocalDate.of(2026, 1, 6)),
+                provider.saveCheckIns(
+                        Collections.singletonList(Instant.parse("2026-01-06T12:00:00Z")), onOneDay(2)));
+    }
+
+    // An import of years of check-ins must not take a table scan per check-in
+    @Test(timeout = 60_000)
+    public void savesAVeryLongListOnTopOfAVeryLongList() {
+        final int count = 50_000;
+        final List<Instant> saved = new ArrayList<>(count);
+        final List<Instant> overlapping = new ArrayList<>(count);
+        final Instant first = moment(NINE_AM);
+        for (int i = 0; i < count; i++) {
+            // Every other minute
+            saved.add(first.plusSeconds(120L * i));
+            // Every minute, so every other one is in a minute that is already saved
+            overlapping.add(first.plusSeconds(60L * i + 30));
+        }
+        assertEquals(count, provider.saveCheckIns(saved));
+
+        assertEquals(count / 2, provider.saveCheckIns(overlapping));
+
+        final List<Instant> all = provider.getAllInstants();
+        assertEquals(count + count / 2, all.size());
+        assertEquals(first, all.get(all.size() - 1));
+        assertEquals(first.plusSeconds(90), all.get(all.size() - 2));
+        assertEquals(first.plusSeconds(120), all.get(all.size() - 3));
+    }
+
+    // ---- Moments, not local times ----
+
+    @Test
+    public void getAllInstantsReturnsTheMomentsNewestFirst() {
+        assertTrue(provider.saveCheckIn(NINE_AM));
+        assertEquals(2, provider.saveCheckIns(Arrays.asList(
+                Instant.parse("2031-05-06T07:08:09.123Z"), Instant.parse("1999-12-31T23:59:59Z"))));
+
+        assertEquals(
+                Arrays.asList(
+                        Instant.parse("2031-05-06T07:08:09.123Z"), moment(NINE_AM), Instant.parse("1999-12-31T23:59:59Z")),
+                provider.getAllInstants());
+    }
+
+    // The night the clocks go back in New York, 01:30 comes twice, an hour apart. They are two
+    // check-ins, though the list shows both as 01:30.
+    @Test
+    public void theTwoHalfPastOnesOfTheNightTheClocksGoBackAreBothSaved() {
+        timeZone.moveTo("America/New_York");
+        final Instant first = Instant.parse("2025-11-02T05:30:00Z");
+        final Instant second = Instant.parse("2025-11-02T06:30:00Z");
+
+        assertEquals(1, provider.saveCheckIns(Collections.singletonList(first)));
+        assertEquals(1, provider.saveCheckIns(Collections.singletonList(second)));
+
+        assertEquals(Arrays.asList(second, first), provider.getAllInstants());
+        final LocalDateTime halfPastOne = LocalDateTime.of(2025, 11, 2, 1, 30);
+        assertEquals(Arrays.asList(halfPastOne, halfPastOne), provider.getAll());
+        // A check-in made in the app at 01:30 that night is the first of the two
+        assertFalse(provider.saveCheckIn(halfPastOne));
+    }
+
+    // Moments before 1970 are negative numbers in the database, and a minute still starts at
+    // its first second
+    @Test
+    public void theDuplicateRuleHoldsBefore1970() {
+        assertEquals(1, provider.saveCheckIns(Collections.singletonList(Instant.parse("1969-12-31T23:59:30Z"))));
+
+        assertEquals(0, provider.saveCheckIns(Arrays.asList(
+                Instant.parse("1969-12-31T23:59:00Z"), Instant.parse("1969-12-31T23:59:59.999Z"))));
+        assertEquals(2, provider.saveCheckIns(Arrays.asList(
+                Instant.parse("1969-12-31T23:58:59.999Z"), Instant.parse("1970-01-01T00:00:00Z"))));
+    }
+
+    // The same moments, read as local times where the phone is now
+    @Test
+    public void getAllFollowsThePhonesTimeZone() {
+        timeZone.moveTo("America/New_York");
+        assertTrue(provider.saveCheckIn(NINE_AM));
+
+        timeZone.moveTo("America/Los_Angeles");
+
+        assertEquals(Collections.singletonList(NINE_AM.withHour(6)), provider.getAll());
+        assertEquals(Collections.singletonList(Instant.parse("2026-01-05T14:00:00Z")), provider.getAllInstants());
+        // 09:00 in Los Angeles is another minute
+        assertTrue(provider.saveCheckIn(NINE_AM));
+    }
+
     // The provider outlives the activity that first asks for it, so it must not keep that
     // activity's context
     @Test
@@ -131,5 +497,26 @@ public class CheckInContentProviderTest {
         CheckInContentProvider reopened = CheckInContentProvider.getInstance(context);
 
         assertEquals(Collections.singletonList(NINE_AM), reopened.getAll());
+    }
+
+    private static CheckInLimits inAll(int most) {
+        return new CheckInLimits(most, Integer.MAX_VALUE);
+    }
+
+    private static CheckInLimits onOneDay(int most) {
+        return new CheckInLimits(Integer.MAX_VALUE, most);
+    }
+
+    /** The moment the phone's clock shows {@code localTime}, where the phone is now. */
+    private static Instant moment(LocalDateTime localTime) {
+        return localTime.atZone(ZoneId.systemDefault()).toInstant();
+    }
+
+    private static List<Instant> moments(LocalDateTime... localTimes) {
+        final List<Instant> moments = new ArrayList<>(localTimes.length);
+        for (LocalDateTime localTime : localTimes) {
+            moments.add(moment(localTime));
+        }
+        return moments;
     }
 }

@@ -3,6 +3,7 @@ package com.harringa.mytime
 import android.app.Activity
 import android.app.Application
 import android.os.Bundle
+import android.os.SystemClock
 import java.util.UUID
 
 /**
@@ -27,14 +28,49 @@ class ForegroundSessions private constructor() : Application.ActivityLifecycleCa
     private val startedActivities = mutableSetOf<Activity>()
     private var leftTheApp = false
 
+    // When a screen of the app sent the user to one outside it for a result, on the
+    // SystemClock.elapsedRealtime clock, which goes on while the phone sleeps. Null once the
+    // result is in.
+    private var awayForAResultSince: Long? = null
+
+    /**
+     * Call right after sending the user to a screen outside the app that brings them back
+     * with a result: the system's file picker. That screen covers the app, so none of the
+     * app's screens shows, yet the user has not gone anywhere: when they are back, the stay
+     * goes on.
+     *
+     * Only if they are back within [RESULT_WAIT_MILLIS], though. The picker tells nobody when
+     * the user leaves it for the home screen, and it is still what they find when they open
+     * the app again the next day. That must not count as the same stay.
+     */
+    fun leavingForAResult() {
+        awayForAResultSince = SystemClock.elapsedRealtime()
+    }
+
+    /**
+     * Call when that screen's result has arrived, whatever it is: the user is back, and
+     * leaving after this is leaving. Not before: under the screen outside the app, the system
+     * may start and stop the app's own once more (to recreate it after a rotation), and that
+     * is not the user coming back.
+     */
+    fun backWithAResult() {
+        awayForAResultSince = null
+    }
+
     // Going from one screen to the next, the next one starts before the first one stops
     override fun onActivityStarted(activity: Activity) {
         startedActivities += activity
         if (leftTheApp) {
             leftTheApp = false
-            current = UUID.randomUUID().toString()
+            val awaySince = awayForAResultSince
+            val backWithAResult =
+                awaySince != null && SystemClock.elapsedRealtime() - awaySince <= RESULT_WAIT_MILLIS
+            if (!backWithAResult) {
+                current = UUID.randomUUID().toString()
+            }
         }
     }
+
 
     override fun onActivityStopped(activity: Activity) {
         startedActivities -= activity
@@ -44,13 +80,27 @@ class ForegroundSessions private constructor() : Application.ActivityLifecycleCa
         }
     }
 
-    override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
+    // The screen that waits for a result comes back as it was, or recreated from its saved
+    // state. One that starts afresh is the user opening the app anew, not coming back to it.
+    override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {
+        if (savedInstanceState == null) {
+            awayForAResultSince = null
+        }
+    }
+
     override fun onActivityResumed(activity: Activity) = Unit
     override fun onActivityPaused(activity: Activity) = Unit
     override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
     override fun onActivityDestroyed(activity: Activity) = Unit
 
     companion object {
+
+        /**
+         * How long the user may stay on a screen outside the app that returns a result, for
+         * the stay in the app to go on when they are back. Long enough to find a folder and
+         * name a file; short enough that a time picked before is still one the user means.
+         */
+        const val RESULT_WAIT_MILLIS = 10 * 60 * 1000L
 
         private var watched: Pair<Application, ForegroundSessions>? = null
 

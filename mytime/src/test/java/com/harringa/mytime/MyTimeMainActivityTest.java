@@ -1,5 +1,6 @@
 package com.harringa.mytime;
 
+import static com.harringa.mytime.MyTimeMainActivityTransferTest.waitForMessage;
 import static com.harringa.mytime.testing.Waits.waitUntil;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -8,7 +9,11 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.robolectric.Shadows.shadowOf;
 
+import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.Intent;
+import android.net.Uri;
+import android.os.Bundle;
 import android.view.Menu;
 import android.view.MenuItem;
 import android.view.View;
@@ -25,16 +30,24 @@ import androidx.test.core.app.ActivityScenario;
 import androidx.test.core.app.ApplicationProvider;
 
 import com.harringa.mytime.repository.CheckInContentProvider;
+import com.harringa.mytime.testing.Databases;
+import com.harringa.mytime.testing.Documents;
 import com.harringa.mytime.testing.ResetCheckInContentProviderRule;
 
 import org.junit.Before;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.runner.RunWith;
+import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
+import org.robolectric.android.controller.ActivityController;
+import org.robolectric.shadows.ShadowActivity;
+import org.robolectric.shadows.ShadowAlertDialog;
 import org.robolectric.shadows.ShadowSystemClock;
 import org.robolectric.shadows.ShadowToast;
 
+import java.io.ByteArrayInputStream;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -49,6 +62,9 @@ import java.util.function.Consumer;
 public class MyTimeMainActivityTest {
 
     private static final LocalDateTime EARLIER_CHECK_IN = LocalDateTime.of(2026, 1, 5, 9, 0);
+
+    private static final Uri DOCUMENT = Uri.parse("content://com.example.documents/document/7");
+    private static final Duration FIVE_MINUTES = Duration.ofMinutes(5);
 
     @Rule
     public final ResetCheckInContentProviderRule resetProvider = new ResetCheckInContentProviderRule();
@@ -252,6 +268,173 @@ public class MyTimeMainActivityTest {
         }
     }
 
+    // The file picker of an export or import is another app's screen, which covers this one.
+    // Choosing a file is not leaving the app, however the visit to the picker ends.
+    @Test
+    public void pickedTimeIsStillThereAfterAnExport() {
+        Documents.writable(ApplicationProvider.getApplicationContext(), DOCUMENT);
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            final int pickedHour = pickAnHourThatIsNotNow(scenario);
+
+            visitFilePicker(scenario, R.id.action_export, DOCUMENT, () -> ShadowSystemClock.advanceBy(FIVE_MINUTES));
+
+            assertEquals(pickedHour, pickedHour(scenario));
+            assertEquals("Exported 1 check-in", shadowOf(waitForMessage()).getMessage().toString());
+            assertEquals(pickedHour, pickedHour(scenario));
+        }
+    }
+
+    @Test
+    public void pickedTimeIsStillThereAfterAnImport() {
+        shadowOf(ApplicationProvider.getApplicationContext().getContentResolver()).registerInputStream(
+                DOCUMENT,
+                new ByteArrayInputStream(
+                        "mytime-check-ins-v1\r\n2026-01-06T09:00\r\nmytime-check-ins-end-1\r\n"
+                                .getBytes(StandardCharsets.UTF_8)));
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            final int pickedHour = pickAnHourThatIsNotNow(scenario);
+
+            visitFilePicker(scenario, R.id.action_import, DOCUMENT, () -> ShadowSystemClock.advanceBy(FIVE_MINUTES));
+
+            assertEquals(pickedHour, pickedHour(scenario));
+            assertEquals(
+                    "Imported 1 check-in, skipped 0 duplicates",
+                    shadowOf(waitForMessage()).getMessage().toString());
+            // Also once the list has been loaded again, and the message read
+            waitForListRows(scenario, 2);
+            scenario.onActivity(activity ->
+                    ShadowAlertDialog.getLatestAlertDialog().getButton(AlertDialog.BUTTON_POSITIVE).performClick());
+            assertEquals(pickedHour, pickedHour(scenario));
+        }
+    }
+
+    @Test
+    public void pickedTimeIsStillThereAfterBackingOutOfAFilePicker() {
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            final int pickedHour = pickAnHourThatIsNotNow(scenario);
+
+            visitFilePicker(scenario, R.id.action_export, null, () -> ShadowSystemClock.advanceBy(FIVE_MINUTES));
+            assertEquals(pickedHour, pickedHour(scenario));
+
+            visitFilePicker(scenario, R.id.action_import, null, () -> ShadowSystemClock.advanceBy(FIVE_MINUTES));
+            assertEquals(pickedHour, pickedHour(scenario));
+        }
+    }
+
+    // The user can leave the app from the picker, and it tells nobody. The picker is still
+    // there when they open the app the next day: yesterday's pick must not be what a check-in
+    // saves then.
+    @Test
+    public void pickedTimeIsDroppedWhenTheUserComesBackFromAFilePickerTheNextDay() {
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            pickAnHourThatIsNotNow(scenario);
+
+            visitFilePicker(
+                    scenario, R.id.action_import, null, () -> ShadowSystemClock.advanceBy(Duration.ofHours(20)));
+
+            assertTimePickerShowsNow(scenario);
+        }
+    }
+
+    // Once the picker's result is in, leaving the app is leaving again
+    @Test
+    public void pickedTimeIsDroppedWhenTheUserLeavesTheAppAfterAnExport() {
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            pickAnHourThatIsNotNow(scenario);
+            visitFilePicker(scenario, R.id.action_export, null, () -> { });
+
+            leaveTheAppAndComeBack(scenario);
+
+            assertTimePickerShowsNow(scenario);
+        }
+    }
+
+    @Test
+    public void pickedTimeIsDroppedWhenTheUserLeavesTheAppAfterAnImport() {
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            pickAnHourThatIsNotNow(scenario);
+            visitFilePicker(scenario, R.id.action_import, null, () -> { });
+
+            leaveTheAppAndComeBack(scenario);
+
+            assertTimePickerShowsNow(scenario);
+        }
+    }
+
+    // After a rotation with the file picker open, the system may recreate the main screen
+    // underneath at once, which resumes it and stops it again before the user is back
+    @Test
+    public void pickedTimeIsStillThereWhenTheScreenWasResumedUnderTheFilePicker() {
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            final int pickedHour = pickAnHourThatIsNotNow(scenario);
+
+            visitFilePicker(scenario, R.id.action_export, null, () -> {
+                scenario.moveToState(Lifecycle.State.RESUMED);
+                scenario.moveToState(Lifecycle.State.CREATED);
+            });
+
+            assertEquals(pickedHour, pickedHour(scenario));
+        }
+    }
+
+    // A picker the user had not touched offers the current time for a one-tap check-in
+    @Test
+    public void untouchedTimePickerShowsNowAfterAVisitToAFilePicker() {
+        final TimeZone originalZone = TimeZone.getDefault();
+        TimeZone.setDefault(TimeZone.getTimeZone("GMT"));
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            // The clock moves on five hours while the picker is open (the test cannot wait, so
+            // the time zone changes instead)
+            visitFilePicker(
+                    scenario, R.id.action_import, null, () -> TimeZone.setDefault(TimeZone.getTimeZone("GMT+05:00")));
+
+            assertTimePickerShowsNow(scenario);
+        } finally {
+            TimeZone.setDefault(originalZone);
+        }
+    }
+
+    @Test
+    public void minuteTypedIntoThePickerIsStillThereAfterAVisitToAFilePicker() {
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            final int typedMinute = typeAMinuteThatIsNotNow(scenario);
+
+            visitFilePicker(scenario, R.id.action_export, null, () -> { });
+
+            scenario.onActivity(activity -> assertEquals(typedMinute,
+                    ((TimePicker) activity.findViewById(R.id.timePicker)).getMinute()));
+        }
+    }
+
+    // Rotating the phone with the file picker open. Android recreates the activity underneath
+    // only when the user comes back to it: the old one, long stopped, is destroyed, and a new
+    // one is created from its saved state, started, given the result and resumed.
+    @Test
+    public void pickedTimeSurvivesRecreationUnderAFilePicker() {
+        final int pickedHour = (LocalTime.now().getHour() + 3) % 24;
+        final ActivityController<MyTimeMainActivity> stopped =
+                Robolectric.buildActivity(MyTimeMainActivity.class).setup();
+        stopped.get().<TimePicker>findViewById(R.id.timePicker).setHour(pickedHour);
+        assertTrue(shadowOf(stopped.get()).clickMenuItem(R.id.action_export));
+        final int requestCode = shadowOf(stopped.get()).getNextStartedActivityForResult().requestCode;
+        final Bundle savedState = new Bundle();
+        stopped.pause().stop().saveInstanceState(savedState);
+        ShadowSystemClock.advanceBy(FIVE_MINUTES);
+
+        stopped.destroy();
+        final ActivityController<MyTimeMainActivity> recreated =
+                Robolectric.buildActivity(MyTimeMainActivity.class).create(savedState).start();
+        try {
+            recreated.restoreInstanceState(savedState).postCreate(savedState);
+            shadowOf(recreated.get()).callOnActivityResult(requestCode, Activity.RESULT_CANCELED, null);
+            recreated.resume();
+
+            assertEquals(pickedHour, recreated.get().<TimePicker>findViewById(R.id.timePicker).getHour());
+        } finally {
+            recreated.pause().stop().destroy();
+        }
+    }
+
     // When the system recreates an activity that is not in front, it resumes it, pauses it and
     // resumes it again. No resume may put the current time over the pick.
     @Test
@@ -388,6 +571,43 @@ public class MyTimeMainActivityTest {
         }
     }
 
+    // A full disk, say. Before, the check-in was dropped without a word.
+    @Test
+    public void aCheckInTheDatabaseRefusesIsReportedAndTheAppCarriesOn() {
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            waitForListRows(scenario, 1);
+            Databases.refuseToSaveAnything(ApplicationProvider.getApplicationContext());
+
+            checkInAt(scenario, 7, 30);
+
+            assertEquals(
+                    "The check-in at 07:30 could not be saved.", shadowOf(waitForMessage()).getMessage().toString());
+            assertNull(ShadowToast.getTextOfLatestToast());
+            assertEquals(List.of(EARLIER_CHECK_IN), provider.getAll());
+            waitForListRows(scenario, 1);
+        }
+    }
+
+    // The save may fail when the activity that started it has been closed. The user believes
+    // they are checked in: the next screen must tell them.
+    @Test
+    public void aCheckInTheDatabaseRefusesIsReportedAlsoAfterTheActivityIsClosed() {
+        Databases.refuseToSaveAnything(ApplicationProvider.getApplicationContext());
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            scenario.onActivity(activity -> {
+                ((TimePicker) activity.findViewById(R.id.timePicker)).setHour(7);
+                ((TimePicker) activity.findViewById(R.id.timePicker)).setMinute(30);
+                activity.findViewById(R.id.checkIn).performClick();
+                activity.finish();
+            });
+        }
+
+        try (ActivityScenario<MyTimeMainActivity> reopened = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            assertEquals(
+                    "The check-in at 07:30 could not be saved.", shadowOf(waitForMessage()).getMessage().toString());
+        }
+    }
+
     /** Sets the time picker three hours ahead, and returns that hour. */
     private static int pickAnHourThatIsNotNow(ActivityScenario<MyTimeMainActivity> scenario) {
         final int hour = (LocalTime.now().getHour() + 3) % 24;
@@ -414,6 +634,20 @@ public class MyTimeMainActivityTest {
             whileOpen.accept(about);
             main.moveToState(Lifecycle.State.RESUMED);
         }
+    }
+
+    /**
+     * Chooses Export or Import from the menu, runs {@code whileOpen} with the system's file
+     * picker covering the main screen, and comes back with {@code document}, or without one as
+     * when the user backs out of the picker.
+     */
+    private static void visitFilePicker(
+            ActivityScenario<MyTimeMainActivity> main, int menuItem, Uri document, Runnable whileOpen) {
+        final ShadowActivity.IntentForResult picker = MyTimeMainActivityTransferTest.choose(main, menuItem);
+        main.moveToState(Lifecycle.State.CREATED);
+        whileOpen.run();
+        MyTimeMainActivityTransferTest.deliver(main, picker, document);
+        main.moveToState(Lifecycle.State.RESUMED);
     }
 
     /** Stops and restarts the activity: the home screen, another app or a locked phone in between. */

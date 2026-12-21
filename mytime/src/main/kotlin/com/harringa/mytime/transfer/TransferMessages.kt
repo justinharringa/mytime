@@ -1,0 +1,137 @@
+package com.harringa.mytime.transfer
+
+import android.content.res.Resources
+import androidx.annotation.StringRes
+import com.harringa.mytime.R
+import java.time.LocalDateTime
+import java.time.ZoneId
+
+// As much of a line that is not a check-in as the message quotes
+private const val QUOTED_LENGTH = 40
+
+// Shown to say what a check-in in the file looks like, written as an export on this phone
+// writes it
+private val EXAMPLE_CHECK_IN = LocalDateTime.of(2026, 1, 5, 9, 0)
+
+/** The title for the message about this outcome: the menu entry that led to it. */
+@get:StringRes
+val TransferOutcome.title: Int
+    get() = when (this) {
+        is TransferOutcome.Exported,
+        is TransferOutcome.ExportNotImportable,
+        is TransferOutcome.ExportUnchecked,
+        is TransferOutcome.ExportNotThereYet,
+        TransferOutcome.ExportInterrupted,
+        TransferOutcome.ExportNotStarted,
+        TransferOutcome.ExportNotOpened,
+        TransferOutcome.ExportFailed,
+        -> R.string.exportTitle
+        is TransferOutcome.StillRunning -> if (export) R.string.exportTitle else R.string.importTitle
+        is TransferOutcome.CheckInNotSaved -> R.string.checkInButton
+        is TransferOutcome.NoFilePicker -> if (forExport) R.string.exportTitle else R.string.importTitle
+        is TransferOutcome.Imported,
+        is TransferOutcome.ImportRejected,
+        TransferOutcome.ImportTooManyInAll,
+        is TransferOutcome.ImportTooManyOnOneDay,
+        TransferOutcome.ImportUnreadable,
+        TransferOutcome.ImportNotSaved,
+        -> R.string.importTitle
+    }
+
+/** What to tell the user about this outcome. */
+fun TransferOutcome.describe(resources: Resources): String = when (this) {
+    is TransferOutcome.Exported ->
+        resources.getQuantityString(R.plurals.exportedCheckIns, checkIns, checkIns)
+    is TransferOutcome.ExportNotImportable ->
+        resources.getString(R.string.exportNotImportable, problem.describe(resources))
+    is TransferOutcome.ExportUnchecked ->
+        resources.getQuantityString(R.plurals.exportedUnchecked, checkIns, checkIns)
+    is TransferOutcome.ExportNotThereYet ->
+        resources.getQuantityString(R.plurals.exportedNotThereYet, checkIns, checkIns)
+    TransferOutcome.ExportInterrupted -> resources.getString(R.string.exportInterrupted)
+    TransferOutcome.ExportNotStarted -> resources.getString(R.string.exportNotStarted)
+    TransferOutcome.ExportNotOpened -> resources.getString(R.string.exportNotOpened)
+    TransferOutcome.ExportFailed -> resources.getString(R.string.exportFailed)
+    is TransferOutcome.Imported ->
+        if (added == 0 && duplicates == 0) {
+            resources.getString(R.string.importedNoCheckIns)
+        } else {
+            resources.getString(
+                R.string.importedAndSkipped,
+                resources.getQuantityString(R.plurals.importedCheckIns, added, added),
+                resources.getQuantityString(R.plurals.skippedDuplicates, duplicates, duplicates),
+            )
+        }
+    is TransferOutcome.ImportRejected -> resources.nothingImported(problem.describe(resources))
+    TransferOutcome.ImportTooManyInAll -> resources.nothingImported(
+        resources.getQuantityString(
+            R.plurals.importTooManyInAll, CheckInCsv.MAX_CHECK_INS, CheckInCsv.MAX_CHECK_INS,
+        ),
+    )
+    is TransferOutcome.ImportTooManyOnOneDay -> resources.nothingImported(
+        resources.getQuantityString(
+            R.plurals.importTooManyOnOneDayInAll,
+            CheckInCsv.MAX_CHECK_INS_ON_ONE_DAY,
+            CheckInCsv.MAX_CHECK_INS_ON_ONE_DAY,
+            day.toString(),
+        ),
+    )
+    TransferOutcome.ImportUnreadable ->
+        resources.nothingImported(resources.getString(R.string.importUnreadable))
+    TransferOutcome.ImportNotSaved ->
+        resources.nothingImported(resources.getString(R.string.importNotSaved))
+    is TransferOutcome.StillRunning ->
+        resources.getString(if (export) R.string.exportStillRunning else R.string.importStillRunning)
+    is TransferOutcome.CheckInNotSaved ->
+        // LocalTime.toString is 07:30, as the list shows a check-in: a new one has no seconds
+        resources.getString(R.string.checkInNotSavedMessage, time.toString())
+    is TransferOutcome.NoFilePicker -> resources.getString(R.string.noFilePicker)
+}
+
+private fun Resources.nothingImported(why: String): String =
+    getString(R.string.importNothingImported, why)
+
+private fun CsvProblem.describe(resources: Resources): String = when (this) {
+    CsvProblem.Empty -> resources.getString(R.string.importEmptyFile)
+    is CsvProblem.NotAnExport ->
+        resources.getString(R.string.importNotAnExport, line.toString(), CheckInCsv.HEADER)
+    is CsvProblem.NewerFormat -> resources.getString(R.string.importNewerFormat, version)
+    is CsvProblem.NotACheckIn ->
+        resources.getString(R.string.importNotACheckIn, line.toString(), quoted(text), exampleCheckIn())
+    is CsvProblem.LineTooLong -> resources.getString(R.string.importLineTooLong, line.toString())
+    CsvProblem.TooManyCheckIns -> resources.getQuantityString(
+        R.plurals.importTooManyCheckIns, CheckInCsv.MAX_CHECK_INS, CheckInCsv.MAX_CHECK_INS,
+    )
+    is CsvProblem.TooManyOnOneDay -> resources.getQuantityString(
+        R.plurals.importTooManyOnOneDay,
+        CheckInCsv.MAX_CHECK_INS_ON_ONE_DAY,
+        CheckInCsv.MAX_CHECK_INS_ON_ONE_DAY,
+        line.toString(),
+        day.toString(),
+    )
+    is CsvProblem.CutShort -> resources.getString(R.string.importCutShort, line.toString())
+    is CsvProblem.WrongCount -> resources.getString(
+        R.string.importWrongCount, line.toString(), said.toString(), found.toString(),
+    )
+    is CsvProblem.AfterTheEnd -> resources.getString(R.string.importAfterTheEnd, line.toString())
+}
+
+private fun exampleCheckIn(): String {
+    val zone = ZoneId.systemDefault()
+    return CheckInCsv.format(EXAMPLE_CHECK_IN.atZone(zone).toInstant(), zone)
+}
+
+// The line may be anything at all: keep the message short and on one line
+private fun quoted(text: String): String {
+    val shown = if (text.length > QUOTED_LENGTH) text.take(QUOTED_LENGTH) + "…" else text
+    return shown.map { if (it.isInvisible()) ' ' else it }.joinToString("")
+}
+
+// Characters that show as nothing and change what is around them: control characters, line
+// and paragraph separators, and the format characters, which can turn the direction of the
+// text after them and so put the words of the message in another order
+private fun Char.isInvisible(): Boolean = isISOControl() || category in INVISIBLE
+
+private val INVISIBLE = setOf(
+    CharCategory.FORMAT, CharCategory.LINE_SEPARATOR, CharCategory.PARAGRAPH_SEPARATOR,
+)

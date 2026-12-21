@@ -1,0 +1,296 @@
+package com.harringa.mytime.transfer;
+
+import static org.junit.Assert.assertEquals;
+
+import android.content.res.Resources;
+
+import androidx.test.core.app.ApplicationProvider;
+
+import com.harringa.mytime.R;
+import com.harringa.mytime.testing.TimeZoneRule;
+
+import org.junit.Rule;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.RobolectricTestRunner;
+
+import java.time.LocalDate;
+import java.time.LocalTime;
+
+/** What the user is told, word for word: TalkBack reads these out. */
+@RunWith(RobolectricTestRunner.class)
+public class TransferMessagesTest {
+
+    private static final String NOTHING_IMPORTED = " Nothing was imported, and your check-ins are unchanged.";
+
+    // The example of a check-in time in a message is written as an export on this phone would
+    @Rule
+    public final TimeZoneRule timeZone = new TimeZoneRule("America/New_York");
+
+    private final Resources resources = ApplicationProvider.getApplicationContext().getResources();
+
+    @Test
+    public void anExportSaysHowManyCheckInsItWrote() {
+        assertEquals("Exported 42 check-ins", describe(new TransferOutcome.Exported(42)));
+        assertEquals("Exported 1 check-in", describe(new TransferOutcome.Exported(1)));
+        assertEquals("Exported 0 check-ins", describe(new TransferOutcome.Exported(0)));
+    }
+
+    @Test
+    public void anImportSaysHowManyCheckInsItAddedAndSkipped() {
+        assertEquals("Imported 42 check-ins, skipped 3 duplicates", describe(new TransferOutcome.Imported(42, 3)));
+        assertEquals("Imported 1 check-in, skipped 1 duplicate", describe(new TransferOutcome.Imported(1, 1)));
+        assertEquals("Imported 0 check-ins, skipped 7 duplicates", describe(new TransferOutcome.Imported(0, 7)));
+        assertEquals("Imported 7 check-ins, skipped 0 duplicates", describe(new TransferOutcome.Imported(7, 0)));
+    }
+
+    @Test
+    public void anImportOfAFileWithoutCheckInsSaysSo() {
+        assertEquals(
+                "The file has no check-ins in it, so there was nothing to import.",
+                describe(new TransferOutcome.Imported(0, 0)));
+    }
+
+    // The export read its file back, and it is not one that an import takes
+    @Test
+    public void anExportThatCouldNotBeImportedAgainSaysNotToRelyOnItAndWhy() {
+        assertEquals(
+                "The check-ins were written to the file, but My Time could not import that file again, so do not"
+                        + " rely on it. Line 4 comes after the last line of the export. A file can hold one export"
+                        + " only.",
+                describe(new TransferOutcome.ExportNotImportable(new CsvProblem.AfterTheEnd(4))));
+        assertEquals(
+                "The check-ins were written to the file, but My Time could not import that file again, so do not"
+                        + " rely on it. The file has more than 100,000 check-ins.",
+                describe(new TransferOutcome.ExportNotImportable(CsvProblem.TooManyCheckIns.INSTANCE)));
+        assertEquals(
+                "Export check-ins",
+                title(new TransferOutcome.ExportNotImportable(CsvProblem.TooManyCheckIns.INSTANCE)));
+    }
+
+    @Test
+    public void anExportThatCouldNotBeReadBackSaysThatItWasNotChecked() {
+        assertEquals(
+                "Exported 42 check-ins, but the file could not be read back to check that it can be imported again.",
+                describe(new TransferOutcome.ExportUnchecked(42)));
+        assertEquals(
+                "Exported 1 check-in, but the file could not be read back to check that it can be imported again.",
+                describe(new TransferOutcome.ExportUnchecked(1)));
+        assertEquals("Export check-ins", title(new TransferOutcome.ExportUnchecked(42)));
+    }
+
+    // A cloud drive may still be uploading it. Or it never got there.
+    @Test
+    public void anExportThatWasNotThereYetWhenReadBackSaysWhatThatMayMean() {
+        assertEquals(
+                "Exported 42 check-ins, but read back just now, the file did not hold them all yet. If the file is"
+                        + " on a cloud drive, it may still be uploading. If it is not, do not rely on it.",
+                describe(new TransferOutcome.ExportNotThereYet(42)));
+        assertEquals(
+                "Exported 1 check-in, but read back just now, the file did not hold it yet. If the file is on a"
+                        + " cloud drive, it may still be uploading. If it is not, do not rely on it.",
+                describe(new TransferOutcome.ExportNotThereYet(1)));
+        assertEquals("Export check-ins", title(new TransferOutcome.ExportNotThereYet(42)));
+    }
+
+    @Test
+    public void anExportThatWasInterruptedSaysNotToRelyOnTheFile() {
+        assertEquals(
+                "Your last export may not have worked: My Time was stopped before you had closed its message. The"
+                        + " file may be empty or incomplete, so do not rely on it. Export again.",
+                describe(TransferOutcome.ExportInterrupted.INSTANCE));
+        assertEquals("Export check-ins", title(TransferOutcome.ExportInterrupted.INSTANCE));
+    }
+
+    @Test
+    public void aCheckInThatWasNotSavedIsNamedByItsTime() {
+        assertEquals(
+                "The check-in at 07:30 could not be saved.",
+                describe(new TransferOutcome.CheckInNotSaved(LocalTime.of(7, 30))));
+        assertEquals("Check In", title(new TransferOutcome.CheckInNotSaved(LocalTime.of(7, 30))));
+    }
+
+    // The file may be the user's only good backup: they must not be told to distrust it
+    @Test
+    public void anExportThatDidNotStartSaysThatTheFileIsUnchanged() {
+        assertEquals(
+                "The check-ins could not be exported, and nothing was written to the file. If you chose a file that"
+                        + " was there before, it is unchanged.",
+                describe(TransferOutcome.ExportNotStarted.INSTANCE));
+        assertEquals("Export check-ins", title(TransferOutcome.ExportNotStarted.INSTANCE));
+    }
+
+    // It may have been emptied before the opening failed. Nobody can tell, so neither do we.
+    @Test
+    public void anExportWhoseFileDidNotOpenSaysToCheckTheFile() {
+        assertEquals(
+                "The check-ins could not be exported, because the file could not be opened for writing. If you chose"
+                        + " a file that was there before, check it before you rely on it.",
+                describe(TransferOutcome.ExportNotOpened.INSTANCE));
+        assertEquals("Export check-ins", title(TransferOutcome.ExportNotOpened.INSTANCE));
+    }
+
+    @Test
+    public void aTransferThatTakesLongIsSaidToBeStillRunning() {
+        assertEquals(
+                "The export is still running. Do not rely on the file until My Time tells you that it is done.",
+                describe(new TransferOutcome.StillRunning(true)));
+        assertEquals("Export check-ins", title(new TransferOutcome.StillRunning(true)));
+        assertEquals(
+                "The import is still running. Do not rely on it until My Time tells you that it is done.",
+                describe(new TransferOutcome.StillRunning(false)));
+        assertEquals("Import check-ins", title(new TransferOutcome.StillRunning(false)));
+    }
+
+    @Test
+    public void aFailedExportWarnsAgainstRelyingOnTheFile() {
+        assertEquals(
+                "The check-ins could not be written to the file. The file may be empty or incomplete, so do not"
+                        + " rely on it. Export again.",
+                describe(TransferOutcome.ExportFailed.INSTANCE));
+    }
+
+    @Test
+    public void aRejectedImportNamesTheLineAndSaysNothingChanged() {
+        assertEquals(
+                "The file is empty." + NOTHING_IMPORTED,
+                describe(new TransferOutcome.ImportRejected(CsvProblem.Empty.INSTANCE)));
+        assertEquals(
+                "This is not a file exported from My Time. Line 3 should read mytime-check-ins-v1." + NOTHING_IMPORTED,
+                describe(new TransferOutcome.ImportRejected(new CsvProblem.NotAnExport(3))));
+        assertEquals(
+                "This file was exported in a newer format (version 2) than this version of My Time can read."
+                        + " Update My Time, then import the file again." + NOTHING_IMPORTED,
+                describe(new TransferOutcome.ImportRejected(new CsvProblem.NewerFormat("2"))));
+        assertEquals(
+                "Line 1234 is not a check-in time: 2026-02-30T09:00. A check-in time looks like 2026-01-05T09:00-05:00."
+                        + NOTHING_IMPORTED,
+                describe(new TransferOutcome.ImportRejected(new CsvProblem.NotACheckIn(1234, "2026-02-30T09:00"))));
+        assertEquals(
+                "Line 5 is too long to be a check-in time." + NOTHING_IMPORTED,
+                describe(new TransferOutcome.ImportRejected(new CsvProblem.LineTooLong(5))));
+        assertEquals(
+                "The file has more than 100,000 check-ins." + NOTHING_IMPORTED,
+                describe(new TransferOutcome.ImportRejected(CsvProblem.TooManyCheckIns.INSTANCE)));
+        assertEquals(
+                "With line 5002, the file has more than 5,000 check-ins on one day (2026-01-05), which is more than"
+                        + " My Time can show." + NOTHING_IMPORTED,
+                describe(new TransferOutcome.ImportRejected(
+                        new CsvProblem.TooManyOnOneDay(5002, LocalDate.of(2026, 1, 5)))));
+        assertEquals(
+                "The file stops after line 41, before the last line of an export, so part of it is missing."
+                        + NOTHING_IMPORTED,
+                describe(new TransferOutcome.ImportRejected(new CsvProblem.CutShort(41))));
+        assertEquals(
+                "Line 44 says the file holds 42 check-ins, but it holds 40. The file is not as it was exported."
+                        + NOTHING_IMPORTED,
+                describe(new TransferOutcome.ImportRejected(new CsvProblem.WrongCount(44, 42, 40))));
+        assertEquals(
+                "Line 45 comes after the last line of the export. A file can hold one export only."
+                        + NOTHING_IMPORTED,
+                describe(new TransferOutcome.ImportRejected(new CsvProblem.AfterTheEnd(45))));
+    }
+
+    // The line can be anything, and as long as a line may be
+    @Test
+    public void aLineThatIsNotACheckInIsQuotedShortAndOnOneLine() {
+        assertEquals(
+                "Line 2 is not a check-in time: 0123456789012345678901234567890123456789…."
+                        + " A check-in time looks like 2026-01-05T09:00-05:00." + NOTHING_IMPORTED,
+                describe(new TransferOutcome.ImportRejected(
+                        new CsvProblem.NotACheckIn(2, "0123456789".repeat(100)))));
+        assertEquals(
+                "Line 2 is not a check-in time: 0123456789012345678901234567890123456789."
+                        + " A check-in time looks like 2026-01-05T09:00-05:00." + NOTHING_IMPORTED,
+                describe(new TransferOutcome.ImportRejected(
+                        new CsvProblem.NotACheckIn(2, "0123456789".repeat(4)))));
+        assertEquals(
+                "Line 2 is not a check-in time: a b c d. A check-in time looks like 2026-01-05T09:00-05:00."
+                        + NOTHING_IMPORTED,
+                describe(new TransferOutcome.ImportRejected(
+                        new CsvProblem.NotACheckIn(2, "a\tb\u0000c\u0007d"))));
+    }
+
+    @Test
+    public void anImportThatWouldBeTooMuchInAllSaysWhyThatMatters() {
+        assertEquals(
+                "With this file, My Time would hold more than 100,000 check-ins, which is more than it can export"
+                        + " and import again." + NOTHING_IMPORTED,
+                describe(TransferOutcome.ImportTooManyInAll.INSTANCE));
+        assertEquals("Import check-ins", title(TransferOutcome.ImportTooManyInAll.INSTANCE));
+        assertEquals(
+                "With this file, My Time would hold more than 5,000 check-ins on one day (2026-01-05), which is more"
+                        + " than it can show." + NOTHING_IMPORTED,
+                describe(new TransferOutcome.ImportTooManyOnOneDay(LocalDate.of(2026, 1, 5))));
+        assertEquals(
+                "Import check-ins", title(new TransferOutcome.ImportTooManyOnOneDay(LocalDate.of(2026, 1, 5))));
+    }
+
+    @Test
+    public void theExampleOfACheckInTimeHasThePhonesOffset() {
+        timeZone.moveTo("Asia/Kolkata");
+        assertEquals(
+                "Line 2 is not a check-in time: x. A check-in time looks like 2026-01-05T09:00+05:30."
+                        + NOTHING_IMPORTED,
+                describe(new TransferOutcome.ImportRejected(new CsvProblem.NotACheckIn(2, "x"))));
+
+        timeZone.moveTo("UTC");
+        assertEquals(
+                "Line 2 is not a check-in time: x. A check-in time looks like 2026-01-05T09:00Z."
+                        + NOTHING_IMPORTED,
+                describe(new TransferOutcome.ImportRejected(new CsvProblem.NotACheckIn(2, "x"))));
+    }
+
+    // A right-to-left override in the line would show the rest of the message backwards, and
+    // the isolates and marks beside it move words about as well
+    @Test
+    public void charactersThatTurnTheTextAroundAreNotQuoted() {
+        assertEquals(
+                "Line 2 is not a check-in time: a b c d e f g h i. A check-in time looks like 2026-01-05T09:00-05:00."
+                        + NOTHING_IMPORTED,
+                describe(new TransferOutcome.ImportRejected(new CsvProblem.NotACheckIn(
+                        2, "a\u202Eb\u2066c\u2069d\u200Fe\u200Bf\u2028g\uFEFFh\u2029i"))));
+    }
+
+    @Test
+    public void anImportThatCouldNotBeReadOrSavedSaysNothingChanged() {
+        assertEquals(
+                "The file could not be read." + NOTHING_IMPORTED,
+                describe(TransferOutcome.ImportUnreadable.INSTANCE));
+        assertEquals(
+                "The check-ins could not be saved." + NOTHING_IMPORTED,
+                describe(TransferOutcome.ImportNotSaved.INSTANCE));
+    }
+
+    @Test
+    public void aDeviceWithoutAFilePickerIsNamedAsTheReason() {
+        assertEquals(
+                "This device has no app for choosing a file.",
+                describe(new TransferOutcome.NoFilePicker(true)));
+        assertEquals(
+                "This device has no app for choosing a file.",
+                describe(new TransferOutcome.NoFilePicker(false)));
+    }
+
+    // The title is the menu entry the user chose
+    @Test
+    public void everyOutcomeIsTitledWithItsMenuEntry() {
+        assertEquals("Export check-ins", title(new TransferOutcome.Exported(1)));
+        assertEquals("Export check-ins", title(TransferOutcome.ExportFailed.INSTANCE));
+        assertEquals("Export check-ins", title(new TransferOutcome.NoFilePicker(true)));
+        assertEquals("Import check-ins", title(new TransferOutcome.Imported(1, 0)));
+        assertEquals("Import check-ins", title(new TransferOutcome.ImportRejected(CsvProblem.Empty.INSTANCE)));
+        assertEquals("Import check-ins", title(TransferOutcome.ImportUnreadable.INSTANCE));
+        assertEquals("Import check-ins", title(TransferOutcome.ImportNotSaved.INSTANCE));
+        assertEquals("Import check-ins", title(new TransferOutcome.NoFilePicker(false)));
+        assertEquals("Export check-ins", resources.getString(R.string.exportTitle));
+    }
+
+    private String describe(TransferOutcome outcome) {
+        return TransferMessagesKt.describe(outcome, resources);
+    }
+
+    private String title(TransferOutcome outcome) {
+        return resources.getString(TransferMessagesKt.getTitle(outcome));
+    }
+}

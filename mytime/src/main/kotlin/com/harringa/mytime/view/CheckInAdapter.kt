@@ -104,12 +104,14 @@ class CheckInAdapter(
                 times.append(", ")
             }
             val time = SpannableString(dateTime.format(TIME_FORMATTER))
-            time.setSpan(
-                TtsSpan.TimeBuilder(dateTime.hour, dateTime.minute).build(),
-                0,
-                time.length,
-                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
-            )
+            if (dateTimes.size <= MOST_SPOKEN_TIMES) {
+                time.setSpan(
+                    TtsSpan.TimeBuilder(dateTime.hour, dateTime.minute).build(),
+                    0,
+                    time.length,
+                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
+                )
+            }
             times.append(time)
         }
 
@@ -139,6 +141,14 @@ class CheckInAdapter(
     }
 
     private companion object {
+        /**
+         * The most check-ins a day may have for each time to carry a [TtsSpan]. The description
+         * goes to TalkBack in one message of limited size, and a span is many times the size of
+         * its text. An imported file can hold thousands for one day, and a row too large to
+         * send could not be read at all. Without spans, the times are read as plain text.
+         */
+        const val MOST_SPOKEN_TIMES = 200
+
         val DATE_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("MM/dd/yy")
         val TIME_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
     }

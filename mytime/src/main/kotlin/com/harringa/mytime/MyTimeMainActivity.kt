@@ -1,6 +1,11 @@
 package com.harringa.mytime
 
+import android.app.AlertDialog
+import android.content.ActivityNotFoundException
+import android.content.Context
 import android.content.Intent
+import android.database.sqlite.SQLiteException
+import android.net.Uri
 import android.os.Bundle
 import android.util.Log
 import android.view.Menu
@@ -11,9 +16,16 @@ import android.widget.ListView
 import android.widget.TimePicker
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.lifecycle.lifecycleScope
 import com.harringa.mytime.repository.CheckInContentProvider
+import com.harringa.mytime.transfer.CheckInTransfer
+import com.harringa.mytime.transfer.TransferOutcome
+import com.harringa.mytime.transfer.TransferOutcomes
+import com.harringa.mytime.transfer.describe
+import com.harringa.mytime.transfer.title
 import com.harringa.mytime.view.CheckInAdapter
+import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
@@ -36,15 +48,40 @@ private const val STATE_PICKED_IN_SESSION = "pickedInSession"
 // Same format as the check-in times in the list
 private val CHECK_IN_TIME_FORMATTER = DateTimeFormatter.ofPattern("HH:mm")
 
+private const val EXPORT_MIME_TYPE = "text/csv"
+
+// Any file: what a .csv file is called depends on the app that holds it ("text/csv",
+// "text/comma-separated-values", or no more than "application/octet-stream"), and a file the
+// picker greys out cannot be imported at all. Whatever is picked is checked before anything
+// is saved.
+private val IMPORT_MIME_TYPES = arrayOf("*/*")
+
 // One thread at a time for the whole process, so database work runs in order even across
 // activity recreation (e.g. a save started just before rotation finishes before the new activity
 // reloads the list)
 private val databaseDispatcher = Dispatchers.IO.limitedParallelism(1)
 
-// For saves. A save belongs to the process, not to the activity that started it: it still
-// happens if the activity is destroyed first, and a failure reaches the uncaught exception
-// handler (and crash reporting) even then.
+// For saves, and for exports and imports. A save belongs to the process, not to the activity
+// that started it: it still happens if the activity is destroyed first, and a failure the code
+// does not expect reaches the uncaught exception handler (and crash reporting) even then.
 private val saveScope = CoroutineScope(SupervisorJob() + databaseDispatcher)
+
+// For reading and writing the documents of an export or import, which may be on a network
+// drive and take their time: not something to make the database thread, and with it the next
+// check-in, wait for
+private val documentDispatcher = Dispatchers.IO
+
+// The pickers offer only documents that can be read and written as a stream of bytes, which is
+// what CATEGORY_OPENABLE asks for
+private class CreateExportDocument : ActivityResultContracts.CreateDocument(EXPORT_MIME_TYPE) {
+    override fun createIntent(context: Context, input: String): Intent =
+        super.createIntent(context, input).addCategory(Intent.CATEGORY_OPENABLE)
+}
+
+private class OpenImportDocument : ActivityResultContracts.OpenDocument() {
+    override fun createIntent(context: Context, input: Array<String>): Intent =
+        super.createIntent(context, input).addCategory(Intent.CATEGORY_OPENABLE)
+}
 
 class MyTimeMainActivity : ComponentActivity() {
 
@@ -63,6 +100,38 @@ class MyTimeMainActivity : ComponentActivity() {
     private var pickedTime: LocalTime? = null
     private var pickedInSession: String? = null
 
+    // The system's file pickers, which need no storage permission: the user picks where the
+    // export goes and which file to import, and the app gets access to that one document. Each
+    // callback gets null when the user backs out of the picker. Registered here rather than at
+    // the click: a result can come back to an activity that was recreated in the meantime.
+    private val exportPicker = registerForActivityResult(CreateExportDocument()) { document ->
+        foregroundSessions.backWithAResult()
+        if (document != null) {
+            val access = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            transfer(document, access) { outcomes ->
+                outcomes.addExport { beforeOpening -> exportTo(document, beforeOpening) }
+            }
+        }
+        transferOutcomes.documentAccess.pickerClosed()
+    }
+    private val importPicker = registerForActivityResult(OpenImportDocument()) { document ->
+        foregroundSessions.backWithAResult()
+        if (document != null) {
+            transfer(document, Intent.FLAG_GRANT_READ_URI_PERMISSION) { outcomes ->
+                outcomes.add(importFrom(document))
+            }
+        }
+        transferOutcomes.documentAccess.pickerClosed()
+    }
+
+    private lateinit var transferOutcomes: TransferOutcomes
+
+    // The outcomes this activity has been handed so far, the one its dialog is about, and
+    // the dialog
+    private var knownOutcomes: List<TransferOutcomes.Unseen> = emptyList()
+    private var shownOutcome: TransferOutcomes.Unseen? = null
+    private var outcomeDialog: AlertDialog? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
@@ -80,6 +149,29 @@ class MyTimeMainActivity : ComponentActivity() {
             pickedTime = LocalTime.of(hour, minute)
             pickedInSession = foregroundSessions.current
         }
+
+        transferOutcomes = TransferOutcomes.of(application)
+        // Starts with what an earlier activity was showing or waiting for: one that was
+        // rotated, or closed while a file was still being read
+        lifecycleScope.launch {
+            transferOutcomes.unseen.collect { unseen ->
+                val imported = (unseen - knownOutcomes.toSet())
+                    .any { it.outcome is TransferOutcome.Imported }
+                knownOutcomes = unseen
+                if (imported) {
+                    // The file may have been read long after the list was loaded on the way
+                    // back from the file picker
+                    updateCheckInList()
+                }
+                show(unseen.firstOrNull())
+            }
+        }
+    }
+
+    override fun onDestroy() {
+        // A dialog must not outlive its activity
+        closeOutcomeDialog()
+        super.onDestroy()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -90,7 +182,8 @@ class MyTimeMainActivity : ComponentActivity() {
 
     // The picker shows the current time whenever the user comes back to the app, so a check-in
     // is one tap. While the app stays in front, a time the user picked stays: through a visit to
-    // About, a rotation, and the system resuming the activity more than once in a row.
+    // About or to the file picker of an export or import, a rotation, and the system resuming
+    // the activity more than once in a row.
     override fun onResume() {
         super.onResume()
         updateCheckInList()
@@ -117,11 +210,94 @@ class MyTimeMainActivity : ComponentActivity() {
 
     // One branch per item in res/menu/main.xml
     override fun onOptionsItemSelected(item: MenuItem): Boolean = when (item.itemId) {
+        R.id.action_export -> {
+            // The name the picker suggests, which the user can change: mytime-2026-01-05.csv
+            openPicker(forExport = true) { exportPicker.launch("mytime-${LocalDate.now()}.csv") }
+            true
+        }
+        R.id.action_import -> {
+            openPicker(forExport = false) { importPicker.launch(IMPORT_MIME_TYPES) }
+            true
+        }
         R.id.action_about -> {
             startActivity(Intent(this, AboutActivity::class.java))
             true
         }
         else -> super.onOptionsItemSelected(item)
+    }
+
+    private fun openPicker(forExport: Boolean, launch: () -> Unit) {
+        try {
+            launch()
+        } catch (e: ActivityNotFoundException) {
+            // A device without the system's Files app
+            Log.w(TAG, "No file picker", e)
+            transferOutcomes.add(TransferOutcome.NoFilePicker(forExport))
+            return
+        }
+        // The picker belongs to another app and covers this one, but the user has not left
+        foregroundSessions.leavingForAResult()
+        transferOutcomes.documentAccess.pickerOpened()
+    }
+
+    // Runs an export or import, which puts its outcome in line for show() below. Off the
+    // database thread, which it only goes to for its part in the database: that part cannot
+    // interleave with a check-in, and a document that is slow to read or write holds nothing
+    // up. The access to the document is kept until it is done, also if this activity is not.
+    private fun transfer(
+        document: Uri,
+        modeFlags: Int,
+        work: suspend CheckInTransfer.(TransferOutcomes) -> Unit,
+    ) {
+        // Locals, so the work does not hold on to the activity
+        val checkInTransfer =
+            CheckInTransfer(applicationContext, checkInContentProvider, databaseDispatcher)
+        val outcomes = transferOutcomes
+        val access = outcomes.documentAccess.keep(document, modeFlags)
+        val export = modeFlags and Intent.FLAG_GRANT_WRITE_URI_PERMISSION != 0
+        saveScope.launch(documentDispatcher) {
+            access.use { outcomes.sayingWhenSlow(export) { checkInTransfer.work(outcomes) } }
+        }
+    }
+
+    // Shows the outcome that is first in line, if it is not showing already. A dialog rather
+    // than a toast: it stays until the user has read it, and TalkBack reads its title and
+    // text when it opens. The next in line shows when this one has been dismissed.
+    private fun show(unseen: TransferOutcomes.Unseen?) {
+        if (unseen === shownOutcome) {
+            return
+        }
+        closeOutcomeDialog()
+        if (unseen == null || isFinishing) {
+            return
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle(unseen.outcome.title)
+            .setMessage(unseen.outcome.describe(resources))
+            .setPositiveButton(android.R.string.ok, null)
+            .create()
+        // It opens when the export or import ends, which may be under a finger that is on its
+        // way to Check In: a tap beside it must not count as having read it
+        dialog.setCanceledOnTouchOutside(false)
+        // Only when the user dismisses it: closeOutcomeDialog() takes this listener off first
+        dialog.setOnDismissListener {
+            outcomeDialog = null
+            shownOutcome = null
+            transferOutcomes.seen(unseen)
+        }
+        dialog.show()
+        outcomeDialog = dialog
+        shownOutcome = unseen
+    }
+
+    // Not the user dismissing it: the outcome stays unseen
+    private fun closeOutcomeDialog() {
+        outcomeDialog?.let {
+            it.setOnDismissListener(null)
+            it.dismiss()
+        }
+        outcomeDialog = null
+        shownOutcome = null
     }
 
     private fun checkIn(button: View) {
@@ -140,16 +316,28 @@ class MyTimeMainActivity : ComponentActivity() {
 
         Log.d(TAG, "Saving $newTime")
 
-        val saved = CompletableDeferred<Boolean>()
-        // A local, so the save does not hold on to the activity
+        // Whether it was saved (false for a duplicate), or null if the database refused it
+        val saved = CompletableDeferred<Boolean?>()
+        // Locals, so the save does not hold on to the activity
         val provider = checkInContentProvider
-        saveScope.launch { saved.complete(provider.saveCheckIn(newTime)) }
+        val outcomes = transferOutcomes
+        saveScope.launch {
+            saved.complete(
+                try {
+                    provider.saveCheckIn(newTime)
+                } catch (e: SQLiteException) {
+                    // A full disk, say. Nothing was saved, and the user must hear of it: also
+                    // when this activity is gone by now, so not from the code below.
+                    Log.e(TAG, "Could not save the check-in", e)
+                    outcomes.add(TransferOutcome.CheckInNotSaved(newTime.toLocalTime()))
+                    null
+                },
+            )
+        }
 
         // Cancelled with the activity, so nothing below touches a destroyed activity
         lifecycleScope.launch {
-            val wasSaved = saved.await()
-            if (!wasSaved) {
-                // Show message for duplicate check-in
+            if (saved.await() == false) {
                 Toast.makeText(
                     this@MyTimeMainActivity,
                     getString(
