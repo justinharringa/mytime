@@ -15,6 +15,7 @@ import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
 
 import java.time.LocalDate;
+import java.time.LocalTime;
 
 /** What the user is told, word for word: TalkBack reads these out. */
 @RunWith(RobolectricTestRunner.class)
@@ -99,6 +100,14 @@ public class TransferMessagesTest {
                         + " incomplete, so do not rely on it. Export again.",
                 describe(TransferOutcome.ExportInterrupted.INSTANCE));
         assertEquals("Export check-ins", title(TransferOutcome.ExportInterrupted.INSTANCE));
+    }
+
+    @Test
+    public void aCheckInThatWasNotSavedIsNamedByItsTime() {
+        assertEquals(
+                "The check-in at 07:30 could not be saved.",
+                describe(new TransferOutcome.CheckInNotSaved(LocalTime.of(7, 30))));
+        assertEquals("Check In", title(new TransferOutcome.CheckInNotSaved(LocalTime.of(7, 30))));
     }
 
     // The file may be the user's only good backup: they must not be told to distrust it

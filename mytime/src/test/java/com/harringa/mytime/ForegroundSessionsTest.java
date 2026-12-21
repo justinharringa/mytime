@@ -167,6 +167,27 @@ public class ForegroundSessionsTest {
         }
     }
 
+    // The user leaves from the file picker for the home screen, and opens the app in a way that
+    // starts it anew. No result will come, and leaving that screen is leaving.
+    @Test
+    public void aNewSessionStartsWhenTheAppIsOpenedAnewInsteadOfComingBackWithAResult() {
+        try (ActivityScenario<MyTimeMainActivity> waiting = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            final String session = session();
+            ForegroundSessions.Companion.of(application).leavingForAResult();
+            waiting.moveToState(Lifecycle.State.CREATED);
+
+            try (ActivityScenario<MyTimeMainActivity> anew = ActivityScenario.launch(MyTimeMainActivity.class)) {
+                final String sessionAnew = session();
+                assertNotEquals(session, sessionAnew);
+
+                anew.moveToState(Lifecycle.State.CREATED);
+                anew.moveToState(Lifecycle.State.RESUMED);
+
+                assertNotEquals(sessionAnew, session());
+            }
+        }
+    }
+
     @Test
     public void thereIsTimeToChooseAFileButNotAnHour() {
         assertTrue(ForegroundSessions.RESULT_WAIT_MILLIS >= Duration.ofMinutes(5).toMillis());

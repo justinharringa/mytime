@@ -310,15 +310,18 @@ class MyTimeMainActivity : ComponentActivity() {
 
         // Whether it was saved (false for a duplicate), or null if the database refused it
         val saved = CompletableDeferred<Boolean?>()
-        // A local, so the save does not hold on to the activity
+        // Locals, so the save does not hold on to the activity
         val provider = checkInContentProvider
+        val outcomes = transferOutcomes
         saveScope.launch {
             saved.complete(
                 try {
                     provider.saveCheckIn(newTime)
                 } catch (e: SQLiteException) {
-                    // A full disk, say. Nothing was saved, and the user is told below.
+                    // A full disk, say. Nothing was saved, and the user must hear of it: also
+                    // when this activity is gone by now, so not from the code below.
                     Log.e(TAG, "Could not save the check-in", e)
+                    outcomes.add(TransferOutcome.CheckInNotSaved(newTime.toLocalTime()))
                     null
                 },
             )
@@ -326,20 +329,21 @@ class MyTimeMainActivity : ComponentActivity() {
 
         // Cancelled with the activity, so nothing below touches a destroyed activity
         lifecycleScope.launch {
-            val time = newTime.format(CHECK_IN_TIME_FORMATTER)
-            when (saved.await()) {
-                true -> Unit
-                false -> toast(getString(R.string.duplicateCheckInMessage, time), Toast.LENGTH_SHORT)
-                null -> toast(getString(R.string.checkInNotSavedMessage, time), Toast.LENGTH_LONG)
+            if (saved.await() == false) {
+                Toast.makeText(
+                    this@MyTimeMainActivity,
+                    getString(
+                        R.string.duplicateCheckInMessage,
+                        newTime.format(CHECK_IN_TIME_FORMATTER),
+                    ),
+                    Toast.LENGTH_SHORT,
+                ).show()
             }
             updateCheckInList()
             // Re-enable button after operation completes
             button.isEnabled = true
         }
     }
-
-    private fun toast(message: String, duration: Int) =
-        Toast.makeText(this, message, duration).show()
 
     // Reloads the list shortly, once however often it is asked to in the meantime
     private fun updateCheckInList() {

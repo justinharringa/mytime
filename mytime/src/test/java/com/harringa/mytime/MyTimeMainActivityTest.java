@@ -580,9 +580,31 @@ public class MyTimeMainActivityTest {
 
             checkInAt(scenario, 7, 30);
 
-            assertEquals("The check-in at 07:30 could not be saved", ShadowToast.getTextOfLatestToast());
+            assertEquals(
+                    "The check-in at 07:30 could not be saved.", shadowOf(waitForMessage()).getMessage().toString());
+            assertNull(ShadowToast.getTextOfLatestToast());
             assertEquals(List.of(EARLIER_CHECK_IN), provider.getAll());
             waitForListRows(scenario, 1);
+        }
+    }
+
+    // The save may fail when the activity that started it has been closed. The user believes
+    // they are checked in: the next screen must tell them.
+    @Test
+    public void aCheckInTheDatabaseRefusesIsReportedAlsoAfterTheActivityIsClosed() {
+        Databases.refuseToSaveAnything(ApplicationProvider.getApplicationContext());
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            scenario.onActivity(activity -> {
+                ((TimePicker) activity.findViewById(R.id.timePicker)).setHour(7);
+                ((TimePicker) activity.findViewById(R.id.timePicker)).setMinute(30);
+                activity.findViewById(R.id.checkIn).performClick();
+                activity.finish();
+            });
+        }
+
+        try (ActivityScenario<MyTimeMainActivity> reopened = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            assertEquals(
+                    "The check-in at 07:30 could not be saved.", shadowOf(waitForMessage()).getMessage().toString());
         }
     }
 

@@ -25,6 +25,7 @@ val TransferOutcome.title: Int
         TransferOutcome.ExportNotStarted,
         TransferOutcome.ExportFailed,
         -> R.string.exportTitle
+        is TransferOutcome.CheckInNotSaved -> R.string.checkInButton
         is TransferOutcome.NoFilePicker -> if (forExport) R.string.exportTitle else R.string.importTitle
         is TransferOutcome.Imported,
         is TransferOutcome.ImportRejected,
@@ -76,6 +77,9 @@ fun TransferOutcome.describe(resources: Resources): String = when (this) {
         resources.nothingImported(resources.getString(R.string.importUnreadable))
     TransferOutcome.ImportNotSaved ->
         resources.nothingImported(resources.getString(R.string.importNotSaved))
+    is TransferOutcome.CheckInNotSaved ->
+        // LocalTime.toString is 07:30, as the list shows a check-in: a new one has no seconds
+        resources.getString(R.string.checkInNotSavedMessage, time.toString())
     is TransferOutcome.NoFilePicker -> resources.getString(R.string.noFilePicker)
 }
 

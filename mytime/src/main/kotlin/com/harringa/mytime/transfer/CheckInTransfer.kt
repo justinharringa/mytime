@@ -16,6 +16,7 @@ import java.io.InputStream
 import java.io.OutputStream
 import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.ZoneId
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CoroutineDispatcher
@@ -259,6 +260,12 @@ sealed interface TransferOutcome {
 
     /** The database did not take the check-ins. Nothing was imported. */
     data object ImportNotSaved : TransferOutcome
+
+    /**
+     * Not a transfer, but told in the same way: the database did not take the check-in the
+     * user made at [time].
+     */
+    data class CheckInNotSaved(val time: LocalTime) : TransferOutcome
 
     /** The device has no app that picks a document, so nothing was started. */
     data class NoFilePicker(val forExport: Boolean) : TransferOutcome

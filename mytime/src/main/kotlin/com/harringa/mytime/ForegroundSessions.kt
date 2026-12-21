@@ -80,7 +80,14 @@ class ForegroundSessions private constructor() : Application.ActivityLifecycleCa
         }
     }
 
-    override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
+    // The screen that waits for a result comes back as it was, or recreated from its saved
+    // state. One that starts afresh is the user opening the app anew, not coming back to it.
+    override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {
+        if (savedInstanceState == null) {
+            awayForAResultSince = null
+        }
+    }
+
     override fun onActivityResumed(activity: Activity) = Unit
     override fun onActivityPaused(activity: Activity) = Unit
     override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
