@@ -150,6 +150,23 @@ public class ForegroundSessionsTest {
         }
     }
 
+    // After a rotation with the picker open, the system may recreate the screen underneath
+    // at once: it starts it, resumes it, and stops it again. The user is still at the picker.
+    @Test
+    public void theSessionGoesOnWhenTheScreenIsStartedAndStoppedAgainBeforeTheResult() {
+        try (ActivityScenario<MyTimeMainActivity> main = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            final String session = session();
+
+            ForegroundSessions.Companion.of(application).leavingForAResult();
+            main.moveToState(Lifecycle.State.CREATED);
+            main.moveToState(Lifecycle.State.RESUMED);
+            main.moveToState(Lifecycle.State.CREATED);
+            main.moveToState(Lifecycle.State.RESUMED);
+
+            assertEquals(session, session());
+        }
+    }
+
     @Test
     public void thereIsTimeToChooseAFileButNotAnHour() {
         assertTrue(ForegroundSessions.RESULT_WAIT_MILLIS >= Duration.ofMinutes(5).toMillis());
@@ -163,6 +180,7 @@ public class ForegroundSessionsTest {
             ForegroundSessions.Companion.of(application).leavingForAResult();
             main.moveToState(Lifecycle.State.CREATED);
             main.moveToState(Lifecycle.State.RESUMED);
+            ForegroundSessions.Companion.of(application).backWithAResult();
             final String session = session();
 
             main.moveToState(Lifecycle.State.CREATED);
@@ -179,6 +197,7 @@ public class ForegroundSessionsTest {
             final String session = session();
             ForegroundSessions.Companion.of(application).leavingForAResult();
             main.moveToState(Lifecycle.State.STARTED);
+            ForegroundSessions.Companion.of(application).backWithAResult();
             main.moveToState(Lifecycle.State.RESUMED);
             assertEquals(session, session());
 

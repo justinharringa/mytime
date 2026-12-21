@@ -104,11 +104,13 @@ class MyTimeMainActivity : ComponentActivity() {
     // callback gets null when the user backs out of the picker. Registered here rather than at
     // the click: a result can come back to an activity that was recreated in the meantime.
     private val exportPicker = registerForActivityResult(CreateExportDocument()) { document ->
+        foregroundSessions.backWithAResult()
         if (document != null) {
             transfer { exportTo(document) }
         }
     }
     private val importPicker = registerForActivityResult(OpenImportDocument()) { document ->
+        foregroundSessions.backWithAResult()
         if (document != null) {
             transfer { importFrom(document) }
         }

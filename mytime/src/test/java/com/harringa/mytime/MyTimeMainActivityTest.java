@@ -337,6 +337,7 @@ public class MyTimeMainActivityTest {
         }
     }
 
+    // Once the picker's result is in, leaving the app is leaving again
     @Test
     public void pickedTimeIsDroppedWhenTheUserLeavesTheAppAfterAnExport() {
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
@@ -346,6 +347,34 @@ public class MyTimeMainActivityTest {
             leaveTheAppAndComeBack(scenario);
 
             assertTimePickerShowsNow(scenario);
+        }
+    }
+
+    @Test
+    public void pickedTimeIsDroppedWhenTheUserLeavesTheAppAfterAnImport() {
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            pickAnHourThatIsNotNow(scenario);
+            visitFilePicker(scenario, R.id.action_import, null, () -> { });
+
+            leaveTheAppAndComeBack(scenario);
+
+            assertTimePickerShowsNow(scenario);
+        }
+    }
+
+    // After a rotation with the file picker open, the system may recreate the main screen
+    // underneath at once, which resumes it and stops it again before the user is back
+    @Test
+    public void pickedTimeIsStillThereWhenTheScreenWasResumedUnderTheFilePicker() {
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            final int pickedHour = pickAnHourThatIsNotNow(scenario);
+
+            visitFilePicker(scenario, R.id.action_export, null, () -> {
+                scenario.moveToState(Lifecycle.State.RESUMED);
+                scenario.moveToState(Lifecycle.State.CREATED);
+            });
+
+            assertEquals(pickedHour, pickedHour(scenario));
         }
     }
 

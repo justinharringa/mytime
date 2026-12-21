@@ -30,7 +30,7 @@ class ForegroundSessions private constructor() : Application.ActivityLifecycleCa
 
     // When a screen of the app sent the user to one outside it for a result, on the
     // SystemClock.elapsedRealtime clock, which goes on while the phone sleeps. Null once the
-    // user is back.
+    // result is in.
     private var awayForAResultSince: Long? = null
 
     /**
@@ -47,6 +47,16 @@ class ForegroundSessions private constructor() : Application.ActivityLifecycleCa
         awayForAResultSince = SystemClock.elapsedRealtime()
     }
 
+    /**
+     * Call when that screen's result has arrived, whatever it is: the user is back, and
+     * leaving after this is leaving. Not before: under the screen outside the app, the system
+     * may start and stop the app's own once more (to recreate it after a rotation), and that
+     * is not the user coming back.
+     */
+    fun backWithAResult() {
+        awayForAResultSince = null
+    }
+
     // Going from one screen to the next, the next one starts before the first one stops
     override fun onActivityStarted(activity: Activity) {
         startedActivities += activity
@@ -61,11 +71,6 @@ class ForegroundSessions private constructor() : Application.ActivityLifecycleCa
         }
     }
 
-    // Back from the screen outside the app, which may not have stopped the app's own (a
-    // picker that shows as a window over it): leaving after this is leaving
-    override fun onActivityResumed(activity: Activity) {
-        awayForAResultSince = null
-    }
 
     override fun onActivityStopped(activity: Activity) {
         startedActivities -= activity
@@ -76,6 +81,7 @@ class ForegroundSessions private constructor() : Application.ActivityLifecycleCa
     }
 
     override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
+    override fun onActivityResumed(activity: Activity) = Unit
     override fun onActivityPaused(activity: Activity) = Unit
     override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
     override fun onActivityDestroyed(activity: Activity) = Unit
