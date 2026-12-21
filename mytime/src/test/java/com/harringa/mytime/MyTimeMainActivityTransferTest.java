@@ -817,7 +817,7 @@ public class MyTimeMainActivityTransferTest {
             final AlertDialog stillRunning = waitForMessage();
             assertEquals("Import check-ins", shadowOf(stillRunning).getTitle().toString());
             assertEquals(
-                    "The import is still running. My Time will tell you when it is done.",
+                    "The import is still running. Do not rely on it until My Time tells you that it is done.",
                     shadowOf(stillRunning).getMessage().toString());
 
             fileIsThere.countDown();

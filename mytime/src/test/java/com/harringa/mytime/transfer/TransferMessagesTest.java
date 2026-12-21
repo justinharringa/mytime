@@ -133,12 +133,11 @@ public class TransferMessagesTest {
     @Test
     public void aTransferThatTakesLongIsSaidToBeStillRunning() {
         assertEquals(
-                "The export is still running. My Time will tell you when it is done. Until then, do not rely on the"
-                        + " file.",
+                "The export is still running. Do not rely on the file until My Time tells you that it is done.",
                 describe(new TransferOutcome.StillRunning(true)));
         assertEquals("Export check-ins", title(new TransferOutcome.StillRunning(true)));
         assertEquals(
-                "The import is still running. My Time will tell you when it is done.",
+                "The import is still running. Do not rely on it until My Time tells you that it is done.",
                 describe(new TransferOutcome.StillRunning(false)));
         assertEquals("Import check-ins", title(new TransferOutcome.StillRunning(false)));
     }

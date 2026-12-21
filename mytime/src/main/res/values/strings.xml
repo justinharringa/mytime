@@ -49,8 +49,9 @@
     <string name="exportInterrupted">My Time was stopped before it could tell you how your last export went. The file may be empty or incomplete, so do not rely on it. Export again.</string>
     <string name="exportNotStarted">The check-ins could not be exported, and nothing was written to the file. If you chose a file that was there before, it is unchanged.</string>
     <string name="exportNotOpened">The check-ins could not be exported, because the file could not be opened for writing. If you chose a file that was there before, check it before you rely on it.</string>
-    <string name="exportStillRunning">The export is still running. My Time will tell you when it is done. Until then, do not rely on the file.</string>
-    <string name="importStillRunning">The import is still running. My Time will tell you when it is done.</string>
+    <!-- Not a promise to tell: if the system stops the app first, nobody does -->
+    <string name="exportStillRunning">The export is still running. Do not rely on the file until My Time tells you that it is done.</string>
+    <string name="importStillRunning">The import is still running. Do not rely on it until My Time tells you that it is done.</string>
     <string name="exportFailed">The check-ins could not be written to the file. The file may be empty or incomplete, so do not rely on it. Export again.</string>
     <!-- %1$s is importedCheckIns and %2$s skippedDuplicates: "Imported 42 check-ins, skipped 3
          duplicates" -->
