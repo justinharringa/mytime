@@ -7,6 +7,8 @@ import static org.robolectric.Shadows.shadowOf;
 
 import android.content.ContentResolver;
 import android.content.Context;
+import android.content.Intent;
+import android.content.UriPermission;
 import android.net.Uri;
 
 import androidx.test.core.app.ApplicationProvider;
@@ -31,6 +33,7 @@ import org.robolectric.shadows.ShadowContentResolver;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.Closeable;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileNotFoundException;
@@ -353,68 +356,81 @@ public class CheckInTransferTest {
                 exportTo(documentToWrite()));
     }
 
-    // A provider that stores something other than what it was given
+    // A cloud drive takes the file in and uploads it afterwards. Read back at once, it may
+    // give nothing yet, or the first part. That is not a file to call bad, nor one to call
+    // good, wherever it is cut.
     @Test
-    public void anExportThatReadsBackAsOtherCheckInsIsNotCalledAnExport() {
+    public void anExportThatIsNotAllThereWhenReadBackIsCalledNeitherGoodNorBad() {
+        save(NINE_AM.withSecond(30), FIVE_PM);
+        final byte[] whole =
+                export("2026-01-05T09:00:30-05:00", "2026-01-05T17:00-05:00").getBytes(StandardCharsets.UTF_8);
+        shadowOf(context.getContentResolver()).registerOutputStream(DOCUMENT, new ByteArrayOutputStream());
+
+        for (int length = 0; length <= whole.length; length++) {
+            final byte[] start = Arrays.copyOf(whole, length);
+            shadowOf(context.getContentResolver())
+                    .registerInputStreamSupplier(DOCUMENT, () -> new ByteArrayInputStream(start));
+
+            // Without its last line ending it is still the whole export
+            assertEquals(
+                    new String(start, StandardCharsets.UTF_8),
+                    length < whole.length - 2
+                            ? new TransferOutcome.ExportNotThereYet(2) : new TransferOutcome.Exported(2),
+                    exportTo(DOCUMENT));
+        }
+    }
+
+    // Or it gives the file that the export replaces, until the new one has arrived: last
+    // month's export, which is a good file, or anything else the user chose to replace
+    @Test
+    public void anExportThatReadsBackAsAnotherFileIsCalledNeitherGoodNorBad() {
         save(NINE_AM, FIVE_PM);
         shadowOf(context.getContentResolver()).registerOutputStream(DOCUMENT, new ByteArrayOutputStream());
 
         for (String stored : Arrays.asList(
-                // One short, one more, another time, another order
                 export("2026-01-05T09:00-05:00"),
                 export("2026-01-05T09:00-05:00", "2026-01-05T17:00-05:00", "2026-01-06T09:00-05:00"),
                 export("2026-01-05T09:00-05:00", "2026-01-05T17:01-05:00"),
-                export("2026-01-05T17:00-05:00", "2026-01-05T09:00-05:00"))) {
+                export("2026-01-05T17:00-05:00", "2026-01-05T09:00-05:00"),
+                "x", "Date,Hours\r\n2026-01-05,8\r\n", HEADER + "lunch\r\n", "mytime-check-ins-v2\r\n")) {
             shadowOf(context.getContentResolver()).registerInputStreamSupplier(
                     DOCUMENT, () -> new ByteArrayInputStream(stored.getBytes(StandardCharsets.UTF_8)));
 
-            assertEquals(stored, new TransferOutcome.ExportNotImportable(null), exportTo(DOCUMENT));
+            assertEquals(stored, new TransferOutcome.ExportNotThereYet(2), exportTo(DOCUMENT));
         }
     }
 
-    // A cloud drive takes the file in and uploads it afterwards. Read back at once, it may
-    // give nothing yet, or the first part. That is not a file to call bad, nor one to call
-    // good: wherever it is cut, the user is told it was not all there.
+    // ---- The access to the document ----
+
+    // The picker gives it to the screen, for as long as that is there. The transfer may take
+    // longer.
     @Test
-    public void anExportThatIsNotAllThereWhenReadBackSaysSo() {
-        save(NINE_AM.withSecond(30), FIVE_PM);
-        final byte[] whole = export("2026-01-05T09:00:30-05:00", "2026-01-05T17:00-05:00").getBytes(StandardCharsets.UTF_8);
-        shadowOf(context.getContentResolver()).registerOutputStream(DOCUMENT, new ByteArrayOutputStream());
+    public void theAccessToADocumentIsKeptUntilItIsClosed() throws IOException {
+        final int readAndWrite = Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION;
 
-        // All but the last line ending, without which it is still the whole export
-        for (int length = 0; length < whole.length - 2; length++) {
-            final byte[] start = Arrays.copyOf(whole, length);
-            shadowOf(context.getContentResolver())
-                    .registerInputStreamSupplier(DOCUMENT, () -> new ByteArrayInputStream(start));
+        final Closeable access = transfer.keepAccess(DOCUMENT, readAndWrite);
 
-            assertEquals(
-                    new String(start, StandardCharsets.UTF_8),
-                    new TransferOutcome.ExportNotAllThere(2),
-                    exportTo(DOCUMENT));
-        }
-        for (int length = whole.length - 2; length <= whole.length; length++) {
-            final byte[] start = Arrays.copyOf(whole, length);
-            shadowOf(context.getContentResolver())
-                    .registerInputStreamSupplier(DOCUMENT, () -> new ByteArrayInputStream(start));
+        final List<UriPermission> kept = context.getContentResolver().getPersistedUriPermissions();
+        assertEquals(1, kept.size());
+        assertEquals(DOCUMENT, kept.get(0).getUri());
+        assertTrue(kept.get(0).isReadPermission());
+        assertTrue(kept.get(0).isWritePermission());
 
-            assertEquals(new TransferOutcome.Exported(2), exportTo(DOCUMENT));
-        }
+        access.close();
+        assertEquals(Collections.emptyList(), context.getContentResolver().getPersistedUriPermissions());
     }
 
-    // The same length as the start of the export, or shorter, but not the start of it
     @Test
-    public void aShortFileThatIsNotTheStartOfTheExportIsNotCalledNotAllThere() {
-        save(NINE_AM, FIVE_PM);
-        shadowOf(context.getContentResolver()).registerOutputStream(DOCUMENT, new ByteArrayOutputStream());
+    public void aDocumentWhoseAccessCannotBeKeptIsNoReasonToStop() throws IOException {
+        DocumentsContentResolver.refusesToKeepAccess = true;
 
-        for (String stored : Arrays.asList("x", HEADER + "2026-01-05T09:00-05:01\r\n", "mytime-check-ins-v2\r\n")) {
-            shadowOf(context.getContentResolver()).registerInputStreamSupplier(
-                    DOCUMENT, () -> new ByteArrayInputStream(stored.getBytes(StandardCharsets.UTF_8)));
+        transfer.keepAccess(DOCUMENT, Intent.FLAG_GRANT_READ_URI_PERMISSION).close();
 
-            final TransferOutcome outcome = exportTo(DOCUMENT);
-
-            assertTrue(stored + ": " + outcome, outcome instanceof TransferOutcome.ExportNotImportable);
-        }
+        // Nor is one whose access went away in the meantime
+        DocumentsContentResolver.refusesToKeepAccess = false;
+        final Closeable access = transfer.keepAccess(DOCUMENT, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        DocumentsContentResolver.refusesToKeepAccess = true;
+        access.close();
     }
 
     // Written, as far as anyone can tell. The user is told that it was not checked.
@@ -1150,6 +1166,8 @@ public class CheckInTransferTest {
         /** As {@link #failure} and {@link #opensNothing}, for opening a document to read only. */
         static Exception readFailure;
         static boolean readsNothing;
+        /** Whether the provider does not offer access that lasts, or has withdrawn it. */
+        static boolean refusesToKeepAccess;
         /** The modes that are refused, as a provider that does not know them refuses them. */
         static final Set<String> unsupportedModes = new HashSet<>();
         /** Every mode a document was asked to be opened for writing in, and the last of them. */
@@ -1162,6 +1180,7 @@ public class CheckInTransferTest {
             opensNothing = false;
             readFailure = null;
             readsNothing = false;
+            refusesToKeepAccess = false;
             unsupportedModes.clear();
             outputModes.clear();
             outputMode = null;
@@ -1191,6 +1210,24 @@ public class CheckInTransferTest {
                 throw new IllegalArgumentException("Unsupported mode: " + mode);
             }
             return opensNothing ? null : super.openOutputStream(uri, mode);
+        }
+
+        @Implementation
+        @Override
+        protected void takePersistableUriPermission(Uri uri, int modeFlags) {
+            if (refusesToKeepAccess) {
+                throw new SecurityException("no persistable permission grants found");
+            }
+            super.takePersistableUriPermission(uri, modeFlags);
+        }
+
+        @Implementation
+        @Override
+        protected void releasePersistableUriPermission(Uri uri, int modeFlags) {
+            if (refusesToKeepAccess) {
+                throw new SecurityException("no permission grants found");
+            }
+            super.releasePersistableUriPermission(uri, modeFlags);
         }
 
         private static void failIfAsked() throws FileNotFoundException {

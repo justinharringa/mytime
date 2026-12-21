@@ -63,10 +63,8 @@ public class TransferMessagesTest {
                         + " rely on it. The file has more than 100,000 check-ins.",
                 describe(new TransferOutcome.ExportNotImportable(CsvProblem.TooManyCheckIns.INSTANCE)));
         assertEquals(
-                "The check-ins were written to the file, but My Time could not import that file again, so do not"
-                        + " rely on it. Read back, it does not hold the check-ins that were written to it.",
-                describe(new TransferOutcome.ExportNotImportable(null)));
-        assertEquals("Export check-ins", title(new TransferOutcome.ExportNotImportable(null)));
+                "Export check-ins",
+                title(new TransferOutcome.ExportNotImportable(CsvProblem.TooManyCheckIns.INSTANCE)));
     }
 
     @Test
@@ -80,18 +78,27 @@ public class TransferMessagesTest {
         assertEquals("Export check-ins", title(new TransferOutcome.ExportUnchecked(42)));
     }
 
-    // A cloud drive may still be uploading it. Or it was cut short.
+    // A cloud drive may still be uploading it. Or it never got there.
     @Test
-    public void anExportThatWasNotAllThereWhenReadBackSaysWhatThatMayMean() {
+    public void anExportThatWasNotThereYetWhenReadBackSaysWhatThatMayMean() {
         assertEquals(
-                "Exported 42 check-ins, but read back just now, the file was not all there. If it is on a cloud"
-                        + " drive, it may still be uploading. If it is not, do not rely on it.",
-                describe(new TransferOutcome.ExportNotAllThere(42)));
+                "Exported 42 check-ins, but read back just now, the file did not hold them all yet. If the file is"
+                        + " on a cloud drive, it may still be uploading. If it is not, do not rely on it.",
+                describe(new TransferOutcome.ExportNotThereYet(42)));
         assertEquals(
-                "Exported 1 check-in, but read back just now, the file was not all there. If it is on a cloud"
-                        + " drive, it may still be uploading. If it is not, do not rely on it.",
-                describe(new TransferOutcome.ExportNotAllThere(1)));
-        assertEquals("Export check-ins", title(new TransferOutcome.ExportNotAllThere(42)));
+                "Exported 1 check-in, but read back just now, the file did not hold it yet. If the file is on a"
+                        + " cloud drive, it may still be uploading. If it is not, do not rely on it.",
+                describe(new TransferOutcome.ExportNotThereYet(1)));
+        assertEquals("Export check-ins", title(new TransferOutcome.ExportNotThereYet(42)));
+    }
+
+    @Test
+    public void anExportThatWasInterruptedSaysNotToRelyOnTheFile() {
+        assertEquals(
+                "My Time was stopped before it could tell you how your last export went. The file may be empty or"
+                        + " incomplete, so do not rely on it. Export again.",
+                describe(TransferOutcome.ExportInterrupted.INSTANCE));
+        assertEquals("Export check-ins", title(TransferOutcome.ExportInterrupted.INSTANCE));
     }
 
     @Test

@@ -20,7 +20,8 @@ val TransferOutcome.title: Int
         is TransferOutcome.Exported,
         is TransferOutcome.ExportNotImportable,
         is TransferOutcome.ExportUnchecked,
-        is TransferOutcome.ExportNotAllThere,
+        is TransferOutcome.ExportNotThereYet,
+        TransferOutcome.ExportInterrupted,
         TransferOutcome.ExportFailed,
         -> R.string.exportTitle
         is TransferOutcome.NoFilePicker -> if (forExport) R.string.exportTitle else R.string.importTitle
@@ -37,14 +38,13 @@ val TransferOutcome.title: Int
 fun TransferOutcome.describe(resources: Resources): String = when (this) {
     is TransferOutcome.Exported ->
         resources.getQuantityString(R.plurals.exportedCheckIns, checkIns, checkIns)
-    is TransferOutcome.ExportNotImportable -> resources.getString(
-        R.string.exportNotImportable,
-        problem?.describe(resources) ?: resources.getString(R.string.exportDiffers),
-    )
+    is TransferOutcome.ExportNotImportable ->
+        resources.getString(R.string.exportNotImportable, problem.describe(resources))
     is TransferOutcome.ExportUnchecked ->
         resources.getQuantityString(R.plurals.exportedUnchecked, checkIns, checkIns)
-    is TransferOutcome.ExportNotAllThere ->
-        resources.getQuantityString(R.plurals.exportedNotAllThere, checkIns, checkIns)
+    is TransferOutcome.ExportNotThereYet ->
+        resources.getQuantityString(R.plurals.exportedNotThereYet, checkIns, checkIns)
+    TransferOutcome.ExportInterrupted -> resources.getString(R.string.exportInterrupted)
     TransferOutcome.ExportFailed -> resources.getString(R.string.exportFailed)
     is TransferOutcome.Imported ->
         if (added == 0 && duplicates == 0) {

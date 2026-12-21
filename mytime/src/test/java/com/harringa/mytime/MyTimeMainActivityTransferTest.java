@@ -13,8 +13,10 @@ import static org.robolectric.Shadows.shadowOf;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.Application;
+import android.content.ContentResolver;
 import android.content.Context;
 import android.content.Intent;
+import android.content.UriPermission;
 import android.net.Uri;
 import android.os.Looper;
 import android.view.Menu;
@@ -43,10 +45,13 @@ import org.robolectric.shadows.ShadowAlertDialog;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.lang.reflect.Field;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
@@ -226,7 +231,7 @@ public class MyTimeMainActivityTransferTest {
 
     // And here, half of it: as a cloud drive that is still uploading gives it back
     @Test
-    public void anExportThatWasNotAllThereWhenReadBackSaysSo() {
+    public void anExportThatWasNotThereYetWhenReadBackSaysSo() {
         shadowOf(context.getContentResolver()).registerOutputStream(DOCUMENT, new ByteArrayOutputStream());
         shadowOf(context.getContentResolver()).registerInputStreamSupplier(
                 DOCUMENT,
@@ -235,8 +240,8 @@ public class MyTimeMainActivityTransferTest {
             returnFromPicker(scenario, choose(scenario, R.id.action_export), DOCUMENT);
 
             assertEquals(
-                    "Exported 2 check-ins, but read back just now, the file was not all there. If it is on a cloud"
-                            + " drive, it may still be uploading. If it is not, do not rely on it.",
+                    "Exported 2 check-ins, but read back just now, the file did not hold them all yet. If the file"
+                            + " is on a cloud drive, it may still be uploading. If it is not, do not rely on it.",
                     shadowOf(waitForMessage()).getMessage().toString());
         }
     }
@@ -725,6 +730,148 @@ public class MyTimeMainActivityTransferTest {
         }
     }
 
+    // The access the picker gave goes with the activity. The transfer needs it for longer.
+    @Test
+    public void theAccessToTheDocumentIsKeptWhileATransferRunsAndNoLonger() {
+        final CountDownLatch fileIsThere = new CountDownLatch(1);
+        registerFileThatWaitsFor(fileIsThere, export("2026-01-06T09:00-05:00"));
+        final ContentResolver contentResolver = context.getContentResolver();
+        try {
+            try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+                returnFromPicker(scenario, choose(scenario, R.id.action_import), DOCUMENT);
+            }
+
+            assertEquals(1, contentResolver.getPersistedUriPermissions().size());
+            final UriPermission access = contentResolver.getPersistedUriPermissions().get(0);
+            assertEquals(DOCUMENT, access.getUri());
+            assertTrue(access.isReadPermission());
+            assertFalse(access.isWritePermission());
+
+            fileIsThere.countDown();
+            waitUntil("the access to be given back", () -> contentResolver.getPersistedUriPermissions().isEmpty());
+            assertEquals(3, provider.getAll().size());
+        } finally {
+            fileIsThere.countDown();
+        }
+    }
+
+    // An export writes the document and then reads it back
+    @Test
+    public void anExportKeepsTheAccessToWriteAndToRead() {
+        final CountDownLatch readBack = new CountDownLatch(1);
+        shadowOf(context.getContentResolver()).registerOutputStream(DOCUMENT, new ByteArrayOutputStream());
+        registerFileThatWaitsFor(readBack, export("2026-01-05T09:00-05:00", "2026-01-05T17:00-05:00"));
+        final ContentResolver contentResolver = context.getContentResolver();
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            returnFromPicker(scenario, choose(scenario, R.id.action_export), DOCUMENT);
+
+            final UriPermission access = contentResolver.getPersistedUriPermissions().get(0);
+            assertTrue(access.isReadPermission());
+            assertTrue(access.isWritePermission());
+
+            readBack.countDown();
+            assertEquals("Exported 2 check-ins", shadowOf(waitForMessage()).getMessage().toString());
+            waitUntil("the access to be given back", () -> contentResolver.getPersistedUriPermissions().isEmpty());
+        } finally {
+            readBack.countDown();
+        }
+    }
+
+    // ---- The app is stopped before the user has heard about an export ----
+
+    // The export has emptied the old backup, and the system ends the app before the new one
+    // is written. The next time the app opens, the user must hear of it, once.
+    @Test
+    public void anExportCutOffByTheEndOfTheProcessIsReportedTheNextTime() {
+        final CountDownLatch readBack = new CountDownLatch(1);
+        shadowOf(context.getContentResolver()).registerOutputStream(DOCUMENT, new ByteArrayOutputStream());
+        registerFileThatWaitsFor(readBack, export());
+        try {
+            try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+                returnFromPicker(scenario, choose(scenario, R.id.action_export), DOCUMENT);
+                waitUntil("the export to start", () -> marks() == 1);
+            }
+
+            startANewProcess();
+            try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+                final AlertDialog message = waitForMessage();
+                assertEquals("Export check-ins", shadowOf(message).getTitle().toString());
+                assertEquals(
+                        "My Time was stopped before it could tell you how your last export went. The file may be"
+                                + " empty or incomplete, so do not rely on it. Export again.",
+                        shadowOf(message).getMessage().toString());
+                // Not read yet when the app is stopped again: it is still to be told
+                startANewProcess();
+                scenario.recreate();
+                final AlertDialog again = waitForMessage();
+                assertNotSame(message, again);
+                dismiss(scenario, again);
+            }
+            assertEquals(0, marks());
+
+            startANewProcess();
+            assertEquals(Collections.emptyList(), TransferOutcomes.of((Application) context).getUnseen().getValue());
+        } finally {
+            readBack.countDown();
+        }
+    }
+
+    // Also one that ended, but whose message nobody has seen: it may have said that it failed
+    @Test
+    public void anExportWhoseMessageWasNotSeenIsReportedTheNextTime() {
+        Documents.writable(context, DOCUMENT);
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            returnFromPicker(scenario, choose(scenario, R.id.action_export), DOCUMENT);
+            waitForMessage();
+        }
+
+        startANewProcess();
+
+        assertEquals(
+                TransferOutcome.ExportInterrupted.INSTANCE,
+                TransferOutcomes.of((Application) context).getUnseen().getValue().get(0).getOutcome());
+    }
+
+    @Test
+    public void anExportWhoseMessageWasSeenIsNotMentionedAgain() {
+        Documents.writable(context, DOCUMENT);
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            returnFromPicker(scenario, choose(scenario, R.id.action_export), DOCUMENT);
+            dismiss(scenario, waitForMessage());
+        }
+
+        startANewProcess();
+
+        assertEquals(Collections.emptyList(), TransferOutcomes.of((Application) context).getUnseen().getValue());
+    }
+
+    // An import that is cut off has changed nothing, and there is no file to warn about
+    @Test
+    public void anImportLeavesNoMark() {
+        registerFile(export("2026-01-06T09:00-05:00"));
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            returnFromPicker(scenario, choose(scenario, R.id.action_import), DOCUMENT);
+            waitForMessage();
+        }
+
+        assertEquals(0, marks());
+    }
+
+    // The full disk that keeps the mark from being made is no reason not to export to another
+    @Test
+    public void anExportThatCannotBeMarkedGoesOn() throws java.io.IOException {
+        // A file where the directory of the marks should be
+        assertTrue(new File(context.getNoBackupFilesDir(), "unfinished-exports").createNewFile());
+        Documents.writable(context, DOCUMENT);
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            returnFromPicker(scenario, choose(scenario, R.id.action_export), DOCUMENT);
+
+            final AlertDialog message = waitForMessage();
+            assertEquals("Exported 2 check-ins", shadowOf(message).getMessage().toString());
+            dismiss(scenario, message);
+        }
+    }
+
     // ---- A device without a file picker ----
 
     @Test
@@ -785,6 +932,29 @@ public class MyTimeMainActivityTransferTest {
                 picker.requestCode,
                 document == null ? Activity.RESULT_CANCELED : Activity.RESULT_OK,
                 document == null ? null : new Intent().setData(document)));
+    }
+
+    private static void dismiss(ActivityScenario<MyTimeMainActivity> scenario, AlertDialog message) {
+        scenario.onActivity(activity -> message.getButton(AlertDialog.BUTTON_POSITIVE).performClick());
+        shadowOf(Looper.getMainLooper()).idle();
+        assertFalse(message.isShowing());
+    }
+
+    /** How many exports are marked as not heard about yet, in a place that is not backed up. */
+    private int marks() {
+        final String[] marks = new File(context.getNoBackupFilesDir(), "unfinished-exports").list();
+        return marks == null ? 0 : marks.length;
+    }
+
+    /** What is in memory only is gone, as after the system ended the process. */
+    private static void startANewProcess() {
+        try {
+            final Field kept = TransferOutcomes.class.getDeclaredField("kept");
+            kept.setAccessible(true);
+            kept.set(null, null);
+        } catch (ReflectiveOperationException e) {
+            throw new AssertionError("TransferOutcomes.kept not found; update this test", e);
+        }
     }
 
     /** Waits for the message about an export or import, and returns its dialog. */

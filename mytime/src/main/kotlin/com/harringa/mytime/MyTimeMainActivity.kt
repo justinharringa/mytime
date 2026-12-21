@@ -5,6 +5,7 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.database.sqlite.SQLiteException
+import android.net.Uri
 import android.os.Bundle
 import android.util.Log
 import android.view.Menu
@@ -106,13 +107,16 @@ class MyTimeMainActivity : ComponentActivity() {
     private val exportPicker = registerForActivityResult(CreateExportDocument()) { document ->
         foregroundSessions.backWithAResult()
         if (document != null) {
-            transfer { exportTo(document) }
+            val access = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            transfer(document, access) { outcomes -> outcomes.addExport { exportTo(document) } }
         }
     }
     private val importPicker = registerForActivityResult(OpenImportDocument()) { document ->
         foregroundSessions.backWithAResult()
         if (document != null) {
-            transfer { importFrom(document) }
+            transfer(document, Intent.FLAG_GRANT_READ_URI_PERMISSION) { outcomes ->
+                outcomes.add(importFrom(document))
+            }
         }
     }
 
@@ -231,17 +235,21 @@ class MyTimeMainActivity : ComponentActivity() {
         foregroundSessions.leavingForAResult()
     }
 
-    // Runs an export or import, and puts its outcome in line for show() below. Off the
+    // Runs an export or import, which puts its outcome in line for show() below. Off the
     // database thread, which it only goes to for its part in the database: that part cannot
     // interleave with a check-in, and a document that is slow to read or write holds nothing
-    // up. It starts at once, so an import opens its document while the access the picker gave
-    // this activity to it is sure to hold.
-    private fun transfer(work: suspend CheckInTransfer.() -> TransferOutcome) {
+    // up. The access to the document is kept until it is done, also if this activity is not.
+    private fun transfer(
+        document: Uri,
+        modeFlags: Int,
+        work: suspend CheckInTransfer.(TransferOutcomes) -> Unit,
+    ) {
         // Locals, so the work does not hold on to the activity
         val checkInTransfer =
             CheckInTransfer(applicationContext, checkInContentProvider, databaseDispatcher)
         val outcomes = transferOutcomes
-        saveScope.launch(documentDispatcher) { outcomes.add(checkInTransfer.work()) }
+        val access = checkInTransfer.keepAccess(document, modeFlags)
+        saveScope.launch(documentDispatcher) { access.use { checkInTransfer.work(outcomes) } }
     }
 
     // Shows the outcome that is first in line, if it is not showing already. A dialog rather

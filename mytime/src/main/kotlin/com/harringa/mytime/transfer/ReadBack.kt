@@ -3,11 +3,10 @@ package com.harringa.mytime.transfer
 import java.io.InputStream
 
 /**
- * Passes on what [input] gives, and notes whether that is the start of [expected]: for an
- * export to tell, when it reads its document back, a file that is still on its way to where it
- * is kept from one that holds something else.
+ * Passes on what [input] gives, and notes whether that is [written]: for an export to tell,
+ * when it reads its document back, what it wrote itself from what else the document may give.
  */
-internal class StartOf(private val expected: ByteArray, private val input: InputStream) :
+internal class ReadBack(private val written: ByteArray, private val input: InputStream) :
     InputStream() {
 
     private var count = 0L
@@ -24,17 +23,18 @@ internal class StartOf(private val expected: ByteArray, private val input: Input
         }
 
     private fun note(byte: Byte) {
-        if (count < expected.size && expected[count.toInt()] != byte) {
+        if (count < written.size && written[count.toInt()] != byte) {
             differs = true
         }
         count++
     }
 
     /**
-     * Whether [input] was read to its end, and all it held was the start of [expected] and
-     * less than the whole of it. Nothing at all is the start of anything.
+     * Whether all that was read so far is what was written, with nothing missing: it did not
+     * end before the whole of [written], though the reader may have stopped before that. More
+     * may come after it, such as the end of an older, longer file.
      */
-    fun wasOnlyTheStart(): Boolean = ended && !differs && count < expected.size
+    fun isWhatWasWritten(): Boolean = !differs && !(ended && count < written.size)
 
     override fun close() = input.close()
 }

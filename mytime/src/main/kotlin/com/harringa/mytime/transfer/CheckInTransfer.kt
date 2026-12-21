@@ -2,6 +2,7 @@ package com.harringa.mytime.transfer
 
 import android.content.ContentResolver
 import android.content.Context
+import android.content.Intent
 import android.database.sqlite.SQLiteException
 import android.net.Uri
 import android.util.Log
@@ -39,13 +40,34 @@ class CheckInTransfer(
     // Of the application, as a transfer may outlive the screen that started it
     private val contentResolver: ContentResolver = context.applicationContext.contentResolver
 
+    /**
+     * Keeps the access to [document] that the file picker gave, until the result is closed.
+     * Without this it lasts only as long as the screen that got it, and a transfer can go on
+     * after that one is closed. Call it as soon as the document is picked.
+     *
+     * [modeFlags] is [Intent.FLAG_GRANT_READ_URI_PERMISSION], and
+     * [Intent.FLAG_GRANT_WRITE_URI_PERMISSION] too for an export.
+     */
+    fun keepAccess(document: Uri, modeFlags: Int): Closeable = try {
+        contentResolver.takePersistableUriPermission(document, modeFlags)
+        Closeable {
+            try {
+                contentResolver.releasePersistableUriPermission(document, modeFlags)
+            } catch (e: SecurityException) {
+                Log.w(TAG, "The access was gone already", e)
+            }
+        }
+    } catch (e: SecurityException) {
+        // Not every app that hands out documents offers this. The transfer goes on with the
+        // access of the screen.
+        Log.w(TAG, "Could not keep the access to the document", e)
+        Closeable { }
+    }
+
     /** Writes every check-in to [document], oldest first, replacing what the document held. */
     suspend fun exportTo(document: Uri): TransferOutcome {
         // Before the document is opened, which empties it: the document may be an older
-        // export the user is replacing, and must not be lost to a database that cannot be read.
-        // The price is small: if the database thread is busy for long and the screen that
-        // picked the document is closed meanwhile, the access to the document may be gone by
-        // the time it is opened. The export then fails, and says so, with the document as it was.
+        // export the user is replacing, and must not be lost to a database that cannot be read
         val oldestFirst = try {
             withContext(databaseDispatcher) { checkIns.getAllInstants() }.asReversed()
         } catch (e: SQLiteException) {
@@ -68,14 +90,13 @@ class CheckInTransfer(
 
     // An export is only as good as the import it allows, and the user finds out which when
     // they need the backup. So the document is read back the way an import reads it, and the
-    // export is only called one if that gives the check-ins that were written. It may not:
-    // the end of an older, longer file was left behind them; there are more of them, in all
-    // or on one day, than an import takes; the provider stored something else.
+    // export is only called one if that gives the check-ins that were written.
     //
-    // Or the document is not all there yet. A cloud drive takes a file in and uploads it
-    // afterwards, and may give back nothing, or the first part, in the meantime. That reads
-    // as an empty or a cut-off file, which it may or may not still be a minute later, so it
-    // is told apart: by being exactly the start of what was written, and no more.
+    // If it does not, and what came back is what was written, then the file is no good: the
+    // end of an older, longer file was left behind the check-ins, or there are more of them,
+    // in all or on one day, than an import takes. If something else came back, nobody can
+    // tell yet. A cloud drive takes a file in and uploads it afterwards, and may give back
+    // nothing, the first part, or the older file it replaces in the meantime.
     private fun readBack(
         document: Uri,
         written: List<Instant>,
@@ -84,8 +105,8 @@ class CheckInTransfer(
     ): TransferOutcome {
         val input = open(document, contentResolver::openInputStream)
             ?: return TransferOutcome.ExportUnchecked(written.size)
-        val (contents, onlyTheStart) = try {
-            StartOf(writtenFile, input).use { CheckInCsv.read(it, zone) to it.wasOnlyTheStart() }
+        val (contents, isWhatWasWritten) = try {
+            ReadBack(writtenFile, input).use { CheckInCsv.read(it, zone) to it.isWhatWasWritten() }
         } catch (e: IOException) {
             Log.w(TAG, "Could not read the export back", e)
             return TransferOutcome.ExportUnchecked(written.size)
@@ -93,8 +114,8 @@ class CheckInTransfer(
         return when {
             contents is CsvContents.CheckIns && contents.checkIns == written ->
                 TransferOutcome.Exported(written.size)
-            onlyTheStart -> TransferOutcome.ExportNotAllThere(written.size)
-            else -> TransferOutcome.ExportNotImportable(contents as? CsvProblem)
+            contents is CsvProblem && isWhatWasWritten -> TransferOutcome.ExportNotImportable(contents)
+            else -> TransferOutcome.ExportNotThereYet(written.size)
         }
     }
 
@@ -194,20 +215,26 @@ sealed interface TransferOutcome {
     data class Exported(val checkIns: Int) : TransferOutcome
 
     /**
-     * The document was written, but read back, it is not a file an import would take the
-     * check-ins from: because of [problem], or, if that is null, because it reads as other
-     * check-ins than were written.
+     * The document holds what was written, but it is not a file that an import would take,
+     * because of [problem].
      */
-    data class ExportNotImportable(val problem: CsvProblem?) : TransferOutcome
+    data class ExportNotImportable(val problem: CsvProblem) : TransferOutcome
 
     /** The [checkIns] check-ins were written, but the document could not be read back. */
     data class ExportUnchecked(val checkIns: Int) : TransferOutcome
 
     /**
-     * The [checkIns] check-ins were written, but read back, the document held only the start
-     * of them, or nothing: it is still on its way to where it is kept, or it was cut short.
+     * The [checkIns] check-ins were written, but read back, the document gave something else:
+     * nothing, a part of them, or an older file. They are still on their way to where the
+     * document is kept, or they never got there.
      */
-    data class ExportNotAllThere(val checkIns: Int) : TransferOutcome
+    data class ExportNotThereYet(val checkIns: Int) : TransferOutcome
+
+    /**
+     * The app was stopped before the user had been told how an export ended, or before it
+     * did. The document may hold all of it, a part or nothing.
+     */
+    data object ExportInterrupted : TransferOutcome
 
     /** The document could not be written. It may hold part of an export. */
     data object ExportFailed : TransferOutcome
