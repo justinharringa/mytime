@@ -845,6 +845,43 @@ public class MyTimeMainActivityTransferTest {
         assertEquals(Collections.emptyList(), TransferOutcomes.of((Application) context).getUnseen().getValue());
     }
 
+    // The file was never touched: it may be the user's good old backup
+    @Test
+    public void anExportThatCouldNotOpenItsFileIsNotWarnedAboutTheNextTime() {
+        assertAnExportThatDidNotStartLeavesNoMark(Uri.parse("file:///data/a.csv"));
+    }
+
+    private void assertAnExportThatDidNotStartLeavesNoMark(Uri document) {
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            returnFromPicker(scenario, choose(scenario, R.id.action_export), document);
+
+            waitUntil("the outcome", () -> !TransferOutcomes.of((Application) context).getUnseen().getValue().isEmpty());
+            assertEquals(
+                    TransferOutcome.ExportNotStarted.INSTANCE,
+                    TransferOutcomes.of((Application) context).getUnseen().getValue().get(0).getOutcome());
+            assertEquals(0, marks());
+        }
+    }
+
+    // One that waits for its turn has not touched the file yet either. The first one has.
+    @Test
+    public void onlyAnExportThatHasOpenedItsFileIsMarked() {
+        final CountDownLatch readBack = new CountDownLatch(1);
+        shadowOf(context.getContentResolver()).registerOutputStream(DOCUMENT, new ByteArrayOutputStream());
+        registerFileThatWaitsFor(readBack, export());
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            returnFromPicker(scenario, choose(scenario, R.id.action_export), DOCUMENT);
+            waitUntil("the first export to open its file", () -> marks() == 1);
+
+            returnFromPicker(scenario, choose(scenario, R.id.action_export), DOCUMENT);
+            waitForListRows(scenario, 1);
+
+            assertEquals(1, marks());
+        } finally {
+            readBack.countDown();
+        }
+    }
+
     // An import that is cut off has changed nothing, and there is no file to warn about
     @Test
     public void anImportLeavesNoMark() {

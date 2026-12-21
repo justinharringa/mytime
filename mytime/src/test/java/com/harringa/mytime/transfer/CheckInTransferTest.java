@@ -63,6 +63,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
 
+import kotlin.Unit;
 import kotlin.coroutines.Continuation;
 import kotlin.coroutines.CoroutineContext;
 import kotlin.coroutines.EmptyCoroutineContext;
@@ -537,6 +538,12 @@ public class CheckInTransferTest {
         assertEquals(TransferOutcome.ExportNotStarted.INSTANCE, exportTo(document));
 
         assertNull("the document was opened", DocumentsContentResolver.outputMode);
+        assertEquals(TransferOutcome.ExportNotStarted.INSTANCE, await(continuation -> transfer.exportTo(
+                document,
+                () -> {
+                    throw new AssertionError("said that it was about to open the document");
+                },
+                continuation)));
         assertEquals(0, DocumentsContentResolver.written.size());
     }
 
@@ -1133,7 +1140,7 @@ public class CheckInTransferTest {
     }
 
     private TransferOutcome exportTo(Uri document) {
-        return await(continuation -> transfer.exportTo(document, continuation));
+        return await(continuation -> transfer.exportTo(document, () -> Unit.INSTANCE, continuation));
     }
 
     private TransferOutcome importFrom(Uri document) {

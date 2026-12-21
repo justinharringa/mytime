@@ -108,7 +108,9 @@ class MyTimeMainActivity : ComponentActivity() {
         foregroundSessions.backWithAResult()
         if (document != null) {
             val access = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-            transfer(document, access) { outcomes -> outcomes.addExport { exportTo(document) } }
+            transfer(document, access) { outcomes ->
+                outcomes.addExport { beforeOpening -> exportTo(document, beforeOpening) }
+            }
         }
     }
     private val importPicker = registerForActivityResult(OpenImportDocument()) { document ->

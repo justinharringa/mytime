@@ -48,11 +48,14 @@ class CheckInTransfer @JvmOverloads constructor(
     // Of the application, as a transfer may outlive the screen that started it
     private val contentResolver: ContentResolver = context.applicationContext.contentResolver
 
-    /** Writes every check-in to [document], oldest first, replacing what the document held. */
-    suspend fun exportTo(document: Uri): TransferOutcome =
-        turnOf(document).withLock { exportNow(document) }
+    /**
+     * Writes every check-in to [document], oldest first, replacing what the document held.
+     * Calls [beforeOpening] right before it opens the document, which may empty it.
+     */
+    suspend fun exportTo(document: Uri, beforeOpening: () -> Unit): TransferOutcome =
+        turnOf(document).withLock { exportNow(document, beforeOpening) }
 
-    private suspend fun exportNow(document: Uri): TransferOutcome {
+    private suspend fun exportNow(document: Uri, beforeOpening: () -> Unit): TransferOutcome {
         // Before the document is opened, which empties it: the document may be an older
         // export the user is replacing, and must not be lost to a database that cannot be read
         val oldestFirst = try {
@@ -65,6 +68,7 @@ class CheckInTransfer @JvmOverloads constructor(
         // In memory first, to compare with what the document gives back: at most a few
         // megabytes
         val file = ByteArrayOutputStream().also { CheckInCsv.write(oldestFirst, zone, it) }.toByteArray()
+        beforeOpening()
         val output = openToReplace(document) ?: return TransferOutcome.ExportNotStarted
         try {
             output.use { it.write(file) }

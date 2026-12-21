@@ -43,10 +43,17 @@ class TransferOutcomes private constructor(application: Application) {
     /** Called from any thread when an export or import has ended. */
     fun add(outcome: TransferOutcome) = waiting.update { it + Unseen(outcome) }
 
-    /** Runs [export] and adds its outcome, for the user to be told of even if the app is stopped. */
-    suspend fun addExport(export: suspend () -> TransferOutcome) {
-        val mark = unfinishedExports.mark()
-        val outcome = export()
+    /**
+     * Runs [export] and adds its outcome, for the user to be told of even if the app is
+     * stopped. [export] calls what it is given right before it touches the file: until then,
+     * and if it never did, there is nothing to warn about at the next start.
+     */
+    suspend fun addExport(export: suspend (beforeOpening: () -> Unit) -> TransferOutcome) {
+        var mark: File? = null
+        val outcome = export { mark = unfinishedExports.mark() }
+        if (outcome == TransferOutcome.ExportNotStarted) {
+            mark?.delete()
+        }
         waiting.update { it + Unseen(outcome, listOfNotNull(mark)) }
     }
 
