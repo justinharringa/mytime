@@ -9,7 +9,9 @@ import com.harringa.mytime.repository.CheckInContentProvider
 import com.harringa.mytime.repository.CheckInLimits
 import com.harringa.mytime.repository.SaveResult
 import java.io.Closeable
+import java.io.FileOutputStream
 import java.io.IOException
+import java.io.OutputStream
 import java.time.LocalDate
 import java.time.ZoneId
 import kotlinx.coroutines.CoroutineDispatcher
@@ -47,9 +49,7 @@ class CheckInTransfer(
             Log.e(TAG, "Could not read the check-ins to export", e)
             return TransferOutcome.ExportFailed
         }
-        // "wt": without the t, some providers keep the end of a longer file that was there
-        val output = open(document) { contentResolver.openOutputStream(it, "wt") }
-            ?: return TransferOutcome.ExportFailed
+        val output = openToReplace(document) ?: return TransferOutcome.ExportFailed
         return try {
             output.use { CheckInCsv.write(oldestFirst, ZoneId.systemDefault(), it) }
             TransferOutcome.Exported(oldestFirst.size)
@@ -95,6 +95,22 @@ class CheckInTransfer(
             }
         }
     }
+
+    // Opens [document] to write it anew. "wt" asks for that: without the t, some providers
+    // keep the end of a longer file that was there. Others do not know "wt" at all and refuse
+    // it, and every export to them would fail, so those get "w", and what they held is cut
+    // off here where the document is a file that can be. Where it cannot, an end of an older
+    // file may stay behind the export: an import refuses such a file, for what comes after
+    // its last line, rather than read it wrongly.
+    private fun openToReplace(document: Uri): OutputStream? =
+        open(document) { contentResolver.openOutputStream(it, "wt") }
+            ?: open(document) { contentResolver.openOutputStream(it, "w") }?.also { output ->
+                try {
+                    (output as? FileOutputStream)?.channel?.truncate(0)
+                } catch (e: IOException) {
+                    Log.w(TAG, "Could not empty the document before writing it", e)
+                }
+            }
 
     // Only a document of a documents provider. The address comes from whichever app answered
     // the request for a file, and the content resolver would as readily open "file:" ones,

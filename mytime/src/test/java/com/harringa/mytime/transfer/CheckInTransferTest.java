@@ -37,6 +37,8 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.io.RandomAccessFile;
+import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.time.Instant;
@@ -173,7 +175,77 @@ public class CheckInTransferTest {
     public void exportReplacesWhatTheDocumentHeld() {
         exportTo(documentToWrite());
 
-        assertEquals("wt", DocumentsContentResolver.outputMode);
+        assertEquals(Collections.singletonList("wt"), DocumentsContentResolver.outputModes);
+    }
+
+    // Some file managers and cloud drives do not know the mode that empties a document, and
+    // refuse it. An export to them must still work.
+    @Test
+    public void exportToAProviderThatRefusesToEmptyADocumentWritesItAllTheSame() {
+        save(NINE_AM);
+        DocumentsContentResolver.unsupportedModes.add("wt");
+
+        assertEquals(new TransferOutcome.Exported(1), exportTo(documentToWrite()));
+
+        assertEquals(Arrays.asList("wt", "w"), DocumentsContentResolver.outputModes);
+        assertEquals(export("2026-01-05T09:00-05:00"), text(DocumentsContentResolver.written));
+    }
+
+    // Opened without being emptied, a document that held a longer export would keep the end
+    // of it. Where the document is a file, the export cuts that off itself.
+    @Test
+    public void exportEmptiesAFileThatItsProviderDidNotEmpty() throws IOException {
+        save(NINE_AM);
+        DocumentsContentResolver.unsupportedModes.add("wt");
+        final File file = new File(context.getCacheDir(), "older-export.csv");
+        Files.write(file.toPath(), export(
+                "2020-01-01T09:00-05:00", "2020-01-01T12:00-05:00", "2020-01-01T13:00-05:00",
+                "2020-01-01T17:00-05:00").getBytes(StandardCharsets.UTF_8));
+        // As a provider opens a file for "w": from the start, with what it holds left in place
+        try (RandomAccessFile opened = new RandomAccessFile(file, "rw")) {
+            shadowOf(context.getContentResolver()).registerOutputStream(DOCUMENT, new FileOutputStream(opened.getFD()));
+
+            assertEquals(new TransferOutcome.Exported(1), exportTo(DOCUMENT));
+        }
+
+        final String written = new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8);
+        assertEquals(export("2026-01-05T09:00-05:00"), written);
+        assertEquals(new TransferOutcome.Imported(0, 1), importing(written));
+    }
+
+    // A document that is not a file to cut short, such as a pipe to a cloud drive's upload:
+    // the export is written as it is
+    @Test
+    public void exportGoesOnWhenTheDocumentCannotBeEmptied() throws IOException {
+        save(NINE_AM);
+        DocumentsContentResolver.unsupportedModes.add("wt");
+        final File file = new File(context.getCacheDir(), "upload.csv");
+        final FileOutputStream closed = new FileOutputStream(new File(context.getCacheDir(), "closed"));
+        closed.close();
+        shadowOf(context.getContentResolver()).registerOutputStream(DOCUMENT, new FileOutputStream(file) {
+            @Override
+            public FileChannel getChannel() {
+                // Its truncate fails, as a pipe's does
+                return closed.getChannel();
+            }
+        });
+
+        assertEquals(new TransferOutcome.Exported(1), exportTo(DOCUMENT));
+
+        assertEquals(
+                export("2026-01-05T09:00-05:00"),
+                new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8));
+    }
+
+    @Test
+    public void exportToAProviderThatRefusesBothWaysToWriteFails() {
+        save(NINE_AM);
+        DocumentsContentResolver.unsupportedModes.addAll(Arrays.asList("wt", "w"));
+
+        assertEquals(TransferOutcome.ExportFailed.INSTANCE, exportTo(documentToWrite()));
+
+        assertEquals(Arrays.asList("wt", "w"), DocumentsContentResolver.outputModes);
+        assertEquals(0, DocumentsContentResolver.written.size());
     }
 
     @Test
@@ -888,12 +960,18 @@ public class CheckInTransferTest {
 
         static Exception failure;
         static boolean opensNothing;
+        /** The modes that are refused, as a provider that does not know them refuses them. */
+        static final Set<String> unsupportedModes = new HashSet<>();
+        /** Every mode a document was asked to be opened for writing in, and the last of them. */
+        static final List<String> outputModes = new ArrayList<>();
         static String outputMode;
         static ByteArrayOutputStream written;
 
         static void forget() {
             failure = null;
             opensNothing = false;
+            unsupportedModes.clear();
+            outputModes.clear();
             outputMode = null;
             written = null;
         }
@@ -910,6 +988,10 @@ public class CheckInTransferTest {
         protected OutputStream openOutputStream(Uri uri, String mode) throws FileNotFoundException {
             failIfAsked();
             outputMode = mode;
+            outputModes.add(mode);
+            if (unsupportedModes.contains(mode)) {
+                throw new IllegalArgumentException("Unsupported mode: " + mode);
+            }
             return opensNothing ? null : super.openOutputStream(uri, mode);
         }
 

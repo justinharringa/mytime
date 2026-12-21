@@ -149,6 +149,17 @@ public class TransferMessagesTest {
                 describe(new TransferOutcome.ImportRejected(new CsvProblem.NotACheckIn(2, "x"))));
     }
 
+    // A right-to-left override in the line would show the rest of the message backwards, and
+    // the isolates and marks beside it move words about as well
+    @Test
+    public void charactersThatTurnTheTextAroundAreNotQuoted() {
+        assertEquals(
+                "Line 2 is not a check-in time: a b c d e f g h i. A check-in time looks like 2026-01-05T09:00-05:00."
+                        + NOTHING_IMPORTED,
+                describe(new TransferOutcome.ImportRejected(new CsvProblem.NotACheckIn(
+                        2, "a\u202Eb\u2066c\u2069d\u200Fe\u200Bf\u2028g\uFEFFh\u2029i"))));
+    }
+
     @Test
     public void anImportThatCouldNotBeReadOrSavedSaysNothingChanged() {
         assertEquals(

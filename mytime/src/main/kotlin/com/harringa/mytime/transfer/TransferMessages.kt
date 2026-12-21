@@ -100,5 +100,14 @@ private fun exampleCheckIn(): String {
 // The line may be anything at all: keep the message short and on one line
 private fun quoted(text: String): String {
     val shown = if (text.length > QUOTED_LENGTH) text.take(QUOTED_LENGTH) + "…" else text
-    return shown.map { if (it.isISOControl()) ' ' else it }.joinToString("")
+    return shown.map { if (it.isInvisible()) ' ' else it }.joinToString("")
 }
+
+// Characters that show as nothing and change what is around them: control characters, line
+// and paragraph separators, and the format characters, which can turn the direction of the
+// text after them and so put the words of the message in another order
+private fun Char.isInvisible(): Boolean = isISOControl() || category in INVISIBLE
+
+private val INVISIBLE = setOf(
+    CharCategory.FORMAT, CharCategory.LINE_SEPARATOR, CharCategory.PARAGRAPH_SEPARATOR,
+)
