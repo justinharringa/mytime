@@ -39,24 +39,31 @@ class CheckInContentProvider private constructor(context: Context) {
      *
      * All in one transaction. If anything fails, this throws and none of them is saved.
      */
-    fun saveCheckIns(checkIns: List<Instant>): Int = database.transaction {
+    fun saveCheckIns(checkIns: List<Instant>): Int =
+        checkNotNull(saveCheckIns(checkIns, atMost = Int.MAX_VALUE))
+
+    /**
+     * As [saveCheckIns], unless it has check-ins to save and that would leave more than
+     * [atMost] saved in all: then it saves none of them and returns null.
+     */
+    fun saveCheckIns(checkIns: List<Instant>, atMost: Int): Int? = database.transaction {
         // Read once: a query per check-in would read the whole table (it has no index) for
         // each line of an imported file
         val savedBefore = savedMillis()
-        var saved = 0
-        for (checkIn in checkIns) {
-            val millis = checkIn.toEpochMilli()
-            if (savedBefore.hasOneInTheMinuteOf(millis)) {
-                continue
-            }
+        val toSave = checkIns.map { it.toEpochMilli() }
+            .filterNot { savedBefore.hasOneInTheMinuteOf(it) }
+        if (toSave.isNotEmpty() && toSave.size > atMost - savedBefore.size) {
+            Log.d(TAG, "Not saving ${toSave.size} on top of ${savedBefore.size}: over $atMost")
+            return@transaction null
+        }
+        for (millis in toSave) {
             val contentValues = ContentValues()
             contentValues.put(DatabaseHelper.CHECKIN_DATETIME, millis)
             // insert() would only log a failure and carry on
             insertOrThrow(DatabaseHelper.CHECKIN_TABLE, null, contentValues)
-            saved++
         }
-        Log.d(TAG, "Saved $saved, skipped ${checkIns.size - saved} as duplicates")
-        saved
+        Log.d(TAG, "Saved ${toSave.size}, skipped ${checkIns.size - toSave.size} as duplicates")
+        toSave.size
     }
 
     // Check-ins are shown and totalled by the minute, so a duplicate is an existing check-in in

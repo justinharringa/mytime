@@ -12,6 +12,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
@@ -20,6 +21,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
+import java.util.Random;
 
 public class CheckInCsvTest {
 
@@ -437,17 +439,25 @@ public class CheckInCsvTest {
         }
     }
 
-    // Four-digit years: what the app can show, and what a spreadsheet can open
+    // Four-digit years, a day in from either end: whatever the offset, up to 18 hours, the
+    // year stays one that is read back
     @Test
-    public void yearsOutsideOneToNineThousandNineHundredNinetyNineAreNotCheckIns() throws IOException {
-        assertEquals(
-                checkIns(LocalDateTime.of(1, 1, 1, 0, 0), LocalDateTime.of(9999, 12, 31, 23, 59)),
-                read(HEADER + "\n0001-01-01T00:00\n9999-12-31T23:59\n" + END + "2\n"));
+    public void momentsNoTimeZoneWritesWithAFourDigitYearAreNotCheckIns() throws IOException {
         assertEquals(
                 new CsvContents.CheckIns(Arrays.asList(
-                        Instant.parse("0001-01-01T00:00:00Z"), Instant.parse("9999-12-31T23:59:00Z"))),
-                read(HEADER + "\n0001-01-01T00:00Z\n9999-12-31T23:59Z\n" + END + "2\n"));
+                        Instant.parse("0001-01-02T00:00:00Z"), Instant.parse("9999-12-30T23:59:59.999Z"),
+                        Instant.parse("0001-01-02T00:00:00Z"), Instant.parse("9999-12-30T23:59:00Z"))),
+                read(HEADER + "\n"
+                        + "0001-01-02T00:00Z\n"
+                        + "9999-12-30T23:59:59.999Z\n"
+                        // The same two moments, as the zones furthest from UTC write them
+                        + "0001-01-01T06:00-18:00\n"
+                        + "9999-12-31T17:59+18:00\n"
+                        + END + "4\n"));
         for (String notACheckIn : Arrays.asList(
+                "0001-01-01T23:59:59.999Z", "9999-12-31T00:00Z",
+                "0001-01-01T00:00Z", "9999-12-31T23:59Z",
+                "0001-01-01T00:00", "9999-12-31T23:59",
                 "0000-12-31T23:59", "-0001-01-01T00:00", "+10000-01-01T00:00", "+999999999-12-31T23:59",
                 "0000-12-31T23:59Z", "+10000-01-01T00:00Z", "+999999999-12-31T23:59-18:00",
                 "-999999999-01-01T00:00+18:00")) {
@@ -455,6 +465,37 @@ public class CheckInCsvTest {
                     notACheckIn,
                     new CsvProblem.NotACheckIn(2, notACheckIn),
                     read(HEADER + "\n" + notACheckIn + "\n"));
+        }
+    }
+
+    // What the app exports, it imports: any moment it accepts, written on a phone in any time
+    // zone, is read back as the same moment on a phone in any other
+    @Test
+    public void everyMomentThatIsReadIsWrittenSoThatItIsReadAgain() throws IOException {
+        final List<ZoneId> zones = Arrays.asList(
+                ZoneOffset.UTC, NEW_YORK, ZoneId.of("Asia/Kolkata"), ZoneId.of("Pacific/Auckland"),
+                ZoneId.of("Europe/Amsterdam"), ZoneId.of("Pacific/Kiritimati"), ZoneId.of("Pacific/Niue"),
+                ZoneOffset.ofHours(18), ZoneOffset.ofHours(-18), ZoneOffset.ofHoursMinutesSeconds(0, 19, 32));
+        final long earliest = Instant.parse("0001-01-02T00:00:00Z").toEpochMilli();
+        final long latest = Instant.parse("9999-12-30T23:59:59.999Z").toEpochMilli();
+        final Random random = new Random(73);
+        final List<Instant> checkIns = new ArrayList<>(Arrays.asList(
+                Instant.ofEpochMilli(earliest), Instant.ofEpochMilli(latest), Instant.EPOCH,
+                Instant.ofEpochMilli(-1), Instant.parse("2025-11-02T05:30:00Z"), Instant.parse("2025-11-02T06:30:00Z")));
+        for (int i = 0; i < 2_000; i++) {
+            // Half of them in the years the app has been in use, where the clocks change
+            checkIns.add(Instant.ofEpochMilli(i % 2 == 0
+                    ? earliest + (long) (random.nextDouble() * (latest - earliest))
+                    : Instant.parse("2013-01-01T00:00:00Z").toEpochMilli()
+                            + (long) (random.nextDouble() * Duration.ofDays(365 * 20).toMillis())));
+        }
+
+        for (ZoneId writtenIn : zones) {
+            final String file = written(checkIns, writtenIn);
+            for (ZoneId readIn : zones) {
+                assertEquals(
+                        writtenIn + " to " + readIn, new CsvContents.CheckIns(checkIns), read(file, readIn));
+            }
         }
     }
 

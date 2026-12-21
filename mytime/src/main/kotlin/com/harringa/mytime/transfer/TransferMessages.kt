@@ -21,6 +21,7 @@ val TransferOutcome.title: Int
         is TransferOutcome.NoFilePicker -> if (forExport) R.string.exportTitle else R.string.importTitle
         is TransferOutcome.Imported,
         is TransferOutcome.ImportRejected,
+        TransferOutcome.ImportTooManyInAll,
         TransferOutcome.ImportUnreadable,
         TransferOutcome.ImportNotSaved,
         -> R.string.importTitle
@@ -42,6 +43,11 @@ fun TransferOutcome.describe(resources: Resources): String = when (this) {
             )
         }
     is TransferOutcome.ImportRejected -> resources.nothingImported(problem.describe(resources))
+    TransferOutcome.ImportTooManyInAll -> resources.nothingImported(
+        resources.getQuantityString(
+            R.plurals.importTooManyInAll, CheckInCsv.MAX_CHECK_INS, CheckInCsv.MAX_CHECK_INS,
+        ),
+    )
     TransferOutcome.ImportUnreadable ->
         resources.nothingImported(resources.getString(R.string.importUnreadable))
     TransferOutcome.ImportNotSaved ->

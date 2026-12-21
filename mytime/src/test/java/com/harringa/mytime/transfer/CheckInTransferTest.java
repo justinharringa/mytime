@@ -661,6 +661,33 @@ public class CheckInTransferTest {
         assertEquals(file.toString(), text(DocumentsContentResolver.written));
     }
 
+    // What the app exports, it can import: so it does not take in more, over several files,
+    // than one file may hold
+    @Test(timeout = 120_000)
+    public void anImportDoesNotTakeTheDatabasePastWhatAFileMayHold() {
+        save(NINE_AM, FIVE_PM);
+        final String[] lines = new String[CheckInCsv.MAX_CHECK_INS - 1];
+        final Instant first = Instant.parse("2000-01-01T00:00:00Z");
+        for (int i = 0; i < lines.length; i++) {
+            lines[i] = first.plusSeconds(60L * i).toString();
+        }
+
+        assertEquals(TransferOutcome.ImportTooManyInAll.INSTANCE, importing(export(lines)));
+        assertEquals(Arrays.asList(FIVE_PM, NINE_AM), provider.getAll());
+
+        // One line fewer fits, and what is exported then goes back in
+        assertEquals(
+                new TransferOutcome.Imported(CheckInCsv.MAX_CHECK_INS - 2, 0),
+                importing(export(Arrays.copyOf(lines, lines.length - 1))));
+        assertEquals(new TransferOutcome.Exported(CheckInCsv.MAX_CHECK_INS), exportTo(documentToWrite()));
+        assertEquals(
+                new TransferOutcome.Imported(0, CheckInCsv.MAX_CHECK_INS),
+                importing(text(DocumentsContentResolver.written)));
+        // A file of nothing new is never too much
+        assertEquals(new TransferOutcome.Imported(0, 2), importing(export(lines[0], lines[1])));
+        assertEquals(TransferOutcome.ImportTooManyInAll.INSTANCE, importing(export(lines[lines.length - 1])));
+    }
+
     // ---- Addresses that are not a document ----
 
     // The address comes from whichever app answered the request for a file. The content

@@ -53,7 +53,8 @@ object CheckInCsv {
 
     /**
      * The most check-ins [read] returns: an import holds the whole file in memory to check it
-     * before it saves any of it. Twenty check-ins a day for thirteen years.
+     * before it saves any of it. Twenty check-ins a day for thirteen years. An import does not
+     * take the database past this number either, so that what the app exports, it can import.
      */
     const val MAX_CHECK_INS = 100_000
 
@@ -70,9 +71,11 @@ object CheckInCsv {
 
     private val END_LINE = Regex(Regex.escape(END) + "([0-9]{1,9})")
 
-    // The years that are written with four digits, as a spreadsheet expects; also far inside
-    // what the database can store
-    private val YEARS = 1..9999
+    // The moments a file may hold: those any time zone writes with a four-digit year, as a
+    // spreadsheet expects. A day in from year 1 and from year 9999, since an offset is up to
+    // 18 hours: an export in another zone must not write a year this would not read back.
+    private val EARLIEST: Instant = Instant.parse("0001-01-02T00:00:00Z")
+    private val LATEST: Instant = Instant.parse("9999-12-30T23:59:59.999999999Z")
 
     // A date and time with or without an offset, as strict as the ISO formatters it is made of:
     // no 30 February, no 24:00, no zone name
@@ -176,13 +179,14 @@ object CheckInCsv {
 
     private fun parse(value: String, zone: ZoneId): Instant? = try {
         val parsed = DATE_TIME.parse(value)
-        if (parsed.isSupported(ChronoField.OFFSET_SECONDS)) {
-            OffsetDateTime.from(parsed).takeIf { it.year in YEARS }?.toInstant()
+        val checkIn = if (parsed.isSupported(ChronoField.OFFSET_SECONDS)) {
+            OffsetDateTime.from(parsed).toInstant()
         } else {
             // A time the clocks skip in this zone is moved on by what they skipped, as it is
             // for a check-in made in the app
-            LocalDateTime.from(parsed).takeIf { it.year in YEARS }?.atZone(zone)?.toInstant()
+            LocalDateTime.from(parsed).atZone(zone).toInstant()
         }
+        checkIn.takeIf { it in EARLIEST..LATEST }
     } catch (e: DateTimeException) {
         null
     }

@@ -2,6 +2,7 @@ package com.harringa.mytime.repository;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
@@ -219,8 +220,7 @@ public class CheckInContentProviderTest {
         assertEquals(Collections.singletonList(NINE_AM.withSecond(30)), provider.getAll());
     }
 
-    // All or nothing: the last check-in is too far off to be stored, which is only found after
-    // the ones before it went in
+    // All or nothing: the last check-in is too far off to be stored
     @Test
     public void aListThatCannotBeSavedInFullIsNotSavedAtAll() {
         assertTrue(provider.saveCheckIn(NINE_AM));
@@ -235,7 +235,7 @@ public class CheckInContentProviderTest {
         assertEquals(Arrays.asList(NINE_AM.withHour(12), NINE_AM), provider.getAll());
     }
 
-    // The same, when it is the database that refuses one
+    // The same, when it is the database that refuses one, after it took the one before it
     @Test
     public void aListTheDatabaseRefusesPartOfIsNotSavedAtAll() {
         assertTrue(provider.saveCheckIn(NINE_AM));
@@ -245,6 +245,48 @@ public class CheckInContentProviderTest {
                 NINE_AM.withHour(12), NINE_AM.withHour(17), NINE_AM.withHour(18))));
 
         assertEquals(Collections.singletonList(NINE_AM), provider.getAll());
+    }
+
+    // ---- No more in all than a number ----
+
+    @Test
+    public void aListThatFitsUnderTheMostIsSaved() {
+        assertTrue(provider.saveCheckIn(NINE_AM));
+
+        assertEquals(
+                Integer.valueOf(2),
+                provider.saveCheckIns(moments(NINE_AM.withHour(12), NINE_AM.withHour(17)), 3));
+
+        assertEquals(3, provider.getAll().size());
+    }
+
+    @Test
+    public void aListThatWouldLeaveMoreThanTheMostIsNotSavedAtAll() {
+        assertTrue(provider.saveCheckIn(NINE_AM));
+
+        assertNull(provider.saveCheckIns(
+                moments(NINE_AM.withHour(12), NINE_AM.withHour(17), NINE_AM.withHour(18)), 3));
+
+        assertEquals(Collections.singletonList(NINE_AM), provider.getAll());
+        assertNull(provider.saveCheckIns(moments(NINE_AM.withHour(12)), 0));
+        assertNull(provider.saveCheckIns(moments(NINE_AM.withHour(12)), 1));
+        assertEquals(Collections.singletonList(NINE_AM), provider.getAll());
+    }
+
+    // What counts is what would be saved, not how long the list is
+    @Test
+    public void duplicatesDoNotCountTowardsTheMost() {
+        assertTrue(provider.saveCheckIn(NINE_AM));
+        assertTrue(provider.saveCheckIn(NINE_AM.withHour(12)));
+
+        assertEquals(
+                Integer.valueOf(1),
+                provider.saveCheckIns(moments(NINE_AM, NINE_AM.withHour(12), NINE_AM.withHour(17)), 3));
+        // Nothing to add is never too many, also when the database is over the number already
+        assertEquals(Integer.valueOf(0), provider.saveCheckIns(moments(NINE_AM, NINE_AM.withHour(12)), 1));
+        assertEquals(Integer.valueOf(0), provider.saveCheckIns(Collections.emptyList(), 0));
+
+        assertEquals(3, provider.getAll().size());
     }
 
     // An import of years of check-ins must not take a table scan per check-in

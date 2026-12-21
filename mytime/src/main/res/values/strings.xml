@@ -64,6 +64,11 @@
         <item quantity="one">The file has more than %,d check-in.</item>
         <item quantity="other">The file has more than %,d check-ins.</item>
     </plurals>
+    <!-- %,d is the most check-ins the app imports up to: 100,000 -->
+    <plurals name="importTooManyInAll">
+        <item quantity="one">With this file, My Time would hold more than %,d check-in, which is more than it can export and import again.</item>
+        <item quantity="other">With this file, My Time would hold more than %,d check-ins, which is more than it can export and import again.</item>
+    </plurals>
     <!-- %1$s is a line number -->
     <string name="importCutShort">The file stops after line %1$s, before the last line of an export, so part of it is missing.</string>
     <!-- %1$s is a line number, and %2$s and %3$s are numbers of check-ins -->

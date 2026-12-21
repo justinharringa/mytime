@@ -113,6 +113,15 @@ public class TransferMessagesTest {
     }
 
     @Test
+    public void anImportThatWouldBeTooMuchInAllSaysWhyThatMatters() {
+        assertEquals(
+                "With this file, My Time would hold more than 100,000 check-ins, which is more than it can export"
+                        + " and import again." + NOTHING_IMPORTED,
+                describe(TransferOutcome.ImportTooManyInAll.INSTANCE));
+        assertEquals("Import check-ins", title(TransferOutcome.ImportTooManyInAll.INSTANCE));
+    }
+
+    @Test
     public void theExampleOfACheckInTimeHasThePhonesOffset() {
         timeZone.moveTo("Asia/Kolkata");
         assertEquals(

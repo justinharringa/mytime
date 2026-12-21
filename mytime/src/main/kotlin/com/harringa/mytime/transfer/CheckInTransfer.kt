@@ -73,9 +73,15 @@ class CheckInTransfer(
         return when (contents) {
             is CsvProblem -> TransferOutcome.ImportRejected(contents)
             is CsvContents.CheckIns -> try {
-                val added =
-                    withContext(databaseDispatcher) { checkIns.saveCheckIns(contents.checkIns) }
-                TransferOutcome.Imported(added = added, duplicates = contents.checkIns.size - added)
+                // No more in all than a file may hold, or the next export could not be imported
+                val added = withContext(databaseDispatcher) {
+                    checkIns.saveCheckIns(contents.checkIns, atMost = CheckInCsv.MAX_CHECK_INS)
+                }
+                if (added == null) {
+                    TransferOutcome.ImportTooManyInAll
+                } else {
+                    TransferOutcome.Imported(added, duplicates = contents.checkIns.size - added)
+                }
             } catch (e: SQLiteException) {
                 // saveCheckIns is one transaction, so nothing was saved
                 Log.e(TAG, "Could not save the import", e)
@@ -130,6 +136,12 @@ sealed interface TransferOutcome {
 
     /** The file is not a valid export, because of [problem]. Nothing was imported. */
     data class ImportRejected(val problem: CsvProblem) : TransferOutcome
+
+    /**
+     * With the file's check-ins, more would be saved than a file may hold
+     * ([CheckInCsv.MAX_CHECK_INS]). Nothing was imported.
+     */
+    data object ImportTooManyInAll : TransferOutcome
 
     /** The file could not be read to its end. Nothing was imported. */
     data object ImportUnreadable : TransferOutcome
