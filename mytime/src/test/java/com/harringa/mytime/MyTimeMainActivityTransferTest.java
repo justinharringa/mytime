@@ -403,6 +403,27 @@ public class MyTimeMainActivityTransferTest {
         }
     }
 
+    // The message opens when the export or import ends, wherever the user's finger is then.
+    // Only OK, or Back, says that it has been read.
+    @Test
+    public void aTapBesideTheMessageDoesNotDismissIt() {
+        registerFile(export());
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            returnFromPicker(scenario, choose(scenario, R.id.action_import), DOCUMENT);
+            final AlertDialog message = waitForMessage();
+
+            assertFalse(shadowOf(message).isCancelableOnTouchOutside());
+            // Back still closes it
+            assertTrue(shadowOf(message).isCancelable());
+            scenario.onActivity(activity -> message.cancel());
+            shadowOf(Looper.getMainLooper()).idle();
+            assertFalse(message.isShowing());
+            scenario.recreate();
+            shadowOf(Looper.getMainLooper()).idle();
+            assertFalse(ShadowAlertDialog.getLatestAlertDialog().isShowing());
+        }
+    }
+
     // Rotating the phone must not make the message unread
     @Test
     public void theMessageIsStillThereAfterTheActivityIsRecreated() {

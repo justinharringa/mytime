@@ -260,6 +260,9 @@ class MyTimeMainActivity : ComponentActivity() {
             .setMessage(unseen.outcome.describe(resources))
             .setPositiveButton(android.R.string.ok, null)
             .create()
+        // It opens when the export or import ends, which may be under a finger that is on its
+        // way to Check In: a tap beside it must not count as having read it
+        dialog.setCanceledOnTouchOutside(false)
         // Only when the user dismisses it: closeOutcomeDialog() takes this listener off first
         dialog.setOnDismissListener {
             outcomeDialog = null
