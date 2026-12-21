@@ -23,7 +23,6 @@ import android.widget.ListAdapter;
 import android.widget.ListView;
 
 import androidx.lifecycle.Lifecycle;
-import androidx.lifecycle.ViewModelProvider;
 import androidx.test.core.app.ActivityScenario;
 import androidx.test.core.app.ApplicationProvider;
 
@@ -425,60 +424,105 @@ public class MyTimeMainActivityTransferTest {
         }
     }
 
+    // Two can end close together. The first stays until it has been read: it may be the
+    // warning that an export failed.
     @Test
-    public void aLaterMessageTakesThePlaceOfOneStillShowing() {
-        final ByteArrayOutputStream document = new ByteArrayOutputStream();
-        shadowOf(context.getContentResolver()).registerOutputStream(DOCUMENT, document);
-        registerFile(HEADER + "2026-01-06T09:00\r\n");
+    public void aLaterMessageWaitsForTheOneStillShowing() {
+        shadowOf(context.getContentResolver()).registerOutputStream(DOCUMENT, new ByteArrayOutputStream() {
+            @Override
+            public void close() throws java.io.IOException {
+                throw new java.io.IOException("the upload failed");
+            }
+        });
+        registerFile(HEADER + "2026-01-06T09:00-05:00\r\n");
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
-            returnFromPicker(scenario, choose(scenario, R.id.action_import), DOCUMENT);
-            final AlertDialog first = waitForMessage();
-
             returnFromPicker(scenario, choose(scenario, R.id.action_export), DOCUMENT);
-            waitUntil("the second message", () -> ShadowAlertDialog.getLatestAlertDialog() != first);
+            final AlertDialog first = waitForMessage();
+            assertTrue(shadowOf(first).getMessage().toString().startsWith("The check-ins could not be written"));
 
-            assertFalse(first.isShowing());
+            returnFromPicker(scenario, choose(scenario, R.id.action_import), DOCUMENT);
+            waitUntil("the import to finish", () -> provider.getAll().size() == 3);
+            shadowOf(Looper.getMainLooper()).idle();
+
+            // The import's message is in line behind it, also after a rotation
+            assertTrue(first.isShowing());
+            assertEquals(first, ShadowAlertDialog.getLatestAlertDialog());
+            scenario.recreate();
+            shadowOf(Looper.getMainLooper()).idle();
+            final AlertDialog firstAgain = ShadowAlertDialog.getLatestAlertDialog();
+            assertTrue(firstAgain.isShowing());
+            assertEquals("Export check-ins", shadowOf(firstAgain).getTitle().toString());
+            assertTrue(shadowOf(firstAgain).getMessage().toString().startsWith("The check-ins could not be written"));
+
+            scenario.onActivity(activity -> firstAgain.getButton(AlertDialog.BUTTON_POSITIVE).performClick());
+            shadowOf(Looper.getMainLooper()).idle();
+
             final AlertDialog second = ShadowAlertDialog.getLatestAlertDialog();
+            assertNotSame(firstAgain, second);
+            assertFalse(firstAgain.isShowing());
             assertTrue(second.isShowing());
-            assertEquals("Exported 3 check-ins", shadowOf(second).getMessage().toString());
-            // Dismissing the second does not bring the first back
+            assertEquals("Import check-ins", shadowOf(second).getTitle().toString());
+            assertEquals("Imported 1 check-in, skipped 0 duplicates", shadowOf(second).getMessage().toString());
+
+            // And after that one, nothing is left
             scenario.onActivity(activity -> second.getButton(AlertDialog.BUTTON_POSITIVE).performClick());
             shadowOf(Looper.getMainLooper()).idle();
+            assertFalse(ShadowAlertDialog.getLatestAlertDialog().isShowing());
             scenario.recreate();
             shadowOf(Looper.getMainLooper()).idle();
             assertFalse(ShadowAlertDialog.getLatestAlertDialog().isShowing());
         }
     }
 
-    // A dialog reports that it has gone a moment after it went. By then the next outcome may
-    // have arrived, and be the one that is waiting to be read.
+    // Two that say the same are two messages
     @Test
-    public void aMessageDismissedJustAsTheNextArrivesDoesNotTakeTheNextWithIt() {
-        registerFile(HEADER + "2026-01-06T09:00\r\n");
+    public void twoOutcomesThatSayTheSameAreBothShown() {
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
-            returnFromPicker(scenario, choose(scenario, R.id.action_import), DOCUMENT);
+            final TransferOutcomes outcomes = TransferOutcomes.of((Application) context);
+            scenario.onActivity(activity -> {
+                outcomes.add(new TransferOutcome.Exported(2));
+                outcomes.add(new TransferOutcome.Exported(2));
+            });
             final AlertDialog first = waitForMessage();
 
-            // Both before the main thread gets to anything else
-            scenario.onActivity(activity -> {
-                first.dismiss();
-                new ViewModelProvider(activity).get(TransferOutcomes.class).getUnseen()
-                        .setValue(new TransferOutcome.Exported(3));
-            });
+            scenario.onActivity(activity -> first.getButton(AlertDialog.BUTTON_POSITIVE).performClick());
             shadowOf(Looper.getMainLooper()).idle();
 
             final AlertDialog second = ShadowAlertDialog.getLatestAlertDialog();
             assertNotSame(first, second);
             assertTrue(second.isShowing());
-            assertEquals("Exported 3 check-ins", shadowOf(second).getMessage().toString());
-            // Still unread, and still the activity's to close
-            scenario.recreate();
+            assertEquals("Exported 2 check-ins", shadowOf(second).getMessage().toString());
+            scenario.onActivity(activity -> second.getButton(AlertDialog.BUTTON_POSITIVE).performClick());
             shadowOf(Looper.getMainLooper()).idle();
-            assertFalse(second.isShowing());
-            final AlertDialog shownAgain = ShadowAlertDialog.getLatestAlertDialog();
-            assertNotSame(second, shownAgain);
-            assertTrue(shownAgain.isShowing());
-            assertEquals("Exported 3 check-ins", shadowOf(shownAgain).getMessage().toString());
+            assertFalse(ShadowAlertDialog.getLatestAlertDialog().isShowing());
+        }
+    }
+
+    // A dialog reports that it has gone a moment after it went. The activity may have been
+    // rotated in that moment: the user did dismiss it, and the next in line is what the new
+    // activity shows.
+    @Test
+    public void aMessageDismissedJustBeforeARotationDoesNotComeBack() {
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            final TransferOutcomes outcomes = TransferOutcomes.of((Application) context);
+            scenario.onActivity(activity -> {
+                outcomes.add(new TransferOutcome.Exported(2));
+                outcomes.add(new TransferOutcome.Imported(5, 0));
+            });
+            final AlertDialog first = waitForMessage();
+            assertEquals("Exported 2 check-ins", shadowOf(first).getMessage().toString());
+
+            // Both before the main thread gets to anything else
+            scenario.onActivity(activity -> {
+                first.dismiss();
+                activity.recreate();
+            });
+            shadowOf(Looper.getMainLooper()).idle();
+
+            final AlertDialog shown = ShadowAlertDialog.getLatestAlertDialog();
+            assertTrue(shown.isShowing());
+            assertEquals("Imported 5 check-ins, skipped 0 duplicates", shadowOf(shown).getMessage().toString());
+            assertEquals(1, outcomes.getUnseen().getValue().size());
         }
     }
 
@@ -548,11 +592,12 @@ public class MyTimeMainActivityTransferTest {
         }
     }
 
-    // Back pressed, the activity not yet destroyed: nobody is there to read a message
+    // Back pressed, the activity not yet destroyed: it does not open a dialog on its way out.
+    // The message is for whoever opens the app next.
     @Test
-    public void anImportThatFinishesWhileTheActivityIsClosingShowsNoMessage() {
+    public void anImportThatFinishesWhileTheActivityIsClosingKeepsItsMessageForTheNextOne() {
         final CountDownLatch fileIsThere = new CountDownLatch(1);
-        registerFileThatWaitsFor(fileIsThere, HEADER + "2026-01-06T09:00\r\n");
+        registerFileThatWaitsFor(fileIsThere, HEADER + "2026-01-06T09:00-05:00\r\n");
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
             returnFromPicker(scenario, choose(scenario, R.id.action_import), DOCUMENT);
 
@@ -562,6 +607,41 @@ public class MyTimeMainActivityTransferTest {
             waitUntil("the import to finish", () -> provider.getAll().size() == 3);
             shadowOf(Looper.getMainLooper()).idle();
             assertNull(ShadowAlertDialog.getLatestAlertDialog());
+        } finally {
+            fileIsThere.countDown();
+        }
+
+        try (ActivityScenario<MyTimeMainActivity> reopened = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            assertEquals(
+                    "Imported 1 check-in, skipped 0 duplicates",
+                    shadowOf(waitForMessage()).getMessage().toString());
+        }
+    }
+
+    // The user closes the app while a slow file is still being read, and opens it again
+    // before the import is done. The screen that is there when it ends shows its check-ins
+    // and its message.
+    @Test
+    public void anImportThatFinishesAfterTheAppWasClosedAndOpenedAgainIsShownThere() {
+        final CountDownLatch fileIsThere = new CountDownLatch(1);
+        registerFileThatWaitsFor(fileIsThere, HEADER + "2026-01-06T09:00-05:00\r\n");
+        try {
+            try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+                returnFromPicker(scenario, choose(scenario, R.id.action_import), DOCUMENT);
+            }
+
+            try (ActivityScenario<MyTimeMainActivity> reopened = ActivityScenario.launch(MyTimeMainActivity.class)) {
+                waitForListRows(reopened, 1);
+                assertNull(ShadowAlertDialog.getLatestAlertDialog());
+
+                fileIsThere.countDown();
+
+                final AlertDialog message = waitForMessage();
+                assertEquals("Import check-ins", shadowOf(message).getTitle().toString());
+                assertEquals(
+                        "Imported 1 check-in, skipped 0 duplicates", shadowOf(message).getMessage().toString());
+                waitForListRows(reopened, 2);
+            }
         } finally {
             fileIsThere.countDown();
         }

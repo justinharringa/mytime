@@ -38,7 +38,8 @@ class CheckInTransfer(
             ?: return TransferOutcome.ExportFailed
         return try {
             output.use {
-                val oldestFirst = withContext(databaseDispatcher) { checkIns.getAllInstants() }.asReversed()
+                val oldestFirst =
+                    withContext(databaseDispatcher) { checkIns.getAllInstants() }.asReversed()
                 CheckInCsv.write(oldestFirst, ZoneId.systemDefault(), it)
                 TransferOutcome.Exported(oldestFirst.size)
             }
@@ -65,7 +66,8 @@ class CheckInTransfer(
         return when (contents) {
             is CsvProblem -> TransferOutcome.ImportRejected(contents)
             is CsvContents.CheckIns -> try {
-                val added = withContext(databaseDispatcher) { checkIns.saveCheckIns(contents.checkIns) }
+                val added =
+                    withContext(databaseDispatcher) { checkIns.saveCheckIns(contents.checkIns) }
                 TransferOutcome.Imported(added = added, duplicates = contents.checkIns.size - added)
             } catch (e: SQLiteException) {
                 // saveCheckIns is one transaction, so nothing was saved

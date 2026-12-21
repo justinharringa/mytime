@@ -16,7 +16,6 @@ import android.widget.TimePicker
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
 import com.harringa.mytime.repository.CheckInContentProvider
 import com.harringa.mytime.transfer.CheckInTransfer
@@ -116,6 +115,11 @@ class MyTimeMainActivity : ComponentActivity() {
     }
 
     private lateinit var transferOutcomes: TransferOutcomes
+
+    // The outcomes this activity has been handed so far, the one its dialog is about, and
+    // the dialog
+    private var knownOutcomes: List<TransferOutcomes.Unseen> = emptyList()
+    private var shownOutcome: TransferOutcomes.Unseen? = null
     private var outcomeDialog: AlertDialog? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -136,19 +140,26 @@ class MyTimeMainActivity : ComponentActivity() {
             pickedInSession = foregroundSessions.current
         }
 
-        transferOutcomes = ViewModelProvider(this)[TransferOutcomes::class.java]
-        // Also shows, again, the outcome a rotated activity was showing or waiting for
+        transferOutcomes = TransferOutcomes.of(application)
+        // Starts with what an earlier activity was showing or waiting for: one that was
+        // rotated, or closed while a file was still being read
         lifecycleScope.launch {
-            transferOutcomes.unseen.collect { outcome ->
-                if (outcome != null) {
-                    show(outcome)
+            transferOutcomes.unseen.collect { unseen ->
+                val imported = (unseen - knownOutcomes.toSet())
+                    .any { it.outcome is TransferOutcome.Imported }
+                knownOutcomes = unseen
+                if (imported) {
+                    // The file may have been read long after the list was loaded on the way
+                    // back from the file picker
+                    updateCheckInList()
                 }
+                show(unseen.firstOrNull())
             }
         }
     }
 
     override fun onDestroy() {
-        // A dialog must not outlive its activity. This is not the user dismissing it.
+        // A dialog must not outlive its activity
         closeOutcomeDialog()
         super.onDestroy()
     }
@@ -211,14 +222,14 @@ class MyTimeMainActivity : ComponentActivity() {
         } catch (e: ActivityNotFoundException) {
             // A device without the system's Files app
             Log.w(TAG, "No file picker", e)
-            transferOutcomes.unseen.value = TransferOutcome.NoFilePicker(forExport)
+            transferOutcomes.add(TransferOutcome.NoFilePicker(forExport))
             return
         }
         // The picker belongs to another app and covers this one, but the user has not left
         foregroundSessions.leavingForAResult()
     }
 
-    // Runs an export or import, and keeps its outcome for show() below. It opens the document
+    // Runs an export or import, and puts its outcome in line for show() below. It opens the document
     // right away, while the access the picker gave this activity to it is sure to hold, and
     // does its part in the database on the database thread, so that cannot interleave with a
     // check-in.
@@ -227,44 +238,44 @@ class MyTimeMainActivity : ComponentActivity() {
         val checkInTransfer =
             CheckInTransfer(applicationContext, checkInContentProvider, databaseDispatcher)
         val outcomes = transferOutcomes
-        saveScope.launch(documentDispatcher) { outcomes.unseen.value = checkInTransfer.work() }
+        saveScope.launch(documentDispatcher) { outcomes.add(checkInTransfer.work()) }
     }
 
-    // A dialog rather than a toast: it stays until the user has read it, and TalkBack reads
-    // its title and text when it opens
-    private fun show(outcome: TransferOutcome) {
-        if (isFinishing) {
+    // Shows the outcome that is first in line, if it is not showing already. A dialog rather
+    // than a toast: it stays until the user has read it, and TalkBack reads its title and
+    // text when it opens. The next in line shows when this one has been dismissed.
+    private fun show(unseen: TransferOutcomes.Unseen?) {
+        if (unseen === shownOutcome) {
             return
         }
         closeOutcomeDialog()
-        if (outcome is TransferOutcome.Imported) {
-            // The file was read while the list loaded on the way back from the picker
-            updateCheckInList()
+        if (unseen == null || isFinishing) {
+            return
         }
         val dialog = AlertDialog.Builder(this)
-            .setTitle(outcome.title)
-            .setMessage(outcome.describe(resources))
+            .setTitle(unseen.outcome.title)
+            .setMessage(unseen.outcome.describe(resources))
             .setPositiveButton(android.R.string.ok, null)
             .create()
-        // Runs a moment after the dialog went, when a later outcome and its dialog may have
-        // taken their places already
+        // Only when the user dismisses it: closeOutcomeDialog() takes this listener off first
         dialog.setOnDismissListener {
-            if (outcomeDialog === dialog) {
-                outcomeDialog = null
-            }
-            // Seen
-            transferOutcomes.unseen.compareAndSet(outcome, null)
+            outcomeDialog = null
+            shownOutcome = null
+            transferOutcomes.seen(unseen)
         }
         dialog.show()
         outcomeDialog = dialog
+        shownOutcome = unseen
     }
 
+    // Not the user dismissing it: the outcome stays unseen
     private fun closeOutcomeDialog() {
         outcomeDialog?.let {
             it.setOnDismissListener(null)
             it.dismiss()
         }
         outcomeDialog = null
+        shownOutcome = null
     }
 
     private fun checkIn(button: View) {

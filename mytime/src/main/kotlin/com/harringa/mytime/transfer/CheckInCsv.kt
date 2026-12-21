@@ -127,7 +127,8 @@ object CheckInCsv {
             if (text == null) {
                 return CsvProblem.LineTooLong(line.number)
             }
-            val checkIn = parse(text.unquoted(), zone) ?: return CsvProblem.NotACheckIn(line.number, text)
+            val checkIn = parse(text.unquoted(), zone)
+                ?: return CsvProblem.NotACheckIn(line.number, text)
             if (checkIns.size == MAX_CHECK_INS) {
                 return CsvProblem.TooManyCheckIns
             }
