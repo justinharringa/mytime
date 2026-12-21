@@ -522,7 +522,8 @@ public class MyTimeMainActivityTransferTest {
             assertTrue(shadowOf(first).getMessage().toString().startsWith("The check-ins could not be written"));
 
             returnFromPicker(scenario, choose(scenario, R.id.action_import), DOCUMENT);
-            waitUntil("the import to finish", () -> provider.getAll().size() == 3);
+            final TransferOutcomes outcomes = TransferOutcomes.of((Application) context);
+            waitUntil("the import to report", () -> outcomes.getUnseen().getValue().size() == 2);
             shadowOf(Looper.getMainLooper()).idle();
 
             // The import's message is in line behind it, also after a rotation
@@ -872,8 +873,9 @@ public class MyTimeMainActivityTransferTest {
                 final AlertDialog message = waitForMessage();
                 assertEquals("Export check-ins", shadowOf(message).getTitle().toString());
                 assertEquals(
-                        "My Time was stopped before it could tell you how your last export went. The file may be"
-                                + " empty or incomplete, so do not rely on it. Export again.",
+                        "Your last export may not have worked: My Time was stopped before you had closed its"
+                                + " message. The file may be empty or incomplete, so do not rely on it. Export"
+                                + " again.",
                         shadowOf(message).getMessage().toString());
                 // Not read yet when the app is stopped again: it is still to be told
                 startANewProcess();
@@ -891,14 +893,10 @@ public class MyTimeMainActivityTransferTest {
         }
     }
 
-    // Also one that ended, but whose message nobody has seen: it may have said that it failed
+    // Also one that ended badly, and whose message nobody has dismissed
     @Test
-    public void anExportWhoseMessageWasNotSeenIsReportedTheNextTime() {
-        Documents.writable(context, DOCUMENT);
-        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
-            returnFromPicker(scenario, choose(scenario, R.id.action_export), DOCUMENT);
-            waitForMessage();
-        }
+    public void anExportWhoseWarningWasNotDismissedIsReportedTheNextTime() {
+        exportThatIsNotAllThere(false);
 
         startANewProcess();
 
@@ -907,13 +905,36 @@ public class MyTimeMainActivityTransferTest {
                 TransferOutcomes.of((Application) context).getUnseen().getValue().get(0).getOutcome());
     }
 
+    // The user reads "Exported 2 check-ins" and goes to the home screen without a tap on OK.
+    // The file is good, and nothing may cast doubt on it later.
     @Test
-    public void anExportWhoseMessageWasSeenIsNotMentionedAgain() {
+    public void aGoodExportIsNotDoubtedTheNextTimeEvenIfItsMessageWasNotDismissed() {
         Documents.writable(context, DOCUMENT);
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
             returnFromPicker(scenario, choose(scenario, R.id.action_export), DOCUMENT);
-            dismiss(scenario, waitForMessage());
+            assertEquals("Exported 2 check-ins", shadowOf(waitForMessage()).getMessage().toString());
         }
+
+        startANewProcess();
+
+        assertEquals(Collections.emptyList(), TransferOutcomes.of((Application) context).getUnseen().getValue());
+    }
+
+    private void exportThatIsNotAllThere(boolean dismissed) {
+        shadowOf(context.getContentResolver()).registerOutputStream(DOCUMENT, new ByteArrayOutputStream());
+        registerFile(HEADER);
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            returnFromPicker(scenario, choose(scenario, R.id.action_export), DOCUMENT);
+            final AlertDialog message = waitForMessage();
+            if (dismissed) {
+                dismiss(scenario, message);
+            }
+        }
+    }
+
+    @Test
+    public void anExportWhoseWarningWasDismissedIsNotMentionedAgain() {
+        exportThatIsNotAllThere(true);
 
         startANewProcess();
 

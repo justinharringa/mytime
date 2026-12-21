@@ -55,6 +55,11 @@ class TransferOutcomes private constructor(application: Application) {
     suspend fun addExport(export: suspend (beforeOpening: () -> Unit) -> TransferOutcome) {
         var mark: File? = null
         val outcome = export { mark = unfinishedExports.mark() }
+        if (outcome is TransferOutcome.Exported) {
+            // The file is good, so there is nothing left to warn about, whether or not the user
+            // dismisses the message that says so before the app is stopped
+            mark?.delete()
+        }
         waiting.update { it + Unseen(outcome, listOfNotNull(mark)) }
     }
 

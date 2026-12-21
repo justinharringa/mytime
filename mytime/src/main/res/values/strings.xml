@@ -46,7 +46,7 @@
         <item quantity="one">Exported %d check-in, but read back just now, the file did not hold it yet. If the file is on a cloud drive, it may still be uploading. If it is not, do not rely on it.</item>
         <item quantity="other">Exported %d check-ins, but read back just now, the file did not hold them all yet. If the file is on a cloud drive, it may still be uploading. If it is not, do not rely on it.</item>
     </plurals>
-    <string name="exportInterrupted">My Time was stopped before it could tell you how your last export went. The file may be empty or incomplete, so do not rely on it. Export again.</string>
+    <string name="exportInterrupted">Your last export may not have worked: My Time was stopped before you had closed its message. The file may be empty or incomplete, so do not rely on it. Export again.</string>
     <string name="exportNotStarted">The check-ins could not be exported, and nothing was written to the file. If you chose a file that was there before, it is unchanged.</string>
     <string name="exportNotOpened">The check-ins could not be exported, because the file could not be opened for writing. If you chose a file that was there before, check it before you rely on it.</string>
     <!-- Not a promise to tell: if the system stops the app first, nobody does -->

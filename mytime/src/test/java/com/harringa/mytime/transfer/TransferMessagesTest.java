@@ -96,8 +96,8 @@ public class TransferMessagesTest {
     @Test
     public void anExportThatWasInterruptedSaysNotToRelyOnTheFile() {
         assertEquals(
-                "My Time was stopped before it could tell you how your last export went. The file may be empty or"
-                        + " incomplete, so do not rely on it. Export again.",
+                "Your last export may not have worked: My Time was stopped before you had closed its message. The"
+                        + " file may be empty or incomplete, so do not rely on it. Export again.",
                 describe(TransferOutcome.ExportInterrupted.INSTANCE));
         assertEquals("Export check-ins", title(TransferOutcome.ExportInterrupted.INSTANCE));
     }
