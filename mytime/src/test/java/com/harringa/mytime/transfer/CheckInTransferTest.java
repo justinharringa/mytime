@@ -108,12 +108,12 @@ public class CheckInTransferTest {
 
         assertEquals(new TransferOutcome.Exported(5), exportTo(DOCUMENT));
         assertEquals(
-                HEADER
-                        + "2023-01-05T09:00-05:00\r\n"
-                        + "2026-01-05T09:00-05:00\r\n"
-                        + "2026-01-05T12:00-05:00\r\n"
-                        + "2026-01-05T17:00-05:00\r\n"
-                        + "2026-01-06T09:00-05:00\r\n",
+                export(
+                        "2023-01-05T09:00-05:00",
+                        "2026-01-05T09:00-05:00",
+                        "2026-01-05T12:00-05:00",
+                        "2026-01-05T17:00-05:00",
+                        "2026-01-06T09:00-05:00"),
                 text(document));
     }
 
@@ -125,7 +125,7 @@ public class CheckInTransferTest {
         exportTo(documentToWrite());
 
         assertEquals(
-                HEADER + "2026-01-05T09:00:30-05:00\r\n2026-07-06T09:00-04:00\r\n",
+                export("2026-01-05T09:00:30-05:00", "2026-07-06T09:00-04:00"),
                 text(DocumentsContentResolver.written));
     }
 
@@ -153,7 +153,7 @@ public class CheckInTransferTest {
     public void exportWithoutCheckInsWritesAFileThatCanBeImported() {
         assertEquals(new TransferOutcome.Exported(0), exportTo(documentToWrite()));
 
-        assertEquals(HEADER, text(DocumentsContentResolver.written));
+        assertEquals(export(), text(DocumentsContentResolver.written));
         assertEquals(new TransferOutcome.Imported(0, 0), importing(text(DocumentsContentResolver.written)));
     }
 
@@ -343,17 +343,22 @@ public class CheckInTransferTest {
     // database that old has such pairs, and a backup that dropped one would change that day.
     @Test
     public void twoCheckInsInOneMinuteBothComeBack() {
-        assertEquals(3, provider.saveCheckIns(Arrays.asList(
-                moment(NINE_AM.withSecond(10)), moment(NINE_AM.withSecond(40)), moment(FIVE_PM))));
+        assertEquals(5, provider.saveCheckIns(Arrays.asList(
+                // As the app saved a double tap from 2024 on: twice the same moment
+                moment(NINE_AM), moment(NINE_AM),
+                // And as it did before, with the seconds
+                moment(NOON.withSecond(10)), moment(NOON.withSecond(40)),
+                moment(FIVE_PM))));
         final List<Instant> exported = provider.getAllInstants();
+        assertEquals(5, exported.size());
         exportTo(documentToWrite());
         final String file = text(DocumentsContentResolver.written);
         startWithAnEmptyDatabase();
 
-        assertEquals(new TransferOutcome.Imported(3, 0), importing(file));
+        assertEquals(new TransferOutcome.Imported(5, 0), importing(file));
         assertEquals(exported, provider.getAllInstants());
         // And they are there now, so the same file again adds nothing
-        assertEquals(new TransferOutcome.Imported(0, 3), importing(file));
+        assertEquals(new TransferOutcome.Imported(0, 5), importing(file));
         assertEquals(exported, provider.getAllInstants());
     }
 
@@ -388,12 +393,12 @@ public class CheckInTransferTest {
 
         assertEquals(
                 new TransferOutcome.Imported(2, 3),
-                importing(HEADER
-                        + "2026-01-04T17:00-05:00\r\n"
-                        + "2026-01-05T09:00-05:00\r\n"
-                        + "2026-01-05T12:00-05:00\r\n"
-                        + "2026-01-05T17:00-05:00\r\n"
-                        + "2026-01-06T09:00-05:00\r\n"));
+                importing(export(
+                        "2026-01-04T17:00-05:00",
+                        "2026-01-05T09:00-05:00",
+                        "2026-01-05T12:00-05:00",
+                        "2026-01-05T17:00-05:00",
+                        "2026-01-06T09:00-05:00")));
 
         assertEquals(
                 Arrays.asList(NINE_AM.plusDays(1), FIVE_PM, NOON, NINE_AM, FIVE_PM.minusDays(1)),
@@ -404,7 +409,7 @@ public class CheckInTransferTest {
     public void importKeepsTheCheckInsThatAreNotInTheFile() {
         save(NINE_AM, NOON.withSecond(30), FIVE_PM);
 
-        assertEquals(new TransferOutcome.Imported(1, 0), importing(HEADER + "2026-01-06T09:00\r\n"));
+        assertEquals(new TransferOutcome.Imported(1, 0), importing(export("2026-01-06T09:00")));
 
         assertEquals(
                 Arrays.asList(NINE_AM.plusDays(1), FIVE_PM, NOON.withSecond(30), NINE_AM),
@@ -418,26 +423,27 @@ public class CheckInTransferTest {
 
         assertEquals(
                 new TransferOutcome.Imported(2, 1),
-                importing(HEADER + "2026-01-05T08:59\r\n2026-01-05T09:00\r\n2026-01-05T09:01\r\n"));
+                importing(export("2026-01-05T08:59", "2026-01-05T09:00", "2026-01-05T09:01")));
 
         assertEquals(
                 Arrays.asList(NINE_AM.plusMinutes(1), NINE_AM.withSecond(30), NINE_AM.minusMinutes(1)),
                 provider.getAll());
     }
 
-    // Two exports pasted into one file, say
+    // What the file holds is what goes in, also the same moment twice: that is what a double
+    // tap left in the database before the app had its duplicate rule
     @Test
-    public void aLineThatIsInTheFileTwiceIsImportedOnce() {
+    public void aMomentThatIsInTheFileTwiceIsImportedTwice() {
         assertEquals(
-                new TransferOutcome.Imported(2, 2),
-                importing(HEADER
-                        + "2026-01-05T09:00:10-05:00\r\n"
-                        + "2026-01-05T09:01-05:00\r\n"
-                        + "2026-01-05T09:00:10-05:00\r\n"
-                        // The same moment, written as a phone in Kolkata would
-                        + "2026-01-05T19:31+05:30\r\n"));
+                new TransferOutcome.Imported(4, 0),
+                importing(export(
+                        "2026-01-05T09:00-05:00",
+                        "2026-01-05T09:01-05:00",
+                        "2026-01-05T09:00-05:00",
+                        // The same moment as the line before it, written as a phone in Kolkata would
+                        "2026-01-05T19:30+05:30")));
 
-        assertEquals(Arrays.asList(NINE_AM.plusMinutes(1), NINE_AM.withSecond(10)), provider.getAll());
+        assertEquals(Arrays.asList(NINE_AM.plusMinutes(1), NINE_AM, NINE_AM, NINE_AM), provider.getAll());
     }
 
     // A file written by hand, or changed in a spreadsheet: times without an offset are local
@@ -448,7 +454,7 @@ public class CheckInTransferTest {
 
         assertEquals(
                 new TransferOutcome.Imported(2, 1),
-                importing(HEADER + "2026-01-05T09:00\r\n2026-01-05T12:00\r\n2026-07-06T09:00\r\n"));
+                importing(export("2026-01-05T09:00", "2026-01-05T12:00", "2026-07-06T09:00")));
 
         assertEquals(Arrays.asList(LocalDateTime.of(2026, 7, 6, 9, 0), NOON, NINE_AM), provider.getAll());
         assertEquals(Instant.parse("2026-07-06T13:00:00Z"), provider.getAllInstants().get(0));
@@ -459,7 +465,7 @@ public class CheckInTransferTest {
     @Test
     public void importGoesToTheDatabaseThreadOnlyToSaveAFileThatIsGood() {
         final Set<Thread> readers = new HashSet<>();
-        final String file = HEADER + "2026-01-05T09:00-05:00\r\n2026-01-05T17:00-05:00\r\n";
+        final String file = export("2026-01-05T09:00-05:00", "2026-01-05T17:00-05:00");
         shadowOf(context.getContentResolver()).registerInputStream(
                 DOCUMENT,
                 new ByteArrayInputStream(file.getBytes(StandardCharsets.UTF_8)) {
@@ -492,6 +498,7 @@ public class CheckInTransferTest {
                         + "\"2026-01-05T09:00:00\"\r\n"
                         + "2026-01-05T12:00\r\n"
                         + "2026-01-05T17:00\r\n"
+                        + "\"mytime-check-ins-end\",\"3\"\r\n"
                         + "\r\n"));
 
         assertEquals(Arrays.asList(FIVE_PM, NOON, NINE_AM), provider.getAll());
@@ -501,7 +508,7 @@ public class CheckInTransferTest {
     public void aFileWithOnlyTheHeaderImportsNothing() {
         save(NINE_AM);
 
-        assertEquals(new TransferOutcome.Imported(0, 0), importing(HEADER));
+        assertEquals(new TransferOutcome.Imported(0, 0), importing(export()));
         assertEquals(Collections.singletonList(NINE_AM), provider.getAll());
     }
 
@@ -510,7 +517,7 @@ public class CheckInTransferTest {
         final AtomicBoolean closed = new AtomicBoolean();
         shadowOf(context.getContentResolver()).registerInputStream(
                 DOCUMENT,
-                new ByteArrayInputStream((HEADER + "2026-01-05T09:00\r\n").getBytes(StandardCharsets.UTF_8)) {
+                new ByteArrayInputStream((export("2026-01-05T09:00")).getBytes(StandardCharsets.UTF_8)) {
                     @Override
                     public void close() {
                         closed.set(true);
@@ -543,6 +550,13 @@ public class CheckInTransferTest {
                 new CsvProblem.LineTooLong(4),
                 HEADER + newCheckIns + "9".repeat(CheckInCsv.MAX_LINE_LENGTH + 1) + "\r\n");
         assertRejected(new CsvProblem.NotAnExport(1), "{\"checkIns\": [\"2026-01-06T09:00\"]}");
+        // Cut short, or put together from two
+        assertRejected(new CsvProblem.CutShort(3), HEADER + newCheckIns);
+        assertRejected(new CsvProblem.CutShort(1), HEADER);
+        assertRejected(new CsvProblem.WrongCount(4, 3, 2), HEADER + newCheckIns + "mytime-check-ins-end,3\r\n");
+        assertRejected(
+                new CsvProblem.AfterTheEnd(5),
+                HEADER + newCheckIns + "mytime-check-ins-end,2\r\n" + "2026-01-07T09:00\r\n");
 
         assertEquals(before, provider.getAll());
     }
@@ -612,13 +626,13 @@ public class CheckInTransferTest {
 
         assertEquals(
                 TransferOutcome.ImportNotSaved.INSTANCE,
-                importing(HEADER + "2026-01-06T09:00\r\n2026-01-06T12:00\r\n2026-01-06T17:00\r\n2026-01-07T09:00\r\n"));
+                importing(export("2026-01-06T09:00", "2026-01-06T12:00", "2026-01-06T17:00", "2026-01-07T09:00")));
 
         assertEquals(Collections.singletonList(NINE_AM), provider.getAll());
         // Without that check-in, the same file goes in
         assertEquals(
                 new TransferOutcome.Imported(2, 0),
-                importing(HEADER + "2026-01-06T09:00\r\n2026-01-06T12:00\r\n"));
+                importing(export("2026-01-06T09:00", "2026-01-06T12:00")));
         assertEquals(Arrays.asList(NOON.plusDays(1), NINE_AM.plusDays(1), NINE_AM), provider.getAll());
     }
 
@@ -636,6 +650,7 @@ public class CheckInTransferTest {
             checkIns.add(checkIn.toInstant());
             file.append(checkIn.toOffsetDateTime()).append("\r\n");
         }
+        file.append("mytime-check-ins-end,").append(CheckInCsv.MAX_CHECK_INS).append("\r\n");
 
         assertEquals(new TransferOutcome.Imported(CheckInCsv.MAX_CHECK_INS, 0), importing(file.toString()));
 
@@ -669,7 +684,7 @@ public class CheckInTransferTest {
     @Test
     public void importDoesNotReadAnAddressThatIsNotADocument() throws IOException {
         final File file = new File(context.getFilesDir(), "not-a-document.csv");
-        Files.write(file.toPath(), (HEADER + "2026-01-05T09:00-05:00\r\n").getBytes(StandardCharsets.UTF_8));
+        Files.write(file.toPath(), (export("2026-01-05T09:00-05:00")).getBytes(StandardCharsets.UTF_8));
         final Uri address = Uri.fromFile(file);
         shadowOf(context.getContentResolver()).registerInputStream(address, new FileInputStream(file));
 
@@ -694,6 +709,15 @@ public class CheckInTransferTest {
         provider = CheckInContentProvider.getInstance(context);
         transfer = new CheckInTransfer(context, provider, databaseThread);
         assertEquals(Collections.emptyList(), provider.getAll());
+    }
+
+    /** A whole export with these lines between its first line and its last. */
+    private static String export(String... checkIns) {
+        final StringBuilder file = new StringBuilder(HEADER);
+        for (String checkIn : checkIns) {
+            file.append(checkIn).append("\r\n");
+        }
+        return file.append("mytime-check-ins-end,").append(checkIns.length).append("\r\n").toString();
     }
 
     private TransferOutcome importing(String file) {

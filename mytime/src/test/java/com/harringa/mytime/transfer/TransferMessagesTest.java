@@ -78,6 +78,18 @@ public class TransferMessagesTest {
         assertEquals(
                 "The file has more than 100,000 check-ins." + NOTHING_IMPORTED,
                 describe(new TransferOutcome.ImportRejected(CsvProblem.TooManyCheckIns.INSTANCE)));
+        assertEquals(
+                "The file stops after line 41, before the last line of an export, so part of it is missing."
+                        + NOTHING_IMPORTED,
+                describe(new TransferOutcome.ImportRejected(new CsvProblem.CutShort(41))));
+        assertEquals(
+                "Line 44 says the file holds 42 check-ins, but it holds 40. The file is not as it was exported."
+                        + NOTHING_IMPORTED,
+                describe(new TransferOutcome.ImportRejected(new CsvProblem.WrongCount(44, 42, 40))));
+        assertEquals(
+                "Line 45 comes after the last line of the export. A file can hold one export only."
+                        + NOTHING_IMPORTED,
+                describe(new TransferOutcome.ImportRejected(new CsvProblem.AfterTheEnd(45))));
     }
 
     // The line can be anything, and as long as a line may be

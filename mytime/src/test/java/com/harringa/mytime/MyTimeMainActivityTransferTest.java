@@ -178,7 +178,7 @@ public class MyTimeMainActivityTransferTest {
             assertEquals("Export check-ins", shadowOf(message).getTitle().toString());
             assertEquals("Exported 2 check-ins", shadowOf(message).getMessage().toString());
             assertEquals(
-                    HEADER + "2026-01-05T09:00-05:00\r\n2026-01-05T17:00-05:00\r\n",
+                    export("2026-01-05T09:00-05:00", "2026-01-05T17:00-05:00"),
                     new String(document.toByteArray(), StandardCharsets.UTF_8));
             assertEquals(Arrays.asList(FIVE_PM, NINE_AM), provider.getAll());
         }
@@ -225,7 +225,7 @@ public class MyTimeMainActivityTransferTest {
 
     @Test
     public void importAddsTheNewCheckInsListsThemAndSaysHowMany() {
-        registerFile(HEADER + "2026-01-05T09:00-05:00\r\n2026-01-06T09:00-05:00\r\n2026-01-07T09:00-05:00\r\n");
+        registerFile(export("2026-01-05T09:00-05:00", "2026-01-06T09:00-05:00", "2026-01-07T09:00-05:00"));
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
             waitForListRows(scenario, 1);
 
@@ -247,7 +247,7 @@ public class MyTimeMainActivityTransferTest {
     @Test
     public void theListShowsAnImportThatFinishesLongAfterTheUserIsBack() {
         final CountDownLatch fileIsThere = new CountDownLatch(1);
-        registerFileThatWaitsFor(fileIsThere, HEADER + "2026-01-06T09:00-05:00\r\n");
+        registerFileThatWaitsFor(fileIsThere, export("2026-01-06T09:00-05:00"));
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
             final ShadowActivity.IntentForResult picker = choose(scenario, R.id.action_import);
             forgetTheList(scenario);
@@ -268,7 +268,7 @@ public class MyTimeMainActivityTransferTest {
     @Test
     public void aCheckInDoesNotWaitForAFileThatIsStillBeingRead() {
         final CountDownLatch fileIsThere = new CountDownLatch(1);
-        registerFileThatWaitsFor(fileIsThere, HEADER + "2026-01-06T09:00-05:00\r\n");
+        registerFileThatWaitsFor(fileIsThere, export("2026-01-06T09:00-05:00"));
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
             returnFromPicker(scenario, choose(scenario, R.id.action_import), DOCUMENT);
             waitForListRows(scenario, 1);
@@ -292,7 +292,7 @@ public class MyTimeMainActivityTransferTest {
 
     @Test
     public void backingOutOfTheImportPickerChangesNothingAndSaysNothing() {
-        registerFile(HEADER + "2026-01-06T09:00\r\n");
+        registerFile(export("2026-01-06T09:00"));
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
             final ShadowActivity.IntentForResult picker = choose(scenario, R.id.action_import);
             forgetTheList(scenario);
@@ -336,6 +336,21 @@ public class MyTimeMainActivityTransferTest {
         }
     }
 
+    // An upload that stopped half way leaves a file that reads well, line by line
+    @Test
+    public void aFileThatWasCutShortChangesNothingAndSaysSo() {
+        registerFile(HEADER + "2026-01-06T09:00-05:00\r\n2026-01-06T17:00-05:00\r\n");
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            returnFromPicker(scenario, choose(scenario, R.id.action_import), DOCUMENT);
+
+            assertEquals(
+                    "The file stops after line 3, before the last line of an export, so part of it is missing."
+                            + " Nothing was imported, and your check-ins are unchanged.",
+                    shadowOf(waitForMessage()).getMessage().toString());
+            assertEquals(Arrays.asList(FIVE_PM, NINE_AM), provider.getAll());
+        }
+    }
+
     @Test
     public void anEmptyFileChangesNothingAndSaysSo() {
         registerFile("");
@@ -352,7 +367,7 @@ public class MyTimeMainActivityTransferTest {
     // On a tablet the picker is a window over the app, which is paused under it, not stopped
     @Test
     public void aPickerThatDoesNotStopTheAppWorksTheSame() {
-        registerFile(HEADER + "2026-01-06T09:00\r\n");
+        registerFile(export("2026-01-06T09:00"));
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
             final ShadowActivity.IntentForResult picker = choose(scenario, R.id.action_import);
             scenario.moveToState(Lifecycle.State.STARTED);
@@ -369,7 +384,7 @@ public class MyTimeMainActivityTransferTest {
 
     @Test
     public void theMessageGoesAwayWithOk() {
-        registerFile(HEADER);
+        registerFile(export());
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
             returnFromPicker(scenario, choose(scenario, R.id.action_import), DOCUMENT);
             final AlertDialog message = waitForMessage();
@@ -391,7 +406,7 @@ public class MyTimeMainActivityTransferTest {
     // Rotating the phone must not make the message unread
     @Test
     public void theMessageIsStillThereAfterTheActivityIsRecreated() {
-        registerFile(HEADER + "2026-01-06T09:00\r\n");
+        registerFile(export("2026-01-06T09:00"));
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
             returnFromPicker(scenario, choose(scenario, R.id.action_import), DOCUMENT);
             final AlertDialog message = waitForMessage();
@@ -434,7 +449,7 @@ public class MyTimeMainActivityTransferTest {
                 throw new java.io.IOException("the upload failed");
             }
         });
-        registerFile(HEADER + "2026-01-06T09:00-05:00\r\n");
+        registerFile(export("2026-01-06T09:00-05:00"));
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
             returnFromPicker(scenario, choose(scenario, R.id.action_export), DOCUMENT);
             final AlertDialog first = waitForMessage();
@@ -531,7 +546,7 @@ public class MyTimeMainActivityTransferTest {
     // Rotating the phone with the picker open: the file comes back to a new activity
     @Test
     public void aFileChosenWhileTheActivityWasRecreatedIsStillImported() {
-        registerFile(HEADER + "2026-01-06T09:00\r\n");
+        registerFile(export("2026-01-06T09:00"));
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
             final ShadowActivity.IntentForResult picker = choose(scenario, R.id.action_import);
             scenario.moveToState(Lifecycle.State.CREATED);
@@ -550,7 +565,7 @@ public class MyTimeMainActivityTransferTest {
     @Test
     public void anImportStillRunningWhenTheActivityIsRecreatedTellsTheNewOne() {
         final CountDownLatch fileIsThere = new CountDownLatch(1);
-        registerFileThatWaitsFor(fileIsThere, HEADER + "2026-01-06T09:00\r\n");
+        registerFileThatWaitsFor(fileIsThere, export("2026-01-06T09:00"));
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
             final AtomicReference<Activity> first = new AtomicReference<>();
             scenario.onActivity(first::set);
@@ -576,7 +591,7 @@ public class MyTimeMainActivityTransferTest {
     @Test
     public void anImportStillBeingReadWhenTheActivityIsClosedIsFinished() {
         final CountDownLatch fileIsThere = new CountDownLatch(1);
-        registerFileThatWaitsFor(fileIsThere, HEADER + "2026-01-06T09:00-05:00\r\n");
+        registerFileThatWaitsFor(fileIsThere, export("2026-01-06T09:00-05:00"));
         try {
             try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
                 returnFromPicker(scenario, choose(scenario, R.id.action_import), DOCUMENT);
@@ -597,7 +612,7 @@ public class MyTimeMainActivityTransferTest {
     @Test
     public void anImportThatFinishesWhileTheActivityIsClosingKeepsItsMessageForTheNextOne() {
         final CountDownLatch fileIsThere = new CountDownLatch(1);
-        registerFileThatWaitsFor(fileIsThere, HEADER + "2026-01-06T09:00-05:00\r\n");
+        registerFileThatWaitsFor(fileIsThere, export("2026-01-06T09:00-05:00"));
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
             returnFromPicker(scenario, choose(scenario, R.id.action_import), DOCUMENT);
 
@@ -626,7 +641,7 @@ public class MyTimeMainActivityTransferTest {
     @Test
     public void anImportThatFinishesAfterTheAppWasClosedAndOpenedAgainIsShownThere() {
         final CountDownLatch fileIsThere = new CountDownLatch(1);
-        registerFileThatWaitsFor(fileIsThere, HEADER + "2026-01-06T09:00-05:00\r\n");
+        registerFileThatWaitsFor(fileIsThere, export("2026-01-06T09:00-05:00"));
         try {
             try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
                 returnFromPicker(scenario, choose(scenario, R.id.action_import), DOCUMENT);
@@ -723,6 +738,15 @@ public class MyTimeMainActivityTransferTest {
     /** Empties the list, so that the test can wait for the next time it is loaded. */
     private static void forgetTheList(ActivityScenario<MyTimeMainActivity> scenario) {
         scenario.onActivity(activity -> ((ListView) activity.findViewById(R.id.checkInListView)).setAdapter(null));
+    }
+
+    /** A whole export with these lines between its first line and its last. */
+    private static String export(String... checkIns) {
+        final StringBuilder file = new StringBuilder(HEADER);
+        for (String checkIn : checkIns) {
+            file.append(checkIn).append("\r\n");
+        }
+        return file.append("mytime-check-ins-end,").append(checkIns.length).append("\r\n").toString();
     }
 
     private void registerFile(String file) {

@@ -64,6 +64,11 @@
         <item quantity="one">The file has more than %,d check-in.</item>
         <item quantity="other">The file has more than %,d check-ins.</item>
     </plurals>
+    <!-- %1$s is a line number -->
+    <string name="importCutShort">The file stops after line %1$s, before the last line of an export, so part of it is missing.</string>
+    <!-- %1$s is a line number, and %2$s and %3$s are numbers of check-ins -->
+    <string name="importWrongCount">Line %1$s says the file holds %2$s check-ins, but it holds %3$s. The file is not as it was exported.</string>
+    <string name="importAfterTheEnd">Line %1$s comes after the last line of the export. A file can hold one export only.</string>
     <string name="importUnreadable">The file could not be read.</string>
     <string name="importNotSaved">The check-ins could not be saved.</string>
     <string name="noFilePicker">This device has no app for choosing a file.</string>

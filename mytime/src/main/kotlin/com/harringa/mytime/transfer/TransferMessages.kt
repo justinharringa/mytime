@@ -63,6 +63,11 @@ private fun CsvProblem.describe(resources: Resources): String = when (this) {
     CsvProblem.TooManyCheckIns -> resources.getQuantityString(
         R.plurals.importTooManyCheckIns, CheckInCsv.MAX_CHECK_INS, CheckInCsv.MAX_CHECK_INS,
     )
+    is CsvProblem.CutShort -> resources.getString(R.string.importCutShort, line.toString())
+    is CsvProblem.WrongCount -> resources.getString(
+        R.string.importWrongCount, line.toString(), said.toString(), found.toString(),
+    )
+    is CsvProblem.AfterTheEnd -> resources.getString(R.string.importAfterTheEnd, line.toString())
 }
 
 private fun exampleCheckIn(): String {

@@ -290,7 +290,8 @@ public class MyTimeMainActivityTest {
         shadowOf(ApplicationProvider.getApplicationContext().getContentResolver()).registerInputStream(
                 DOCUMENT,
                 new ByteArrayInputStream(
-                        "mytime-check-ins-v1\r\n2026-01-06T09:00\r\n".getBytes(StandardCharsets.UTF_8)));
+                        "mytime-check-ins-v1\r\n2026-01-06T09:00\r\nmytime-check-ins-end,1\r\n"
+                                .getBytes(StandardCharsets.UTF_8)));
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
             final int pickedHour = pickAnHourThatIsNotNow(scenario);
 

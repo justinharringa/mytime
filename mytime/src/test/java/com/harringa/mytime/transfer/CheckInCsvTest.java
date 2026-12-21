@@ -24,6 +24,9 @@ public class CheckInCsvTest {
 
     private static final String HEADER = "mytime-check-ins-v1";
 
+    // The last line of a file, up to the number of check-ins in it
+    private static final String END = "mytime-check-ins-end,";
+
     // Where the phone is. Five hours behind UTC in winter, four in summer.
     private static final ZoneId NEW_YORK = ZoneId.of("America/New_York");
 
@@ -35,7 +38,7 @@ public class CheckInCsvTest {
     @Test
     public void writesTheHeaderThenOneLinePerCheckInInTheOrderGiven() throws IOException {
         assertEquals(
-                HEADER + "\r\n2026-01-05T17:00-05:00\r\n2026-01-05T09:00-05:00\r\n",
+                HEADER + "\r\n2026-01-05T17:00-05:00\r\n2026-01-05T09:00-05:00\r\nmytime-check-ins-end,2\r\n",
                 written(Arrays.asList(FIVE_PM, NINE_AM)));
     }
 
@@ -43,7 +46,7 @@ public class CheckInCsvTest {
     @Test
     public void writesEachCheckInWithTheOffsetItsLocalTimeHad() throws IOException {
         assertEquals(
-                HEADER + "\r\n2026-01-05T09:00-05:00\r\n2026-07-06T09:00-04:00\r\n",
+                HEADER + "\r\n2026-01-05T09:00-05:00\r\n2026-07-06T09:00-04:00\r\n" + END + "2\r\n",
                 written(Arrays.asList(NINE_AM, LocalDateTime.of(2026, 7, 6, 9, 0))));
     }
 
@@ -51,10 +54,14 @@ public class CheckInCsvTest {
     public void writesTheLocalTimeOfTheZoneItIsGiven() throws IOException {
         final List<Instant> checkIns = Collections.singletonList(Instant.parse("2026-01-05T14:00:00Z"));
 
-        assertEquals(HEADER + "\r\n2026-01-05T09:00-05:00\r\n", written(checkIns, NEW_YORK));
-        assertEquals(HEADER + "\r\n2026-01-05T14:00Z\r\n", written(checkIns, ZoneOffset.UTC));
-        assertEquals(HEADER + "\r\n2026-01-05T19:30+05:30\r\n", written(checkIns, ZoneId.of("Asia/Kolkata")));
-        assertEquals(HEADER + "\r\n2026-01-06T03:00+13:00\r\n", written(checkIns, ZoneId.of("Pacific/Auckland")));
+        final String end = END + "1\r\n";
+        assertEquals(HEADER + "\r\n2026-01-05T09:00-05:00\r\n" + end, written(checkIns, NEW_YORK));
+        assertEquals(HEADER + "\r\n2026-01-05T14:00Z\r\n" + end, written(checkIns, ZoneOffset.UTC));
+        assertEquals(
+                HEADER + "\r\n2026-01-05T19:30+05:30\r\n" + end, written(checkIns, ZoneId.of("Asia/Kolkata")));
+        assertEquals(
+                HEADER + "\r\n2026-01-06T03:00+13:00\r\n" + end,
+                written(checkIns, ZoneId.of("Pacific/Auckland")));
     }
 
     // The night the clocks go back, 01:30 comes twice. Only the offset tells them apart.
@@ -65,7 +72,7 @@ public class CheckInCsvTest {
 
         final String file = written(Arrays.asList(first, second), NEW_YORK);
 
-        assertEquals(HEADER + "\r\n2025-11-02T01:30-04:00\r\n2025-11-02T01:30-05:00\r\n", file);
+        assertEquals(HEADER + "\r\n2025-11-02T01:30-04:00\r\n2025-11-02T01:30-05:00\r\n" + END + "2\r\n", file);
         assertEquals(new CsvContents.CheckIns(Arrays.asList(first, second)), read(file));
     }
 
@@ -76,14 +83,24 @@ public class CheckInCsvTest {
                 HEADER
                         + "\r\n2026-01-05T09:00-05:00"
                         + "\r\n2026-01-05T09:00:30-05:00"
-                        + "\r\n2026-01-05T09:00:30.123-05:00\r\n",
+                        + "\r\n2026-01-05T09:00:30.123-05:00"
+                        + "\r\n" + END + "3\r\n",
                 written(Arrays.asList(
                         NINE_AM, NINE_AM.withSecond(30), NINE_AM.withSecond(30).withNano(123_000_000))));
     }
 
+    // Still a whole file, which says that it holds nothing
     @Test
-    public void writesOnlyTheHeaderWhenThereAreNoCheckIns() throws IOException {
-        assertEquals(HEADER + "\r\n", written(Collections.emptyList(), NEW_YORK));
+    public void writesTheHeaderAndTheEndWhenThereAreNoCheckIns() throws IOException {
+        assertEquals(HEADER + "\r\n" + END + "0\r\n", written(Collections.emptyList(), NEW_YORK));
+    }
+
+    @Test
+    public void theLastLineSaysHowManyCheckInsTheFileHolds() throws IOException {
+        final String file = written(minutesFrom(1234), NEW_YORK);
+
+        assertTrue(file.endsWith("\r\n" + END + "1234\r\n"));
+        assertEquals(END, CheckInCsv.END + ",");
     }
 
     @Test
@@ -108,15 +125,15 @@ public class CheckInCsvTest {
     }
 
     @Test
-    public void aFileWithOnlyTheHeaderHasNoCheckIns() throws IOException {
-        assertEquals(checkIns(), read(HEADER + "\r\n"));
-        assertEquals(checkIns(), read(HEADER));
+    public void aFileWithTheHeaderAndTheEndHasNoCheckIns() throws IOException {
+        assertEquals(checkIns(), read(HEADER + "\r\n" + END + "0\r\n"));
+        assertEquals(checkIns(), read(HEADER + "\n" + END + "0"));
     }
 
     // The same minute twice is for the database's duplicate rule to deal with, not the reader
     @Test
     public void readsEveryLineEvenWhenTwoAreTheSame() throws IOException {
-        assertEquals(checkIns(NINE_AM, NINE_AM), read(HEADER + "\n2026-01-05T09:00\n2026-01-05T09:00\n"));
+        assertEquals(checkIns(NINE_AM, NINE_AM), read(HEADER + "\n2026-01-05T09:00\n2026-01-05T09:00\n" + END + "2\n"));
     }
 
     // ---- With and without an offset ----
@@ -124,7 +141,7 @@ public class CheckInCsvTest {
     // A line with an offset is one moment, wherever the phone that reads it is
     @Test
     public void aTimeWithAnOffsetIsTheSameMomentInEveryZone() throws IOException {
-        final String file = HEADER + "\r\n2026-01-05T09:00-05:00\r\n";
+        final String file = HEADER + "\r\n2026-01-05T09:00-05:00\r\n" + END + "1\r\n";
         final CsvContents nineInNewYork =
                 new CsvContents.CheckIns(Collections.singletonList(Instant.parse("2026-01-05T14:00:00Z")));
 
@@ -149,13 +166,14 @@ public class CheckInCsvTest {
                         + "2026-01-06T03:00+13:00\n"
                         + "2026-01-05T09:00:30-05:00\n"
                         // Offsets had seconds once: Amsterdam's, until 1937
-                        + "2026-01-05T14:19:32+00:19:32\n"));
+                        + "2026-01-05T14:19:32+00:19:32\n"
+                        + END + "7\n"));
     }
 
     // Written by hand, or by a spreadsheet: the time is the reading phone's local time
     @Test
     public void aTimeWithoutAnOffsetIsALocalTimeInTheZoneGiven() throws IOException {
-        final String file = HEADER + "\r\n2026-01-05T09:00\r\n2026-07-06T09:00\r\n";
+        final String file = HEADER + "\r\n2026-01-05T09:00\r\n2026-07-06T09:00\r\n" + END + "2\r\n";
 
         assertEquals(
                 new CsvContents.CheckIns(Arrays.asList(
@@ -173,7 +191,7 @@ public class CheckInCsvTest {
     public void aLocalTimeTheClocksSkipIsMovedOnAsACheckInInTheAppIs() throws IOException {
         assertEquals(
                 new CsvContents.CheckIns(Collections.singletonList(Instant.parse("2026-03-08T07:30:00Z"))),
-                read(HEADER + "\r\n2026-03-08T02:30\r\n", NEW_YORK));
+                read(HEADER + "\r\n2026-03-08T02:30\r\n" + END + "1\r\n", NEW_YORK));
     }
 
     // ---- What other programs do to a text file ----
@@ -181,57 +199,65 @@ public class CheckInCsvTest {
     // Windows Notepad and Excel's "CSV UTF-8" put a byte order mark first
     @Test
     public void acceptsAUtf8ByteOrderMark() throws IOException {
-        assertEquals(checkIns(NINE_AM), read("\uFEFF" + HEADER + "\r\n2026-01-05T09:00\r\n"));
+        assertEquals(checkIns(NINE_AM), read("\uFEFF" + HEADER + "\r\n2026-01-05T09:00\r\n" + END + "1\r\n"));
     }
 
     @Test
     public void acceptsWindowsLineEndings() throws IOException {
-        assertEquals(checkIns(NINE_AM, FIVE_PM), read(HEADER + "\r\n2026-01-05T09:00\r\n2026-01-05T17:00\r\n"));
+        assertEquals(
+                checkIns(NINE_AM, FIVE_PM),
+                read(HEADER + "\r\n2026-01-05T09:00\r\n2026-01-05T17:00\r\n" + END + "2\r\n"));
     }
 
     @Test
     public void acceptsUnixLineEndings() throws IOException {
-        assertEquals(checkIns(NINE_AM, FIVE_PM), read(HEADER + "\n2026-01-05T09:00\n2026-01-05T17:00\n"));
+        assertEquals(
+                checkIns(NINE_AM, FIVE_PM), read(HEADER + "\n2026-01-05T09:00\n2026-01-05T17:00\n" + END + "2\n"));
     }
 
     @Test
     public void acceptsOldMacLineEndings() throws IOException {
-        assertEquals(checkIns(NINE_AM, FIVE_PM), read(HEADER + "\r2026-01-05T09:00\r2026-01-05T17:00\r"));
+        assertEquals(
+                checkIns(NINE_AM, FIVE_PM), read(HEADER + "\r2026-01-05T09:00\r2026-01-05T17:00\r" + END + "2\r"));
     }
 
     @Test
     public void acceptsAFileWithoutAFinalLineEnding() throws IOException {
-        assertEquals(checkIns(NINE_AM, FIVE_PM), read(HEADER + "\n2026-01-05T09:00\n2026-01-05T17:00"));
+        assertEquals(
+                checkIns(NINE_AM, FIVE_PM), read(HEADER + "\n2026-01-05T09:00\n2026-01-05T17:00\n" + END + "2"));
     }
 
     @Test
     public void acceptsTrailingBlankLines() throws IOException {
-        assertEquals(checkIns(NINE_AM), read(HEADER + "\r\n2026-01-05T09:00\r\n\r\n"));
-        assertEquals(checkIns(NINE_AM), read(HEADER + "\n2026-01-05T09:00\n\n  \n\t\n"));
+        assertEquals(checkIns(NINE_AM), read(HEADER + "\r\n2026-01-05T09:00\r\n" + END + "1\r\n\r\n"));
+        assertEquals(checkIns(NINE_AM), read(HEADER + "\n2026-01-05T09:00\n" + END + "1\n\n  \n\t\n"));
     }
 
     @Test
     public void skipsBlankLinesAnywhere() throws IOException {
         assertEquals(
                 checkIns(NINE_AM, FIVE_PM),
-                read("\n\n" + HEADER + "\n\n2026-01-05T09:00\n   \n2026-01-05T17:00\n"));
+                read("\n\n" + HEADER + "\n\n2026-01-05T09:00\n   \n2026-01-05T17:00\n\n" + END + "2\n"));
     }
 
     @Test
     public void acceptsSpacesAroundAValue() throws IOException {
-        assertEquals(checkIns(NINE_AM), read("  " + HEADER + " \n\t2026-01-05T09:00  \n"));
+        assertEquals(
+                checkIns(NINE_AM), read("  " + HEADER + " \n\t2026-01-05T09:00  \n " + CheckInCsv.END + " , 1 \n"));
     }
 
     // A spreadsheet may quote every text cell when it saves
     @Test
     public void acceptsValuesInDoubleQuotes() throws IOException {
-        assertEquals(checkIns(NINE_AM), read("\"" + HEADER + "\"\n\"2026-01-05T09:00\"\n"));
+        assertEquals(
+                checkIns(NINE_AM),
+                read("\"" + HEADER + "\"\n\"2026-01-05T09:00\"\n\"" + CheckInCsv.END + "\",\"1\"\n"));
     }
 
     // A spreadsheet that took the column for dates may write the seconds out
     @Test
     public void acceptsSecondsThatAreZero() throws IOException {
-        assertEquals(checkIns(NINE_AM), read(HEADER + "\n2026-01-05T09:00:00\n"));
+        assertEquals(checkIns(NINE_AM), read(HEADER + "\n2026-01-05T09:00:00\n" + END + "1\n"));
     }
 
     // ---- Files that are not an export ----
@@ -415,11 +441,11 @@ public class CheckInCsvTest {
     public void yearsOutsideOneToNineThousandNineHundredNinetyNineAreNotCheckIns() throws IOException {
         assertEquals(
                 checkIns(LocalDateTime.of(1, 1, 1, 0, 0), LocalDateTime.of(9999, 12, 31, 23, 59)),
-                read(HEADER + "\n0001-01-01T00:00\n9999-12-31T23:59\n"));
+                read(HEADER + "\n0001-01-01T00:00\n9999-12-31T23:59\n" + END + "2\n"));
         assertEquals(
                 new CsvContents.CheckIns(Arrays.asList(
                         Instant.parse("0001-01-01T00:00:00Z"), Instant.parse("9999-12-31T23:59:00Z"))),
-                read(HEADER + "\n0001-01-01T00:00Z\n9999-12-31T23:59Z\n"));
+                read(HEADER + "\n0001-01-01T00:00Z\n9999-12-31T23:59Z\n" + END + "2\n"));
         for (String notACheckIn : Arrays.asList(
                 "0000-12-31T23:59", "-0001-01-01T00:00", "+10000-01-01T00:00", "+999999999-12-31T23:59",
                 "0000-12-31T23:59Z", "+10000-01-01T00:00Z", "+999999999-12-31T23:59-18:00",
@@ -439,6 +465,87 @@ public class CheckInCsvTest {
         file.write(new byte[] {(byte) 0xff, (byte) 0xfe, '\n'});
 
         assertEquals(new CsvProblem.NotACheckIn(2, "\uFFFD\uFFFD"), read(file.toByteArray()));
+    }
+
+    // ---- Files that were cut short, or put together ----
+
+    // An upload that stopped, a copy that ran out of space: what is there reads as a good
+    // file, line by line, and must not be taken for the whole export
+    @Test
+    public void aFileWithoutItsLastLineWasCutShort() throws IOException {
+        assertEquals(new CsvProblem.CutShort(1), read(HEADER));
+        assertEquals(new CsvProblem.CutShort(1), read(HEADER + "\r\n"));
+        assertEquals(new CsvProblem.CutShort(3), read(HEADER + "\r\n2026-01-05T09:00-05:00\r\n2026-01-05T17:00-05:00\r\n"));
+        // The last line with text on it
+        assertEquals(new CsvProblem.CutShort(2), read(HEADER + "\n2026-01-05T09:00-05:00\n\n\n"));
+    }
+
+    // Cut in the middle of a line, what is left of it can still read as a time: here as 09:00
+    // on the phone that reads it, wherever that is
+    @Test
+    public void aFileCutInTheMiddleOfALineWasCutShort() throws IOException {
+        final String whole = HEADER + "\r\n2026-01-05T09:00:30-05:00\r\n2026-01-05T17:00-05:00\r\n" + END + "2\r\n";
+        assertEquals(checkIns(NINE_AM.withSecond(30), FIVE_PM), read(whole));
+
+        assertEquals(new CsvProblem.CutShort(2), read(HEADER + "\r\n2026-01-05T09:00"));
+        assertEquals(new CsvProblem.CutShort(2), read(HEADER + "\r\n2026-01-05T09:00:30"));
+        assertEquals(new CsvProblem.CutShort(3), read(HEADER + "\r\n2026-01-05T09:00:30-05:00\r\n2026-01-05T17:00"));
+        // Every other place to cut it leaves a line that is wrong in itself, or no end line
+        for (int length = 0; length < whole.length() - 2; length++) {
+            final CsvContents cut = read(whole.substring(0, length));
+            assertTrue(length + ": " + cut, cut instanceof CsvProblem);
+        }
+    }
+
+    @Test
+    public void aCountThatIsNotTheNumberOfCheckInsIsReported() throws IOException {
+        final String twoCheckIns = HEADER + "\n2026-01-05T09:00\n2026-01-05T17:00\n";
+
+        assertEquals(new CsvProblem.WrongCount(4, 3, 2), read(twoCheckIns + END + "3\n"));
+        assertEquals(new CsvProblem.WrongCount(4, 1, 2), read(twoCheckIns + END + "1\n"));
+        assertEquals(new CsvProblem.WrongCount(4, 0, 2), read(twoCheckIns + END + "0\n"));
+        // The end line itself, cut short
+        assertEquals(new CsvProblem.WrongCount(4, 20, 2), read(twoCheckIns + END + "20"));
+        assertEquals(new CsvProblem.WrongCount(2, 1, 0), read(HEADER + "\n" + END + "1\n"));
+        assertEquals(checkIns(NINE_AM, FIVE_PM), read(twoCheckIns + END + "02\n"));
+    }
+
+    @Test
+    public void anEndLineWithoutACountIsNotACheckIn() throws IOException {
+        for (String end : Arrays.asList(
+                "mytime-check-ins-end",
+                "mytime-check-ins-end,",
+                "mytime-check-ins-end,two",
+                "mytime-check-ins-end,-2",
+                "mytime-check-ins-end,2.0",
+                "mytime-check-ins-end,2,",
+                "mytime-check-ins-end,2,2",
+                "mytime-check-ins-end,1234567890",
+                "mytime-check-ins-end 2",
+                "mytime-check-ins-en",
+                "mytime-check-ins-ending,2")) {
+            assertEquals(
+                    end,
+                    new CsvProblem.NotACheckIn(4, end),
+                    read(HEADER + "\n2026-01-05T09:00\n2026-01-05T17:00\n" + end + "\n"));
+        }
+    }
+
+    // Two exports pasted into one file are not one export
+    @Test
+    public void textAfterTheEndLineIsReportedByItsLine() throws IOException {
+        final String export = HEADER + "\n2026-01-05T09:00\n" + END + "1\n";
+
+        assertEquals(new CsvProblem.AfterTheEnd(4), read(export + "2026-01-05T17:00\n"));
+        assertEquals(new CsvProblem.AfterTheEnd(4), read(export + export));
+        assertEquals(new CsvProblem.AfterTheEnd(6), read(export + "\n\n" + END + "1\n"));
+        assertEquals(new CsvProblem.AfterTheEnd(4), read(export + "x".repeat(CheckInCsv.MAX_LINE_LENGTH + 1)));
+        assertEquals(checkIns(NINE_AM), read(export + "\n  \n\n"));
+    }
+
+    @Test
+    public void theEndLineBeforeTheHeaderIsNotAnExport() throws IOException {
+        assertEquals(new CsvProblem.NotAnExport(1), read(END + "0\n" + HEADER + "\n"));
     }
 
     // ---- Very large files ----

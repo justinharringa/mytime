@@ -34,8 +34,8 @@ class CheckInContentProvider private constructor(context: Context) {
      *
      * A duplicate is a check-in in a minute that had one saved before this call. The
      * check-ins of the list are not held against each other: a list is an exported file,
-     * which may hold two in one minute from before the app had this rule, and both are to
-     * come back. Only the very same moment a second time is skipped.
+     * and what was in the database it came from is to come back as it was. Before the app had
+     * this rule, a second tap in the same minute was saved too, as the very same moment.
      *
      * All in one transaction. If anything fails, this throws and none of them is saved.
      */
@@ -43,19 +43,20 @@ class CheckInContentProvider private constructor(context: Context) {
         // Read once: a query per check-in would read the whole table (it has no index) for
         // each line of an imported file
         val savedBefore = savedMillis()
-        val savedNow = HashSet<Long>()
+        var saved = 0
         for (checkIn in checkIns) {
             val millis = checkIn.toEpochMilli()
-            if (savedBefore.hasOneInTheMinuteOf(millis) || !savedNow.add(millis)) {
+            if (savedBefore.hasOneInTheMinuteOf(millis)) {
                 continue
             }
             val contentValues = ContentValues()
             contentValues.put(DatabaseHelper.CHECKIN_DATETIME, millis)
             // insert() would only log a failure and carry on
             insertOrThrow(DatabaseHelper.CHECKIN_TABLE, null, contentValues)
+            saved++
         }
-        Log.d(TAG, "Saved ${savedNow.size}, skipped ${checkIns.size - savedNow.size} as duplicates")
-        savedNow.size
+        Log.d(TAG, "Saved $saved, skipped ${checkIns.size - saved} as duplicates")
+        saved
     }
 
     // Check-ins are shown and totalled by the minute, so a duplicate is an existing check-in in

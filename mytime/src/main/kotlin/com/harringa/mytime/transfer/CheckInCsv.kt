@@ -23,10 +23,13 @@ import java.util.Locale
  * mytime-check-ins-v1
  * 2026-01-05T09:00-05:00
  * 2026-01-05T17:30-05:00
+ * mytime-check-ins-end,2
  * ```
  *
- * The first line is [HEADER], which names the format and its version. Every other line is one
- * check-in as an ISO-8601 date-time: the local time, to the minute (or with the seconds and
+ * The first line is [HEADER], which names the format and its version. The last is [END] and
+ * the number of check-ins: a file without it, or with another number of them, was cut short
+ * on its way and is not read as if it were whole. Every line between is one check-in as an
+ * ISO-8601 date-time: the local time, to the minute (or with the seconds and
  * their fraction, for a check-in that has them), then the offset from UTC that local time had.
  * Together they are one moment, which is what the database stores, so a file read back in
  * another time zone, or after the clocks changed, gives the same check-ins.
@@ -40,6 +43,9 @@ import java.util.Locale
 object CheckInCsv {
 
     const val HEADER = "mytime-check-ins-v1"
+
+    /** What the last line starts with. The number of check-ins in the file follows it. */
+    const val END = "mytime-check-ins-end"
 
     /**
      * The most check-ins [read] returns: an import holds the whole file in memory to check it
@@ -57,6 +63,9 @@ object CheckInCsv {
 
     // The header of version 2 on, which may be the first of several columns
     private val LATER_HEADER = Regex("mytime-check-ins-v([1-9][0-9]{0,8})")
+
+    // The number on the last line
+    private val COUNT = Regex("[0-9]{1,9}")
 
     // The years that are written with four digits, as a spreadsheet expects; also far inside
     // what the database can store
@@ -85,6 +94,7 @@ object CheckInCsv {
         for (checkIn in checkIns) {
             writer.append(format(checkIn, zone)).append(LINE_END)
         }
+        writer.append(END).append(',').append(checkIns.size.toString()).append(LINE_END)
         writer.flush()
     }
 
@@ -109,6 +119,8 @@ object CheckInCsv {
         val lines = Lines(input.bufferedReader(Charsets.UTF_8))
         val checkIns = ArrayList<Instant>()
         var headerRead = false
+        var endRead = false
+        var lastLineWithText = 0
         while (true) {
             val line = lines.next() ?: break
             // Blank lines are skipped anywhere: editors and spreadsheets add them at the end
@@ -116,6 +128,7 @@ object CheckInCsv {
             if (text != null && text.isEmpty()) {
                 continue
             }
+            lastLineWithText = line.number
             if (!headerRead) {
                 when {
                     text == null -> return CsvProblem.NotAnExport(line.number)
@@ -124,8 +137,23 @@ object CheckInCsv {
                 }
                 continue
             }
+            if (endRead) {
+                return CsvProblem.AfterTheEnd(line.number)
+            }
             if (text == null) {
                 return CsvProblem.LineTooLong(line.number)
+            }
+            val columns = text.split(',').map { it.trim().unquoted() }
+            if (columns.first() == END) {
+                val count = columns.getOrNull(1)
+                    ?.takeIf { columns.size == 2 && COUNT.matches(it) }
+                    ?.toInt()
+                    ?: return CsvProblem.NotACheckIn(line.number, text)
+                if (count != checkIns.size) {
+                    return CsvProblem.WrongCount(line.number, said = count, found = checkIns.size)
+                }
+                endRead = true
+                continue
             }
             val checkIn = parse(text.unquoted(), zone)
                 ?: return CsvProblem.NotACheckIn(line.number, text)
@@ -134,7 +162,11 @@ object CheckInCsv {
             }
             checkIns += checkIn
         }
-        return if (headerRead) CsvContents.CheckIns(checkIns) else CsvProblem.Empty
+        return when {
+            !headerRead -> CsvProblem.Empty
+            !endRead -> CsvProblem.CutShort(lastLineWithText)
+            else -> CsvContents.CheckIns(checkIns)
+        }
     }
 
     private fun laterFormat(firstLine: String): CsvProblem.NewerFormat? {
@@ -225,4 +257,13 @@ sealed interface CsvProblem : CsvContents {
 
     /** More than [CheckInCsv.MAX_CHECK_INS] check-ins. */
     data object TooManyCheckIns : CsvProblem
+
+    /** The file stops after [line] without the [CheckInCsv.END] line: part of it is missing. */
+    data class CutShort(val line: Int) : CsvProblem
+
+    /** The end line, [line], says the file holds [said] check-ins, and it holds [found]. */
+    data class WrongCount(val line: Int, val said: Int, val found: Int) : CsvProblem
+
+    /** [line] has text on it, and comes after the end line. A file is one export. */
+    data class AfterTheEnd(val line: Int) : CsvProblem
 }

@@ -190,29 +190,25 @@ public class CheckInContentProviderTest {
                 provider.getAll());
     }
 
-    // A list is an exported file. Before the app had the duplicate rule, a second tap in the
-    // same minute was saved, and a file from such a database has both: both are to come back.
+    // A list is an exported file, and what was in the database it came from is to come back.
+    // Before the app had the duplicate rule, a second tap in the same minute was saved too: as
+    // the very same moment since 2024, with seconds of its own before that.
     @Test
     public void aListIsNotHeldAgainstItself() {
-        assertEquals(3, provider.saveCheckIns(moments(
-                NINE_AM.withSecond(10), NINE_AM.withSecond(40), NINE_AM.plusMinutes(1))));
+        final List<Instant> list = moments(
+                NINE_AM, NINE_AM, NINE_AM.withHour(12).withSecond(10), NINE_AM.withHour(12).withSecond(40),
+                NINE_AM.plusMinutes(1));
+
+        assertEquals(5, provider.saveCheckIns(list));
 
         assertEquals(
-                Arrays.asList(NINE_AM.plusMinutes(1), NINE_AM.withSecond(40), NINE_AM.withSecond(10)),
+                Arrays.asList(
+                        NINE_AM.withHour(12).withSecond(40), NINE_AM.withHour(12).withSecond(10),
+                        NINE_AM.plusMinutes(1), NINE_AM, NINE_AM),
                 provider.getAll());
         // And once they are saved, the same list is all duplicates
-        assertEquals(0, provider.saveCheckIns(moments(
-                NINE_AM.withSecond(10), NINE_AM.withSecond(40), NINE_AM.plusMinutes(1))));
-    }
-
-    // A file with a line in it twice (two exports pasted together) is not two check-ins
-    @Test
-    public void aListSkipsTheSameMomentASecondTime() {
-        assertEquals(2, provider.saveCheckIns(moments(
-                NINE_AM.withSecond(30), NINE_AM.plusMinutes(1), NINE_AM.withSecond(30), NINE_AM.plusMinutes(1),
-                NINE_AM.withSecond(30))));
-
-        assertEquals(Arrays.asList(NINE_AM.plusMinutes(1), NINE_AM.withSecond(30)), provider.getAll());
+        assertEquals(0, provider.saveCheckIns(list));
+        assertEquals(5, provider.getAll().size());
     }
 
     @Test
