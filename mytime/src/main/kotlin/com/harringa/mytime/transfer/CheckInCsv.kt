@@ -64,7 +64,8 @@ object CheckInCsv {
      * The most check-ins [read] takes on one day, as the reading phone's time zone divides
      * the days. The list shows a day's check-ins in one row, and the app cannot delete any:
      * a file with a day too long to show would leave a list that cannot be shown. No day of
-     * real use comes near this: it is more than three a minute, all day and all night.
+     * real use comes near this: it is more than three a minute, all day and all night. An
+     * import does not leave a day with more than this either, counting what is saved already.
      */
     const val MAX_CHECK_INS_ON_ONE_DAY = 5_000
 

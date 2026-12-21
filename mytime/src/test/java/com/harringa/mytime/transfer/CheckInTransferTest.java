@@ -697,6 +697,63 @@ public class CheckInTransferTest {
         assertEquals(TransferOutcome.ImportTooManyInAll.INSTANCE, importing(export(lines[lines.length - 1])));
     }
 
+    // The limit for a day is on what the day would hold. Ten check-ins saved for a day, and
+    // a file that is itself just under the most for a day, in other minutes of that day:
+    // together too many, and an export of them would be refused as a file.
+    @Test
+    public void anImportDoesNotLeaveADayWithMoreThanAFileMayHoldForADay() {
+        final Instant morning = Instant.parse("2026-01-06T13:00:00Z");
+        final List<Instant> tenSaved = new ArrayList<>();
+        for (int i = 0; i < 10; i++) {
+            tenSaved.add(morning.minusSeconds(60L * (i + 1)));
+        }
+        assertEquals(10, provider.saveCheckIns(tenSaved));
+        final String[] fiveShortOfTheMost = new String[CheckInCsv.MAX_CHECK_INS_ON_ONE_DAY - 5];
+        for (int i = 0; i < fiveShortOfTheMost.length; i++) {
+            fiveShortOfTheMost[i] = morning.plusSeconds(i).toString();
+        }
+
+        assertEquals(
+                new TransferOutcome.ImportTooManyOnOneDay(LocalDate.of(2026, 1, 6)),
+                importing(export(fiveShortOfTheMost)));
+        assertEquals(10, provider.getAll().size());
+
+        // Ten fewer fit: the day is full, and what is exported then goes back in
+        assertEquals(
+                new TransferOutcome.Imported(CheckInCsv.MAX_CHECK_INS_ON_ONE_DAY - 10, 0),
+                importing(export(Arrays.copyOf(fiveShortOfTheMost, CheckInCsv.MAX_CHECK_INS_ON_ONE_DAY - 10))));
+        final List<Instant> fullDay = provider.getAllInstants();
+        assertEquals(CheckInCsv.MAX_CHECK_INS_ON_ONE_DAY, fullDay.size());
+        exportTo(documentToWrite());
+        final String file = text(DocumentsContentResolver.written);
+        startWithAnEmptyDatabase();
+        assertEquals(new TransferOutcome.Imported(CheckInCsv.MAX_CHECK_INS_ON_ONE_DAY, 0), importing(file));
+        assertEquals(fullDay, provider.getAllInstants());
+    }
+
+    // Two files, each well under the most for a day, for the same day
+    @Test
+    public void twoImportsForOneDayDoNotLeaveItWithMoreThanAFileMayHoldForADay() {
+        final String[] first = new String[3_000];
+        final String[] second = new String[3_000];
+        for (int i = 0; i < 3_000; i++) {
+            first[i] = Instant.parse("2026-01-06T13:00:00Z").plusSeconds(i).toString();
+            // From the minute after the first file's last
+            second[i] = Instant.parse("2026-01-06T14:00:00Z").plusSeconds(i).toString();
+        }
+        assertEquals(new TransferOutcome.Imported(3_000, 0), importing(export(first)));
+        final List<Instant> afterTheFirst = provider.getAllInstants();
+
+        assertEquals(new TransferOutcome.ImportTooManyOnOneDay(LocalDate.of(2026, 1, 6)), importing(export(second)));
+
+        assertEquals(afterTheFirst, provider.getAllInstants());
+        // The same file for the day after goes in
+        for (int i = 0; i < 3_000; i++) {
+            second[i] = Instant.parse("2026-01-07T14:00:00Z").plusSeconds(i).toString();
+        }
+        assertEquals(new TransferOutcome.Imported(3_000, 0), importing(export(second)));
+    }
+
     // ---- Addresses that are not a document ----
 
     // The address comes from whichever app answered the request for a file. The content

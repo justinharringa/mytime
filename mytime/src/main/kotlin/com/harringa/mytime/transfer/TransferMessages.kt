@@ -22,6 +22,7 @@ val TransferOutcome.title: Int
         is TransferOutcome.Imported,
         is TransferOutcome.ImportRejected,
         TransferOutcome.ImportTooManyInAll,
+        is TransferOutcome.ImportTooManyOnOneDay,
         TransferOutcome.ImportUnreadable,
         TransferOutcome.ImportNotSaved,
         -> R.string.importTitle
@@ -46,6 +47,14 @@ fun TransferOutcome.describe(resources: Resources): String = when (this) {
     TransferOutcome.ImportTooManyInAll -> resources.nothingImported(
         resources.getQuantityString(
             R.plurals.importTooManyInAll, CheckInCsv.MAX_CHECK_INS, CheckInCsv.MAX_CHECK_INS,
+        ),
+    )
+    is TransferOutcome.ImportTooManyOnOneDay -> resources.nothingImported(
+        resources.getQuantityString(
+            R.plurals.importTooManyOnOneDayInAll,
+            CheckInCsv.MAX_CHECK_INS_ON_ONE_DAY,
+            CheckInCsv.MAX_CHECK_INS_ON_ONE_DAY,
+            day.toString(),
         ),
     )
     TransferOutcome.ImportUnreadable ->

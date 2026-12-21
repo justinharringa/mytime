@@ -2,11 +2,11 @@ package com.harringa.mytime.repository
 
 import android.content.ContentValues
 import android.content.Context
-import android.database.DatabaseUtils
 import android.database.sqlite.SQLiteDatabase
 import android.util.Log
 import androidx.core.database.sqlite.transaction
 import java.time.Instant
+import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.util.TreeSet
@@ -41,32 +41,60 @@ class CheckInContentProvider private constructor(context: Context) {
      * All in one transaction. If anything fails, this throws and none of them is saved.
      */
     fun saveCheckIns(checkIns: List<Instant>): Int =
-        checkNotNull(saveCheckIns(checkIns, atMost = Int.MAX_VALUE))
+        (save(checkIns, limits = null) as SaveResult.Saved).count
 
     /**
-     * As [saveCheckIns], unless it has check-ins to save and that would leave more than
-     * [atMost] saved in all: then it saves none of them and returns null.
+     * As [saveCheckIns], unless that would leave more check-ins saved than [limits] allow:
+     * then it saves none of them, and returns which limit it was.
      */
-    fun saveCheckIns(checkIns: List<Instant>, atMost: Int): Int? = database.transaction {
-        // Read once: a query per check-in would read the whole table (it has no index) for
-        // each line of an imported file
-        val savedBefore = savedMillis()
-        val toSave = checkIns.map { it.toEpochMilli() }
-            .filterNot { savedBefore.hasOneInTheMinuteOf(it) }
-        // Rows, not savedBefore.size: two check-ins saved at the same moment are one there
-        val savedCount = DatabaseUtils.queryNumEntries(this, DatabaseHelper.CHECKIN_TABLE)
-        if (toSave.isNotEmpty() && toSave.size > atMost - savedCount) {
-            Log.d(TAG, "Not saving ${toSave.size} on top of $savedCount: over $atMost")
-            return@transaction null
+    fun saveCheckIns(checkIns: List<Instant>, limits: CheckInLimits): SaveResult =
+        save(checkIns, limits)
+
+    private fun save(checkIns: List<Instant>, limits: CheckInLimits?): SaveResult =
+        database.transaction {
+            // Read once: a query per check-in would read the whole table (it has no index) for
+            // each line of an imported file
+            val saved = savedMillis()
+            val savedBefore = TreeSet(saved)
+            val toSave = checkIns.map { it.toEpochMilli() }
+                .filterNot { savedBefore.hasOneInTheMinuteOf(it) }
+            // Nothing to save is never too much, whatever is saved already
+            if (limits != null && toSave.isNotEmpty()) {
+                // Rows, not savedBefore.size: two saved at the same moment are one there
+                if (toSave.size > limits.inAll - saved.size) {
+                    Log.d(TAG, "Not saving ${toSave.size} on top of ${saved.size}: over ${limits.inAll}")
+                    return@transaction SaveResult.TooManyInAll
+                }
+                val fullDay = firstDayOver(limits.onOneDay, saved, toSave)
+                if (fullDay != null) {
+                    Log.d(TAG, "Not saving ${toSave.size}: over ${limits.onOneDay} on $fullDay")
+                    return@transaction SaveResult.TooManyOnOneDay(fullDay)
+                }
+            }
+            for (millis in toSave) {
+                val contentValues = ContentValues()
+                contentValues.put(DatabaseHelper.CHECKIN_DATETIME, millis)
+                // insert() would only log a failure and carry on
+                insertOrThrow(DatabaseHelper.CHECKIN_TABLE, null, contentValues)
+            }
+            Log.d(TAG, "Saved ${toSave.size}, skipped ${checkIns.size - toSave.size} as duplicates")
+            SaveResult.Saved(toSave.size)
         }
+
+    // The first day, as the phone's time zone divides the days, that would have more than
+    // [most] check-ins with [toSave] on top of [saved]: the days as the list shows them
+    private fun firstDayOver(most: Int, saved: List<Long>, toSave: List<Long>): LocalDate? {
+        val zone = ZoneId.systemDefault()
+        fun dayOf(millis: Long) = Instant.ofEpochMilli(millis).atZone(zone).toLocalDate()
+        val onEachDay = HashMap<LocalDate, Int>()
         for (millis in toSave) {
-            val contentValues = ContentValues()
-            contentValues.put(DatabaseHelper.CHECKIN_DATETIME, millis)
-            // insert() would only log a failure and carry on
-            insertOrThrow(DatabaseHelper.CHECKIN_TABLE, null, contentValues)
+            onEachDay.merge(dayOf(millis), 1, Int::plus)
         }
-        Log.d(TAG, "Saved ${toSave.size}, skipped ${checkIns.size - toSave.size} as duplicates")
-        toSave.size
+        // Only the days that get a check-in can go over
+        for (millis in saved) {
+            onEachDay.computeIfPresent(dayOf(millis)) { _, count -> count + 1 }
+        }
+        return onEachDay.filterValues { it > most }.keys.minOrNull()
     }
 
     // Check-ins are shown and totalled by the minute, so a duplicate is an existing check-in in
@@ -82,8 +110,8 @@ class CheckInContentProvider private constructor(context: Context) {
         return firstFromThere != null && firstFromThere < minuteStartMillis + ONE_MINUTE_IN_MILLIS
     }
 
-    // Sorted, to find the check-ins of one minute without going through them all
-    private fun SQLiteDatabase.savedMillis(): TreeSet<Long> = query(
+    // Every row, so two check-ins saved at the same moment are two
+    private fun SQLiteDatabase.savedMillis(): List<Long> = query(
         DatabaseHelper.CHECKIN_TABLE,
         arrayOf(DatabaseHelper.CHECKIN_DATETIME),
         null,
@@ -92,7 +120,7 @@ class CheckInContentProvider private constructor(context: Context) {
         null,
         null,
     ).use { cursor ->
-        val millis = TreeSet<Long>()
+        val millis = ArrayList<Long>(cursor.count)
         while (cursor.moveToNext()) {
             millis.add(cursor.getLong(0))
         }
@@ -141,4 +169,23 @@ class CheckInContentProvider private constructor(context: Context) {
                 instance = it
             }
     }
+}
+
+/**
+ * The most check-ins an import may leave saved: [inAll], and [onOneDay] for any one day as the
+ * phone's time zone divides the days.
+ */
+data class CheckInLimits(val inAll: Int, val onOneDay: Int)
+
+/** How [CheckInContentProvider.saveCheckIns] with limits ended. */
+sealed interface SaveResult {
+
+    /** [count] of the check-ins were saved. The others were duplicates. */
+    data class Saved(val count: Int) : SaveResult
+
+    /** None was saved: there would have been more in all than the limits allow. */
+    data object TooManyInAll : SaveResult
+
+    /** None was saved: [day] would have had more than the limits allow, and is the first such. */
+    data class TooManyOnOneDay(val day: LocalDate) : SaveResult
 }

@@ -2,7 +2,6 @@ package com.harringa.mytime.repository;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
@@ -25,6 +24,7 @@ import org.robolectric.RobolectricTestRunner;
 
 import java.io.File;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
@@ -247,56 +247,142 @@ public class CheckInContentProviderTest {
         assertEquals(Collections.singletonList(NINE_AM), provider.getAll());
     }
 
-    // ---- No more in all than a number ----
+    // ---- No more than the limits of an import ----
 
     @Test
-    public void aListThatFitsUnderTheMostIsSaved() {
+    public void aListThatFitsUnderTheMostInAllIsSaved() {
         assertTrue(provider.saveCheckIn(NINE_AM));
 
         assertEquals(
-                Integer.valueOf(2),
-                provider.saveCheckIns(moments(NINE_AM.withHour(12), NINE_AM.withHour(17)), 3));
+                new SaveResult.Saved(2),
+                provider.saveCheckIns(moments(NINE_AM.withHour(12), NINE_AM.withHour(17)), inAll(3)));
 
         assertEquals(3, provider.getAll().size());
     }
 
     @Test
-    public void aListThatWouldLeaveMoreThanTheMostIsNotSavedAtAll() {
+    public void aListThatWouldLeaveMoreThanTheMostInAllIsNotSavedAtAll() {
         assertTrue(provider.saveCheckIn(NINE_AM));
 
-        assertNull(provider.saveCheckIns(
-                moments(NINE_AM.withHour(12), NINE_AM.withHour(17), NINE_AM.withHour(18)), 3));
+        assertEquals(
+                SaveResult.TooManyInAll.INSTANCE,
+                provider.saveCheckIns(
+                        moments(NINE_AM.withHour(12), NINE_AM.withHour(17), NINE_AM.withHour(18)), inAll(3)));
 
         assertEquals(Collections.singletonList(NINE_AM), provider.getAll());
-        assertNull(provider.saveCheckIns(moments(NINE_AM.withHour(12)), 0));
-        assertNull(provider.saveCheckIns(moments(NINE_AM.withHour(12)), 1));
+        assertEquals(
+                SaveResult.TooManyInAll.INSTANCE, provider.saveCheckIns(moments(NINE_AM.withHour(12)), inAll(0)));
+        assertEquals(
+                SaveResult.TooManyInAll.INSTANCE, provider.saveCheckIns(moments(NINE_AM.withHour(12)), inAll(1)));
         assertEquals(Collections.singletonList(NINE_AM), provider.getAll());
     }
 
     // What counts is what would be saved, not how long the list is
     @Test
-    public void duplicatesDoNotCountTowardsTheMost() {
+    public void duplicatesDoNotCountTowardsTheLimits() {
         assertTrue(provider.saveCheckIn(NINE_AM));
         assertTrue(provider.saveCheckIn(NINE_AM.withHour(12)));
 
         assertEquals(
-                Integer.valueOf(1),
-                provider.saveCheckIns(moments(NINE_AM, NINE_AM.withHour(12), NINE_AM.withHour(17)), 3));
-        // Nothing to add is never too many, also when the database is over the number already
-        assertEquals(Integer.valueOf(0), provider.saveCheckIns(moments(NINE_AM, NINE_AM.withHour(12)), 1));
-        assertEquals(Integer.valueOf(0), provider.saveCheckIns(Collections.emptyList(), 0));
+                new SaveResult.Saved(1),
+                provider.saveCheckIns(
+                        moments(NINE_AM, NINE_AM.withHour(12), NINE_AM.withHour(17)), new CheckInLimits(3, 3)));
+        // Nothing to add is never too many, also when the database is over a limit already
+        assertEquals(
+                new SaveResult.Saved(0),
+                provider.saveCheckIns(moments(NINE_AM, NINE_AM.withHour(12)), new CheckInLimits(1, 1)));
+        assertEquals(
+                new SaveResult.Saved(0), provider.saveCheckIns(Collections.emptyList(), new CheckInLimits(0, 0)));
 
         assertEquals(3, provider.getAll().size());
     }
 
-    // Two check-ins saved at the same moment, as a double tap once was, are two towards the most
+    // Two check-ins saved at the same moment, as a double tap once was, are two towards a limit
     @Test
-    public void theMostCountsCheckInsNotMoments() {
+    public void theLimitsCountCheckInsNotMoments() {
         assertEquals(3, provider.saveCheckIns(moments(NINE_AM, NINE_AM, NINE_AM)));
 
-        assertNull(provider.saveCheckIns(moments(NINE_AM.withHour(12)), 3));
-        assertEquals(Integer.valueOf(1), provider.saveCheckIns(moments(NINE_AM.withHour(12)), 4));
+        assertEquals(
+                SaveResult.TooManyInAll.INSTANCE, provider.saveCheckIns(moments(NINE_AM.withHour(12)), inAll(3)));
+        assertEquals(
+                new SaveResult.TooManyOnOneDay(NINE_AM.toLocalDate()),
+                provider.saveCheckIns(moments(NINE_AM.withHour(12)), onOneDay(3)));
+        assertEquals(
+                new SaveResult.Saved(1), provider.saveCheckIns(moments(NINE_AM.withHour(12)), new CheckInLimits(4, 4)));
         assertEquals(4, provider.getAll().size());
+    }
+
+    // The limit for a day is on what the day would hold, with what is saved for it already:
+    // the list shows that, whichever file it came in
+    @Test
+    public void aListThatWouldLeaveADayWithMoreThanTheMostIsNotSavedAtAll() {
+        assertEquals(2, provider.saveCheckIns(moments(NINE_AM, NINE_AM.withHour(17))));
+        final List<Instant> twoMoreThatDayAndOneTheNext =
+                moments(NINE_AM.plusDays(1), NINE_AM.withHour(12), NINE_AM.withHour(13));
+
+        assertEquals(
+                new SaveResult.TooManyOnOneDay(NINE_AM.toLocalDate()),
+                provider.saveCheckIns(twoMoreThatDayAndOneTheNext, onOneDay(3)));
+
+        assertEquals(Arrays.asList(NINE_AM.withHour(17), NINE_AM), provider.getAll());
+        assertEquals(new SaveResult.Saved(3), provider.saveCheckIns(twoMoreThatDayAndOneTheNext, onOneDay(4)));
+        assertEquals(5, provider.getAll().size());
+    }
+
+    @Test
+    public void aListAloneCanBeTooMuchForADay() {
+        assertEquals(
+                new SaveResult.TooManyOnOneDay(NINE_AM.toLocalDate()),
+                provider.saveCheckIns(
+                        moments(NINE_AM, NINE_AM.plusMinutes(1), NINE_AM.plusMinutes(2), NINE_AM.plusDays(1)),
+                        onOneDay(2)));
+
+        assertEquals(Collections.emptyList(), provider.getAll());
+    }
+
+    // Check-ins on other days do not count, however many there are: also on a day that has
+    // more than the most already, and gets none
+    @Test
+    public void theMostOnOneDayIsForEachDayOnItsOwn() {
+        assertEquals(5, provider.saveCheckIns(moments(
+                NINE_AM.minusDays(1), NINE_AM.minusDays(1).withHour(12), NINE_AM.minusDays(1).withHour(17),
+                NINE_AM.plusDays(1), NINE_AM)));
+
+        assertEquals(
+                new SaveResult.Saved(3),
+                provider.saveCheckIns(
+                        moments(NINE_AM.withHour(12), NINE_AM.plusDays(1).withHour(12), NINE_AM.plusDays(2)),
+                        onOneDay(2)));
+        assertEquals(8, provider.getAll().size());
+    }
+
+    @Test
+    public void theFirstDayThatWouldBeTooFullIsTheOneNamed() {
+        assertEquals(
+                new SaveResult.TooManyOnOneDay(NINE_AM.minusDays(3).toLocalDate()),
+                provider.saveCheckIns(
+                        moments(
+                                NINE_AM, NINE_AM.plusMinutes(1),
+                                NINE_AM.minusDays(3), NINE_AM.minusDays(3).plusMinutes(1),
+                                NINE_AM.plusDays(2), NINE_AM.plusDays(2).plusMinutes(1)),
+                        onOneDay(1)));
+    }
+
+    // The days are the phone's days, which are the list's rows
+    @Test
+    public void theMostOnOneDayGoesByThePhonesTimeZone() {
+        timeZone.moveTo("America/New_York");
+        // 23:30 and 00:30 in New York, which are 04:30 and 05:30 the same day on UTC
+        final List<Instant> eitherSideOfMidnight =
+                Arrays.asList(Instant.parse("2026-01-06T04:30:00Z"), Instant.parse("2026-01-06T05:30:00Z"));
+
+        assertEquals(new SaveResult.Saved(2), provider.saveCheckIns(eitherSideOfMidnight, onOneDay(1)));
+
+        timeZone.moveTo("UTC");
+        assertEquals(
+                new SaveResult.TooManyOnOneDay(LocalDate.of(2026, 1, 6)),
+                provider.saveCheckIns(
+                        Collections.singletonList(Instant.parse("2026-01-06T12:00:00Z")), onOneDay(2)));
     }
 
     // An import of years of check-ins must not take a table scan per check-in
@@ -411,6 +497,14 @@ public class CheckInContentProviderTest {
         CheckInContentProvider reopened = CheckInContentProvider.getInstance(context);
 
         assertEquals(Collections.singletonList(NINE_AM), reopened.getAll());
+    }
+
+    private static CheckInLimits inAll(int most) {
+        return new CheckInLimits(most, Integer.MAX_VALUE);
+    }
+
+    private static CheckInLimits onOneDay(int most) {
+        return new CheckInLimits(Integer.MAX_VALUE, most);
     }
 
     /** The moment the phone's clock shows {@code localTime}, where the phone is now. */

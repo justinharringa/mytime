@@ -126,6 +126,12 @@ public class TransferMessagesTest {
                         + " and import again." + NOTHING_IMPORTED,
                 describe(TransferOutcome.ImportTooManyInAll.INSTANCE));
         assertEquals("Import check-ins", title(TransferOutcome.ImportTooManyInAll.INSTANCE));
+        assertEquals(
+                "With this file, My Time would hold more than 5,000 check-ins on one day (2026-01-05), which is more"
+                        + " than it can show." + NOTHING_IMPORTED,
+                describe(new TransferOutcome.ImportTooManyOnOneDay(LocalDate.of(2026, 1, 5))));
+        assertEquals(
+                "Import check-ins", title(new TransferOutcome.ImportTooManyOnOneDay(LocalDate.of(2026, 1, 5))));
     }
 
     @Test

@@ -6,8 +6,11 @@ import android.database.sqlite.SQLiteException
 import android.net.Uri
 import android.util.Log
 import com.harringa.mytime.repository.CheckInContentProvider
+import com.harringa.mytime.repository.CheckInLimits
+import com.harringa.mytime.repository.SaveResult
 import java.io.Closeable
 import java.io.IOException
+import java.time.LocalDate
 import java.time.ZoneId
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.withContext
@@ -73,14 +76,17 @@ class CheckInTransfer(
         return when (contents) {
             is CsvProblem -> TransferOutcome.ImportRejected(contents)
             is CsvContents.CheckIns -> try {
-                // No more in all than a file may hold, or the next export could not be imported
-                val added = withContext(databaseDispatcher) {
-                    checkIns.saveCheckIns(contents.checkIns, atMost = CheckInCsv.MAX_CHECK_INS)
+                // With what is saved already, no more than one file may hold, in all and for
+                // any one day: or the next export could not be imported
+                val result = withContext(databaseDispatcher) {
+                    checkIns.saveCheckIns(contents.checkIns, LIMITS)
                 }
-                if (added == null) {
-                    TransferOutcome.ImportTooManyInAll
-                } else {
-                    TransferOutcome.Imported(added, duplicates = contents.checkIns.size - added)
+                when (result) {
+                    is SaveResult.Saved -> TransferOutcome.Imported(
+                        added = result.count, duplicates = contents.checkIns.size - result.count,
+                    )
+                    SaveResult.TooManyInAll -> TransferOutcome.ImportTooManyInAll
+                    is SaveResult.TooManyOnOneDay -> TransferOutcome.ImportTooManyOnOneDay(result.day)
                 }
             } catch (e: SQLiteException) {
                 // saveCheckIns is one transaction, so nothing was saved
@@ -116,6 +122,10 @@ class CheckInTransfer(
 
     private companion object {
         const val TAG = "CheckInTransfer"
+
+        val LIMITS = CheckInLimits(
+            inAll = CheckInCsv.MAX_CHECK_INS, onOneDay = CheckInCsv.MAX_CHECK_INS_ON_ONE_DAY,
+        )
     }
 }
 
@@ -142,6 +152,12 @@ sealed interface TransferOutcome {
      * ([CheckInCsv.MAX_CHECK_INS]). Nothing was imported.
      */
     data object ImportTooManyInAll : TransferOutcome
+
+    /**
+     * With the file's check-ins, [day] would have more than a file may hold for one day
+     * ([CheckInCsv.MAX_CHECK_INS_ON_ONE_DAY]). Nothing was imported.
+     */
+    data class ImportTooManyOnOneDay(val day: LocalDate) : TransferOutcome
 
     /** The file could not be read to its end. Nothing was imported. */
     data object ImportUnreadable : TransferOutcome
