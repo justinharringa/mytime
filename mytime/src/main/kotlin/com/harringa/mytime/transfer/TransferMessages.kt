@@ -17,7 +17,11 @@ private val EXAMPLE_CHECK_IN = LocalDateTime.of(2026, 1, 5, 9, 0)
 @get:StringRes
 val TransferOutcome.title: Int
     get() = when (this) {
-        is TransferOutcome.Exported, TransferOutcome.ExportFailed -> R.string.exportTitle
+        is TransferOutcome.Exported,
+        is TransferOutcome.ExportNotImportable,
+        is TransferOutcome.ExportUnchecked,
+        TransferOutcome.ExportFailed,
+        -> R.string.exportTitle
         is TransferOutcome.NoFilePicker -> if (forExport) R.string.exportTitle else R.string.importTitle
         is TransferOutcome.Imported,
         is TransferOutcome.ImportRejected,
@@ -32,6 +36,12 @@ val TransferOutcome.title: Int
 fun TransferOutcome.describe(resources: Resources): String = when (this) {
     is TransferOutcome.Exported ->
         resources.getQuantityString(R.plurals.exportedCheckIns, checkIns, checkIns)
+    is TransferOutcome.ExportNotImportable -> resources.getString(
+        R.string.exportNotImportable,
+        problem?.describe(resources) ?: resources.getString(R.string.exportDiffers),
+    )
+    is TransferOutcome.ExportUnchecked ->
+        resources.getQuantityString(R.plurals.exportedUnchecked, checkIns, checkIns)
     TransferOutcome.ExportFailed -> resources.getString(R.string.exportFailed)
     is TransferOutcome.Imported ->
         if (added == 0 && duplicates == 0) {

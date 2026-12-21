@@ -14,6 +14,7 @@ import androidx.test.core.app.ApplicationProvider;
 import com.harringa.mytime.repository.CheckInContentProvider;
 import com.harringa.mytime.repository.DatabaseHelper;
 import com.harringa.mytime.testing.Databases;
+import com.harringa.mytime.testing.Documents;
 import com.harringa.mytime.testing.ResetCheckInContentProviderRule;
 import com.harringa.mytime.testing.TimeZoneRule;
 
@@ -106,10 +107,7 @@ public class CheckInTransferTest {
     public void exportWritesEveryCheckInOldestFirst() {
         save(NOON, FIVE_PM, NINE_AM, NINE_AM.plusDays(1), NINE_AM.minusYears(3));
 
-        final ByteArrayOutputStream document = new ByteArrayOutputStream();
-        shadowOf(context.getContentResolver()).registerOutputStream(DOCUMENT, document);
-
-        assertEquals(new TransferOutcome.Exported(5), exportTo(DOCUMENT));
+        assertEquals(new TransferOutcome.Exported(5), exportTo(documentToWrite()));
         assertEquals(
                 export(
                         "2023-01-05T09:00-05:00",
@@ -117,7 +115,7 @@ public class CheckInTransferTest {
                         "2026-01-05T12:00-05:00",
                         "2026-01-05T17:00-05:00",
                         "2026-01-06T09:00-05:00"),
-                text(document));
+                text(DocumentsContentResolver.written));
     }
 
     // Each time with the offset New York had then, and the seconds a check-in has
@@ -138,18 +136,31 @@ public class CheckInTransferTest {
     public void exportGoesToTheDatabaseThreadOnlyToReadTheCheckIns() {
         save(NINE_AM);
         final List<Thread> writers = new ArrayList<>();
-        shadowOf(context.getContentResolver()).registerOutputStream(DOCUMENT, new ByteArrayOutputStream() {
+        final Set<Thread> readers = new HashSet<>();
+        final ByteArrayOutputStream document = new ByteArrayOutputStream() {
             @Override
             public synchronized void write(byte[] bytes, int offset, int length) {
                 writers.add(Thread.currentThread());
                 super.write(bytes, offset, length);
             }
-        });
+        };
+        shadowOf(context.getContentResolver()).registerOutputStream(DOCUMENT, document);
+        shadowOf(context.getContentResolver()).registerInputStreamSupplier(
+                DOCUMENT,
+                () -> new ByteArrayInputStream(document.toByteArray()) {
+                    @Override
+                    public synchronized int read(byte[] bytes, int offset, int length) {
+                        readers.add(Thread.currentThread());
+                        return super.read(bytes, offset, length);
+                    }
+                });
 
         assertEquals(new TransferOutcome.Exported(1), exportTo(DOCUMENT));
 
         assertEquals(1, databaseThread.jobs());
         assertEquals(Collections.singletonList(Thread.currentThread()), writers);
+        // And read back there too
+        assertEquals(Collections.singleton(Thread.currentThread()), readers);
     }
 
     @Test
@@ -204,6 +215,7 @@ public class CheckInTransferTest {
         // As a provider opens a file for "w": from the start, with what it holds left in place
         try (RandomAccessFile opened = new RandomAccessFile(file, "rw")) {
             shadowOf(context.getContentResolver()).registerOutputStream(DOCUMENT, new FileOutputStream(opened.getFD()));
+            shadowOf(context.getContentResolver()).registerInputStreamSupplier(DOCUMENT, () -> reading(file));
 
             assertEquals(new TransferOutcome.Exported(1), exportTo(DOCUMENT));
         }
@@ -229,6 +241,7 @@ public class CheckInTransferTest {
                 return closed.getChannel();
             }
         });
+        shadowOf(context.getContentResolver()).registerInputStreamSupplier(DOCUMENT, () -> reading(file));
 
         assertEquals(new TransferOutcome.Exported(1), exportTo(DOCUMENT));
 
@@ -249,18 +262,144 @@ public class CheckInTransferTest {
     }
 
     @Test
-    public void exportClosesTheDocument() {
+    public void exportClosesTheDocumentAfterWritingItAndAfterReadingItBack() {
         final AtomicBoolean closed = new AtomicBoolean();
-        shadowOf(context.getContentResolver()).registerOutputStream(DOCUMENT, new ByteArrayOutputStream() {
+        final AtomicBoolean closedAfterReadingBack = new AtomicBoolean();
+        final ByteArrayOutputStream document = new ByteArrayOutputStream() {
             @Override
             public void close() {
                 closed.set(true);
             }
-        });
+        };
+        shadowOf(context.getContentResolver()).registerOutputStream(DOCUMENT, document);
+        shadowOf(context.getContentResolver()).registerInputStreamSupplier(
+                DOCUMENT,
+                () -> new ByteArrayInputStream(document.toByteArray()) {
+                    @Override
+                    public void close() {
+                        closedAfterReadingBack.set(true);
+                    }
+                });
 
-        exportTo(DOCUMENT);
+        assertEquals(new TransferOutcome.Exported(0), exportTo(DOCUMENT));
 
         assertTrue(closed.get());
+        assertTrue(closedAfterReadingBack.get());
+    }
+
+    // ---- An export is read back ----
+
+    // What the user is told is an export must be a file the app imports: they find out
+    // otherwise only when they need the backup. Here the provider does not empty a document
+    // ("wt" refused), and the document is not a file that the export can cut short itself: the
+    // end of the older, longer export that was in it stays behind the new one.
+    @Test
+    public void anExportWithTheEndOfAnOlderFileBehindItIsNotCalledAnExport() {
+        save(NINE_AM);
+        DocumentsContentResolver.unsupportedModes.add("wt");
+        final byte[] older = export(
+                "2020-01-01T09:00-05:00", "2020-01-01T12:00-05:00", "2020-01-01T13:00-05:00",
+                "2020-01-01T17:00-05:00").getBytes(StandardCharsets.UTF_8);
+        shadowOf(context.getContentResolver()).registerOutputStream(DOCUMENT, new OutputStream() {
+            private int position;
+
+            @Override
+            public void write(int b) {
+                older[position++] = (byte) b;
+            }
+        });
+        shadowOf(context.getContentResolver())
+                .registerInputStreamSupplier(DOCUMENT, () -> new ByteArrayInputStream(older));
+
+        // Its three lines, and then the last three of the older file
+        assertEquals(new TransferOutcome.ExportNotImportable(new CsvProblem.AfterTheEnd(4)), exportTo(DOCUMENT));
+
+        assertTrue(new String(older, StandardCharsets.UTF_8).startsWith(export("2026-01-05T09:00-05:00") + "2020-"));
+        assertEquals(new TransferOutcome.ImportRejected(new CsvProblem.AfterTheEnd(4)), importFrom(DOCUMENT));
+    }
+
+    // More check-ins than an import takes cannot come in by an import, only by hand, one a
+    // minute. If they did, the user is not told that the file is a backup.
+    @Test(timeout = 120_000)
+    public void anExportOfMoreCheckInsThanAnImportTakesIsNotCalledAnExport() {
+        final List<Instant> oneTooMany = new ArrayList<>(CheckInCsv.MAX_CHECK_INS + 1);
+        for (int i = 0; i <= CheckInCsv.MAX_CHECK_INS; i++) {
+            oneTooMany.add(Instant.parse("2000-01-01T00:00:00Z").plusSeconds(60L * i));
+        }
+        assertEquals(CheckInCsv.MAX_CHECK_INS + 1, provider.saveCheckIns(oneTooMany));
+
+        assertEquals(
+                new TransferOutcome.ExportNotImportable(CsvProblem.TooManyCheckIns.INSTANCE),
+                exportTo(documentToWrite()));
+
+        // One fewer is an export
+        startWithAnEmptyDatabase();
+        assertEquals(CheckInCsv.MAX_CHECK_INS, provider.saveCheckIns(oneTooMany.subList(1, oneTooMany.size())));
+        assertEquals(new TransferOutcome.Exported(CheckInCsv.MAX_CHECK_INS), exportTo(documentToWrite()));
+    }
+
+    // The days are the phone's: these are one evening in New York, and two days on UTC
+    @Test
+    public void anExportOfADayWithMoreCheckInsThanAnImportTakesIsNotCalledAnExport() {
+        final List<Instant> oneTooManyOnOneDay = new ArrayList<>();
+        for (int i = 0; i <= CheckInCsv.MAX_CHECK_INS_ON_ONE_DAY; i++) {
+            oneTooManyOnOneDay.add(Instant.parse("2026-01-06T23:30:00Z").plusSeconds(i));
+        }
+        assertEquals(CheckInCsv.MAX_CHECK_INS_ON_ONE_DAY + 1, provider.saveCheckIns(oneTooManyOnOneDay));
+
+        assertEquals(
+                new TransferOutcome.ExportNotImportable(new CsvProblem.TooManyOnOneDay(
+                        CheckInCsv.MAX_CHECK_INS_ON_ONE_DAY + 2, LocalDate.of(2026, 1, 6))),
+                exportTo(documentToWrite()));
+    }
+
+    // A provider that stores something other than what it was given
+    @Test
+    public void anExportThatReadsBackAsOtherCheckInsIsNotCalledAnExport() {
+        save(NINE_AM, FIVE_PM);
+        shadowOf(context.getContentResolver()).registerOutputStream(DOCUMENT, new ByteArrayOutputStream());
+
+        for (String stored : Arrays.asList(
+                // One short, one more, another time, another order
+                export("2026-01-05T09:00-05:00"),
+                export("2026-01-05T09:00-05:00", "2026-01-05T17:00-05:00", "2026-01-06T09:00-05:00"),
+                export("2026-01-05T09:00-05:00", "2026-01-05T17:01-05:00"),
+                export("2026-01-05T17:00-05:00", "2026-01-05T09:00-05:00"))) {
+            shadowOf(context.getContentResolver()).registerInputStreamSupplier(
+                    DOCUMENT, () -> new ByteArrayInputStream(stored.getBytes(StandardCharsets.UTF_8)));
+
+            assertEquals(stored, new TransferOutcome.ExportNotImportable(null), exportTo(DOCUMENT));
+        }
+        // And nothing at all
+        shadowOf(context.getContentResolver())
+                .registerInputStreamSupplier(DOCUMENT, () -> new ByteArrayInputStream(new byte[0]));
+        assertEquals(new TransferOutcome.ExportNotImportable(CsvProblem.Empty.INSTANCE), exportTo(DOCUMENT));
+    }
+
+    // Written, as far as anyone can tell. The user is told that it was not checked.
+    @Test
+    public void anExportThatCannotBeReadBackSaysSo() {
+        save(NINE_AM, FIVE_PM);
+        shadowOf(context.getContentResolver()).registerOutputStream(DOCUMENT, new ByteArrayOutputStream());
+
+        DocumentsContentResolver.readsNothing = true;
+        assertEquals(new TransferOutcome.ExportUnchecked(2), exportTo(DOCUMENT));
+
+        DocumentsContentResolver.readsNothing = false;
+        DocumentsContentResolver.readFailure = new SecurityException("the document is write-only");
+        assertEquals(new TransferOutcome.ExportUnchecked(2), exportTo(DOCUMENT));
+
+        DocumentsContentResolver.readFailure = new FileNotFoundException("the upload is not there yet");
+        assertEquals(new TransferOutcome.ExportUnchecked(2), exportTo(DOCUMENT));
+
+        DocumentsContentResolver.readFailure = null;
+        shadowOf(context.getContentResolver()).registerInputStreamSupplier(DOCUMENT, () -> new InputStream() {
+            @Override
+            public int read() throws IOException {
+                throw new IOException("the connection was lost");
+            }
+        });
+        assertEquals(new TransferOutcome.ExportUnchecked(2), exportTo(DOCUMENT));
     }
 
     @Test
@@ -921,9 +1060,16 @@ public class CheckInTransferTest {
 
     /** A document that takes what is written to it into {@link DocumentsContentResolver#written}. */
     private Uri documentToWrite() {
-        DocumentsContentResolver.written = new ByteArrayOutputStream();
-        shadowOf(context.getContentResolver()).registerOutputStream(DOCUMENT, DocumentsContentResolver.written);
+        DocumentsContentResolver.written = Documents.writable(context, DOCUMENT);
         return DOCUMENT;
+    }
+
+    private static InputStream reading(File file) {
+        try {
+            return new FileInputStream(file);
+        } catch (FileNotFoundException e) {
+            throw new AssertionError(e);
+        }
     }
 
     private static String text(ByteArrayOutputStream document) {
@@ -960,6 +1106,9 @@ public class CheckInTransferTest {
 
         static Exception failure;
         static boolean opensNothing;
+        /** As {@link #failure} and {@link #opensNothing}, for opening a document to read only. */
+        static Exception readFailure;
+        static boolean readsNothing;
         /** The modes that are refused, as a provider that does not know them refuses them. */
         static final Set<String> unsupportedModes = new HashSet<>();
         /** Every mode a document was asked to be opened for writing in, and the last of them. */
@@ -970,6 +1119,8 @@ public class CheckInTransferTest {
         static void forget() {
             failure = null;
             opensNothing = false;
+            readFailure = null;
+            readsNothing = false;
             unsupportedModes.clear();
             outputModes.clear();
             outputMode = null;
@@ -980,7 +1131,13 @@ public class CheckInTransferTest {
         @Override
         protected InputStream openInputStream(Uri uri) throws FileNotFoundException {
             failIfAsked();
-            return opensNothing ? null : super.openInputStream(uri);
+            if (readFailure instanceof FileNotFoundException) {
+                throw (FileNotFoundException) readFailure;
+            }
+            if (readFailure != null) {
+                throw (RuntimeException) readFailure;
+            }
+            return opensNothing || readsNothing ? null : super.openInputStream(uri);
         }
 
         @Implementation

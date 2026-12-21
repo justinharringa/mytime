@@ -12,6 +12,7 @@ import java.io.Closeable
 import java.io.FileOutputStream
 import java.io.IOException
 import java.io.OutputStream
+import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import kotlinx.coroutines.CoroutineDispatcher
@@ -49,13 +50,39 @@ class CheckInTransfer(
             Log.e(TAG, "Could not read the check-ins to export", e)
             return TransferOutcome.ExportFailed
         }
+        val zone = ZoneId.systemDefault()
         val output = openToReplace(document) ?: return TransferOutcome.ExportFailed
-        return try {
-            output.use { CheckInCsv.write(oldestFirst, ZoneId.systemDefault(), it) }
-            TransferOutcome.Exported(oldestFirst.size)
+        try {
+            output.use { CheckInCsv.write(oldestFirst, zone, it) }
         } catch (e: IOException) {
             Log.w(TAG, "Could not write the export", e)
-            TransferOutcome.ExportFailed
+            return TransferOutcome.ExportFailed
+        }
+        return readBack(document, oldestFirst, zone)
+    }
+
+    // An export is only as good as the import it allows, and the user finds out which when
+    // they need the backup. So the document is read back the way an import reads it, and the
+    // export is only called one if that gives the check-ins that were written. It may not:
+    // the end of an older, longer file was left behind them; there are more of them, in all
+    // or on one day, than an import takes; the provider stored something else.
+    private fun readBack(document: Uri, written: List<Instant>, zone: ZoneId): TransferOutcome {
+        val input = open(document, contentResolver::openInputStream)
+            ?: return TransferOutcome.ExportUnchecked(written.size)
+        val contents = try {
+            input.use { CheckInCsv.read(it, zone) }
+        } catch (e: IOException) {
+            Log.w(TAG, "Could not read the export back", e)
+            return TransferOutcome.ExportUnchecked(written.size)
+        }
+        return when (contents) {
+            is CsvProblem -> TransferOutcome.ExportNotImportable(contents)
+            is CsvContents.CheckIns ->
+                if (contents.checkIns == written) {
+                    TransferOutcome.Exported(written.size)
+                } else {
+                    TransferOutcome.ExportNotImportable(problem = null)
+                }
         }
     }
 
@@ -148,8 +175,21 @@ class CheckInTransfer(
 /** How an export or an import ended. */
 sealed interface TransferOutcome {
 
-    /** The document now holds every check-in: [checkIns] of them. */
+    /**
+     * The document now holds every check-in, [checkIns] of them, and read back as an import
+     * would read it, it gives them all.
+     */
     data class Exported(val checkIns: Int) : TransferOutcome
+
+    /**
+     * The document was written, but read back, it is not a file an import would take the
+     * check-ins from: because of [problem], or, if that is null, because it reads as other
+     * check-ins than were written.
+     */
+    data class ExportNotImportable(val problem: CsvProblem?) : TransferOutcome
+
+    /** The [checkIns] check-ins were written, but the document could not be read back. */
+    data class ExportUnchecked(val checkIns: Int) : TransferOutcome
 
     /** The document could not be written. It may hold part of an export. */
     data object ExportFailed : TransferOutcome

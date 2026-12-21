@@ -35,6 +35,14 @@
         <item quantity="one">Exported %d check-in</item>
         <item quantity="other">Exported %d check-ins</item>
     </plurals>
+    <!-- After an export, the app reads the file back as an import would. %1$s is one of the
+         sentences an import gives for a file it does not take, or exportDiffers. -->
+    <string name="exportNotImportable">The check-ins were written to the file, but My Time could not import that file again, so do not rely on it. %1$s</string>
+    <string name="exportDiffers">Read back, it does not hold the check-ins that were written to it.</string>
+    <plurals name="exportedUnchecked">
+        <item quantity="one">Exported %d check-in, but the file could not be read back to check that it can be imported again.</item>
+        <item quantity="other">Exported %d check-ins, but the file could not be read back to check that it can be imported again.</item>
+    </plurals>
     <string name="exportFailed">The check-ins could not be written to the file. The file may be empty or incomplete, so do not rely on it. Export again.</string>
     <!-- %1$s is importedCheckIns and %2$s skippedDuplicates: "Imported 42 check-ins, skipped 3
          duplicates" -->

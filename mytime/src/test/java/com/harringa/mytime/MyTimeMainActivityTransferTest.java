@@ -27,6 +27,7 @@ import androidx.test.core.app.ActivityScenario;
 import androidx.test.core.app.ApplicationProvider;
 
 import com.harringa.mytime.repository.CheckInContentProvider;
+import com.harringa.mytime.testing.Documents;
 import com.harringa.mytime.testing.ResetCheckInContentProviderRule;
 import com.harringa.mytime.testing.TimeZoneRule;
 import com.harringa.mytime.transfer.TransferOutcome;
@@ -169,8 +170,7 @@ public class MyTimeMainActivityTransferTest {
 
     @Test
     public void exportWritesTheCheckInsToTheChosenDocumentAndSaysHowMany() {
-        final ByteArrayOutputStream document = new ByteArrayOutputStream();
-        shadowOf(context.getContentResolver()).registerOutputStream(DOCUMENT, document);
+        final ByteArrayOutputStream document = Documents.writable(context, DOCUMENT);
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
             returnFromPicker(scenario, choose(scenario, R.id.action_export), DOCUMENT);
 
@@ -198,6 +198,26 @@ public class MyTimeMainActivityTransferTest {
             waitForListRows(scenario, 1);
             assertNull(ShadowAlertDialog.getLatestAlertDialog());
             assertEquals(0, document.size());
+        }
+    }
+
+    // The export reads its file back. Here what comes back is half of it.
+    @Test
+    public void anExportThatCouldNotBeImportedAgainSaysNotToRelyOnTheFile() {
+        shadowOf(context.getContentResolver()).registerOutputStream(DOCUMENT, new ByteArrayOutputStream());
+        shadowOf(context.getContentResolver()).registerInputStreamSupplier(
+                DOCUMENT,
+                () -> new ByteArrayInputStream((HEADER + "2026-01-05T09:00-05:00\r\n").getBytes(StandardCharsets.UTF_8)));
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            returnFromPicker(scenario, choose(scenario, R.id.action_export), DOCUMENT);
+
+            final AlertDialog message = waitForMessage();
+            assertEquals("Export check-ins", shadowOf(message).getTitle().toString());
+            assertEquals(
+                    "The check-ins were written to the file, but My Time could not import that file again, so do"
+                            + " not rely on it. The file stops after line 2, before the last line of an export, so"
+                            + " part of it is missing.",
+                    shadowOf(message).getMessage().toString());
         }
     }
 

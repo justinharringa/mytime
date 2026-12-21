@@ -31,6 +31,7 @@ import androidx.test.core.app.ApplicationProvider;
 
 import com.harringa.mytime.repository.CheckInContentProvider;
 import com.harringa.mytime.testing.Databases;
+import com.harringa.mytime.testing.Documents;
 import com.harringa.mytime.testing.ResetCheckInContentProviderRule;
 
 import org.junit.Before;
@@ -46,7 +47,6 @@ import org.robolectric.shadows.ShadowSystemClock;
 import org.robolectric.shadows.ShadowToast;
 
 import java.io.ByteArrayInputStream;
-import java.io.ByteArrayOutputStream;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.LocalDate;
@@ -272,8 +272,7 @@ public class MyTimeMainActivityTest {
     // Choosing a file is not leaving the app, however the visit to the picker ends.
     @Test
     public void pickedTimeIsStillThereAfterAnExport() {
-        shadowOf(ApplicationProvider.getApplicationContext().getContentResolver())
-                .registerOutputStream(DOCUMENT, new ByteArrayOutputStream());
+        Documents.writable(ApplicationProvider.getApplicationContext(), DOCUMENT);
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
             final int pickedHour = pickAnHourThatIsNotNow(scenario);
 

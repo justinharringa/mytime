@@ -50,6 +50,36 @@ public class TransferMessagesTest {
                 describe(new TransferOutcome.Imported(0, 0)));
     }
 
+    // The export read its file back, and it is not one that an import takes
+    @Test
+    public void anExportThatCouldNotBeImportedAgainSaysNotToRelyOnItAndWhy() {
+        assertEquals(
+                "The check-ins were written to the file, but My Time could not import that file again, so do not"
+                        + " rely on it. Line 4 comes after the last line of the export. A file can hold one export"
+                        + " only.",
+                describe(new TransferOutcome.ExportNotImportable(new CsvProblem.AfterTheEnd(4))));
+        assertEquals(
+                "The check-ins were written to the file, but My Time could not import that file again, so do not"
+                        + " rely on it. The file has more than 100,000 check-ins.",
+                describe(new TransferOutcome.ExportNotImportable(CsvProblem.TooManyCheckIns.INSTANCE)));
+        assertEquals(
+                "The check-ins were written to the file, but My Time could not import that file again, so do not"
+                        + " rely on it. Read back, it does not hold the check-ins that were written to it.",
+                describe(new TransferOutcome.ExportNotImportable(null)));
+        assertEquals("Export check-ins", title(new TransferOutcome.ExportNotImportable(null)));
+    }
+
+    @Test
+    public void anExportThatCouldNotBeReadBackSaysThatItWasNotChecked() {
+        assertEquals(
+                "Exported 42 check-ins, but the file could not be read back to check that it can be imported again.",
+                describe(new TransferOutcome.ExportUnchecked(42)));
+        assertEquals(
+                "Exported 1 check-in, but the file could not be read back to check that it can be imported again.",
+                describe(new TransferOutcome.ExportUnchecked(1)));
+        assertEquals("Export check-ins", title(new TransferOutcome.ExportUnchecked(42)));
+    }
+
     @Test
     public void aFailedExportWarnsAgainstRelyingOnTheFile() {
         assertEquals(
