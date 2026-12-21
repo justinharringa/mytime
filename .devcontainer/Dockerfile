@@ -4,7 +4,7 @@
 # The JDK matches `java-version` and `distribution` in
 # .github/workflows/android-build.yml (Temurin 25). renovate.json groups this
 # image with that setting so they are bumped in one PR.
-ARG JDK_IMAGE=eclipse-temurin:25-jdk-noble@sha256:0538ad255ad3893e3598b0b46f0314ae258481d483428c28f0ec3743602ac210
+ARG JDK_IMAGE=eclipse-temurin:25-jdk-noble@sha256:4b8048a40721206a8880e8cd3a6a699fb3d94be4afb5c8ff587bbd8b303149a1
 
 # ---- Stage 1: fetch the Android SDK packages --------------------------------
 # sdkmanager is only needed to install the packages, so it stays in this stage.
