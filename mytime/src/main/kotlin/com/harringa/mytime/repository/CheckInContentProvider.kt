@@ -9,6 +9,7 @@ import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.temporal.ChronoUnit
+import java.util.TreeSet
 
 /**
  * The saved check-ins. There is one instance per process, shared by every activity instance, so
@@ -25,43 +26,63 @@ class CheckInContentProvider private constructor(context: Context) {
     /** Saves [checkIn], unless its minute already has one. Returns whether it was saved. */
     fun saveCheckIn(checkIn: LocalDateTime): Boolean {
         Log.d(TAG, "saveCheckIn()")
+        return saveCheckIns(listOf(checkIn)) == 1
+    }
 
-        // Skip a second check-in for a minute that already has one
-        if (isDuplicateCheckIn(checkIn)) {
-            Log.d(TAG, "Duplicate check-in detected, skipping")
-            return false
+    /**
+     * Saves each of [checkIns] whose minute does not have a check-in yet, going through them in
+     * the order given, and returns how many it saved. Only ever adds: no saved check-in is
+     * changed or removed.
+     *
+     * All in one transaction. If anything fails, this throws and none of them is saved.
+     */
+    fun saveCheckIns(checkIns: List<LocalDateTime>): Int = database.transaction {
+        // Read once, and kept up to date below: a query per check-in would read the whole
+        // table (it has no index) for each line of an imported file
+        val savedMillis = savedMillis()
+        var saved = 0
+        for (checkIn in checkIns) {
+            // Skip a second check-in for a minute that already has one
+            if (savedMillis.hasOneInTheMinuteOf(checkIn)) {
+                continue
+            }
+            val millis = checkIn.toEpochMilli()
+            val contentValues = ContentValues()
+            contentValues.put(DatabaseHelper.CHECKIN_DATETIME, millis)
+            // insert() would only log a failure and carry on
+            insertOrThrow(DatabaseHelper.CHECKIN_TABLE, null, contentValues)
+            savedMillis += millis
+            saved++
         }
-
-        val millis = checkIn.toEpochMilli()
-        val contentValues = ContentValues()
-        contentValues.put(DatabaseHelper.CHECKIN_DATETIME, millis)
-        Log.d(TAG, "millis: $millis")
-        Log.d(TAG, "date: ${checkIn.year}-${checkIn.monthValue}-${checkIn.dayOfMonth}")
-
-        database.transaction {
-            insert(DatabaseHelper.CHECKIN_TABLE, null, contentValues)
-        }
-        return true
+        Log.d(TAG, "Saved $saved, skipped ${checkIns.size - saved} as duplicates")
+        saved
     }
 
     // Check-ins are shown and totalled by the minute, so a duplicate is an existing check-in in
     // the same minute. Match the whole minute rather than the exact time, because older versions
     // of the app saved seconds as well. The next minute is a real check-in (in at 09:00, out at
     // 09:01), and dropping it would flip the in/out pairing for the rest of the day.
-    private fun isDuplicateCheckIn(checkIn: LocalDateTime): Boolean {
+    private fun TreeSet<Long>.hasOneInTheMinuteOf(checkIn: LocalDateTime): Boolean {
         val minuteStartMillis = checkIn.truncatedTo(ChronoUnit.MINUTES).toEpochMilli()
-        return database.query(
-            DatabaseHelper.CHECKIN_TABLE,
-            arrayOf(DatabaseHelper.CHECKIN_ID),
-            "${DatabaseHelper.CHECKIN_DATETIME} >= ? AND ${DatabaseHelper.CHECKIN_DATETIME} < ?",
-            arrayOf(
-                minuteStartMillis.toString(),
-                (minuteStartMillis + ONE_MINUTE_IN_MILLIS).toString(),
-            ),
-            null,
-            null,
-            null,
-        ).use { cursor -> cursor.count > 0 }
+        val firstFromThere = ceiling(minuteStartMillis)
+        return firstFromThere != null && firstFromThere < minuteStartMillis + ONE_MINUTE_IN_MILLIS
+    }
+
+    // Sorted, to find the check-ins of one minute without going through them all
+    private fun SQLiteDatabase.savedMillis(): TreeSet<Long> = query(
+        DatabaseHelper.CHECKIN_TABLE,
+        arrayOf(DatabaseHelper.CHECKIN_DATETIME),
+        null,
+        null,
+        null,
+        null,
+        null,
+    ).use { cursor ->
+        val millis = TreeSet<Long>()
+        while (cursor.moveToNext()) {
+            millis.add(cursor.getLong(0))
+        }
+        millis
     }
 
     /** Every check-in, newest first. */

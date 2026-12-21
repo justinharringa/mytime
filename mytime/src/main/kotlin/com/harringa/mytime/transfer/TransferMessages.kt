@@ -1,0 +1,71 @@
+package com.harringa.mytime.transfer
+
+import android.content.res.Resources
+import androidx.annotation.StringRes
+import com.harringa.mytime.R
+import java.time.LocalDateTime
+
+// As much of a line that is not a check-in as the message quotes
+private const val QUOTED_LENGTH = 40
+
+// Shown to say what a check-in in the file looks like, written as an export writes it
+private val EXAMPLE_CHECK_IN = LocalDateTime.of(2026, 1, 5, 9, 0)
+
+/** The title for the message about this outcome: the menu entry that led to it. */
+@get:StringRes
+val TransferOutcome.title: Int
+    get() = when (this) {
+        is TransferOutcome.Exported, TransferOutcome.ExportFailed -> R.string.exportTitle
+        is TransferOutcome.NoFilePicker -> if (forExport) R.string.exportTitle else R.string.importTitle
+        is TransferOutcome.Imported,
+        is TransferOutcome.ImportRejected,
+        TransferOutcome.ImportUnreadable,
+        TransferOutcome.ImportNotSaved,
+        -> R.string.importTitle
+    }
+
+/** What to tell the user about this outcome. */
+fun TransferOutcome.describe(resources: Resources): String = when (this) {
+    is TransferOutcome.Exported ->
+        resources.getQuantityString(R.plurals.exportedCheckIns, checkIns, checkIns)
+    TransferOutcome.ExportFailed -> resources.getString(R.string.exportFailed)
+    is TransferOutcome.Imported ->
+        if (added == 0 && duplicates == 0) {
+            resources.getString(R.string.importedNoCheckIns)
+        } else {
+            resources.getString(
+                R.string.importedAndSkipped,
+                resources.getQuantityString(R.plurals.importedCheckIns, added, added),
+                resources.getQuantityString(R.plurals.skippedDuplicates, duplicates, duplicates),
+            )
+        }
+    is TransferOutcome.ImportRejected -> resources.nothingImported(problem.describe(resources))
+    TransferOutcome.ImportUnreadable ->
+        resources.nothingImported(resources.getString(R.string.importUnreadable))
+    TransferOutcome.ImportNotSaved ->
+        resources.nothingImported(resources.getString(R.string.importNotSaved))
+    is TransferOutcome.NoFilePicker -> resources.getString(R.string.noFilePicker)
+}
+
+private fun Resources.nothingImported(why: String): String =
+    getString(R.string.importNothingImported, why)
+
+private fun CsvProblem.describe(resources: Resources): String = when (this) {
+    CsvProblem.Empty -> resources.getString(R.string.importEmptyFile)
+    is CsvProblem.NotAnExport ->
+        resources.getString(R.string.importNotAnExport, line.toString(), CheckInCsv.HEADER)
+    is CsvProblem.NewerFormat -> resources.getString(R.string.importNewerFormat, version)
+    is CsvProblem.NotACheckIn -> resources.getString(
+        R.string.importNotACheckIn, line.toString(), quoted(text), EXAMPLE_CHECK_IN.toString(),
+    )
+    is CsvProblem.LineTooLong -> resources.getString(R.string.importLineTooLong, line.toString())
+    CsvProblem.TooManyCheckIns -> resources.getQuantityString(
+        R.plurals.importTooManyCheckIns, CheckInCsv.MAX_CHECK_INS, CheckInCsv.MAX_CHECK_INS,
+    )
+}
+
+// The line may be anything at all: keep the message short and on one line
+private fun quoted(text: String): String {
+    val shown = if (text.length > QUOTED_LENGTH) text.take(QUOTED_LENGTH) + "…" else text
+    return shown.map { if (it.isISOControl()) ' ' else it }.joinToString("")
+}

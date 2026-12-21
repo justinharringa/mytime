@@ -7,8 +7,29 @@ A simple Android time tracking application built with Kotlin.
 - Time tracking and check-in functionality
 - List view of check-ins grouped by date
 - Simple UI built from standard Android widgets
+- Export and import (in the menu): every check-in to a CSV file you choose, and back. See [Export and import](#export-and-import)
 - About screen (in the menu): version, licence, a link to this repository, and the open-source licences of the libraries in the app
 - Runs on Android 8.0+ (API 26)
+
+## Export and import
+
+**Export check-ins** in the menu writes every check-in to a file, in a place and under a name you choose in Android's file picker (it suggests `mytime-2026-01-05.csv`, with the day's date). **Import check-ins** reads such a file back. Both go through the Storage Access Framework, so the app asks for no storage permission and only ever sees the one file you pick.
+
+The file is UTF-8 text with one value per line: a header that names the format and its version, then one check-in per line, oldest first, as an ISO-8601 local date-time. A spreadsheet opens it as a single column.
+
+```
+mytime-check-ins-v1
+2026-01-05T09:00
+2026-01-05T17:30
+```
+
+- Times are local times, as the app shows them; the file has no time zone. A check-in saved with seconds by an old version of the app keeps them (`2026-01-05T09:00:30`).
+- An import only adds. It never changes or removes a check-in, and it skips a check-in in a minute that already has one (the same rule as a second tap on **Check In**), so importing a file twice adds nothing. The message afterwards says how many were added and how many skipped.
+- The whole file is checked before anything is saved. If any line is wrong, nothing is imported and the message names the line.
+- Also read: a byte order mark, Windows, Unix or old Mac line endings, blank lines, spaces around a value, a value in double quotes, and seconds that are zero. Not read: anything else on a line, such as a second column, a time zone, or a date written another way.
+- A file may hold up to 100,000 check-ins.
+
+The format is `CheckInCsv` in `mytime/src/main/kotlin/com/harringa/mytime/transfer/`. A change to what a line means takes the next version number in the header, which this version of the app answers with "update the app" rather than a guess.
 
 ## Build Requirements
 

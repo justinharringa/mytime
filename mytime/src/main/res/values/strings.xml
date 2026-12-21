@@ -26,6 +26,47 @@
         <item quantity="other">%d minutes</item>
     </plurals>
 
+    <!-- Export and import. The two menu entries, which are also the titles of the messages
+         that say how an export or import went. -->
+    <string name="exportTitle">Export check-ins</string>
+    <string name="importTitle">Import check-ins</string>
+    <plurals name="exportedCheckIns">
+        <item quantity="one">Exported %d check-in</item>
+        <item quantity="other">Exported %d check-ins</item>
+    </plurals>
+    <string name="exportFailed">The check-ins could not be written to the file. The file may be empty or incomplete, so do not rely on it. Export again.</string>
+    <!-- %1$s is importedCheckIns and %2$s skippedDuplicates: "Imported 42 check-ins, skipped 3
+         duplicates" -->
+    <string name="importedAndSkipped">%1$s, %2$s</string>
+    <plurals name="importedCheckIns">
+        <item quantity="one">Imported %d check-in</item>
+        <item quantity="other">Imported %d check-ins</item>
+    </plurals>
+    <plurals name="skippedDuplicates">
+        <item quantity="one">skipped %d duplicate</item>
+        <item quantity="other">skipped %d duplicates</item>
+    </plurals>
+    <string name="importedNoCheckIns">The file has no check-ins in it, so there was nothing to import.</string>
+    <!-- %1$s is one of the sentences below, which says what is wrong with the file -->
+    <string name="importNothingImported">%1$s Nothing was imported, and your check-ins are unchanged.</string>
+    <string name="importEmptyFile">The file is empty.</string>
+    <!-- %1$s is a line number, and %2$s the first line of an exported file -->
+    <string name="importNotAnExport">This is not a file exported from My Time. Line %1$s should read %2$s.</string>
+    <!-- %1$s is a version number, such as 2 -->
+    <string name="importNewerFormat">This file was exported in a newer format (version %1$s) than this version of My Time can read. Update My Time, then import the file again.</string>
+    <!-- %1$s is a line number, %2$s what that line of the file says, and %3$s a check-in time
+         as the file writes one: 2026-01-05T09:00 -->
+    <string name="importNotACheckIn">Line %1$s is not a check-in time: %2$s. A check-in time looks like %3$s.</string>
+    <string name="importLineTooLong">Line %1$s is too long to be a check-in time.</string>
+    <!-- %,d is the most check-ins a file may hold: 100,000 -->
+    <plurals name="importTooManyCheckIns">
+        <item quantity="one">The file has more than %,d check-in.</item>
+        <item quantity="other">The file has more than %,d check-ins.</item>
+    </plurals>
+    <string name="importUnreadable">The file could not be read.</string>
+    <string name="importNotSaved">The check-ins could not be saved.</string>
+    <string name="noFilePicker">This device has no app for choosing a file.</string>
+
     <!-- The About screen, and the menu entry that opens it -->
     <string name="aboutTitle">About</string>
     <!-- %1$s is the version name, such as 1.2.3, and %2$d the version code, such as 10203 -->

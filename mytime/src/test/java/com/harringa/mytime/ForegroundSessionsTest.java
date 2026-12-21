@@ -3,6 +3,7 @@ package com.harringa.mytime;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertSame;
+import static org.junit.Assert.assertTrue;
 
 import android.app.Application;
 
@@ -13,6 +14,9 @@ import androidx.test.core.app.ApplicationProvider;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
+import org.robolectric.shadows.ShadowSystemClock;
+
+import java.time.Duration;
 
 @RunWith(RobolectricTestRunner.class)
 public class ForegroundSessionsTest {
@@ -109,6 +113,79 @@ public class ForegroundSessionsTest {
             about.moveToState(Lifecycle.State.RESUMED);
 
             assertEquals(session, session());
+        }
+    }
+
+    // The system's file picker is another app's screen. It covers this app's, and brings the
+    // user back with a file: they have not left.
+    @Test
+    public void theSessionGoesOnThroughAScreenOutsideTheAppThatReturnsAResult() {
+        try (ActivityScenario<MyTimeMainActivity> main = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            final String session = session();
+
+            ForegroundSessions.Companion.of(application).leavingForAResult();
+            main.moveToState(Lifecycle.State.CREATED);
+            // Most of the time there is. Not all of it: stopping and starting take some too.
+            ShadowSystemClock.advanceBy(
+                    Duration.ofMillis(ForegroundSessions.RESULT_WAIT_MILLIS).minusSeconds(10));
+            main.moveToState(Lifecycle.State.RESUMED);
+
+            assertEquals(session, session());
+        }
+    }
+
+    // The user can leave from that screen too, and nothing tells the app. The next day, the
+    // screen is still there when they open the app.
+    @Test
+    public void aNewSessionStartsWhenTheResultTakesLongerThanChoosingAFileDoes() {
+        try (ActivityScenario<MyTimeMainActivity> main = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            final String session = session();
+
+            ForegroundSessions.Companion.of(application).leavingForAResult();
+            main.moveToState(Lifecycle.State.CREATED);
+            ShadowSystemClock.advanceBy(Duration.ofMillis(ForegroundSessions.RESULT_WAIT_MILLIS + 1));
+            main.moveToState(Lifecycle.State.RESUMED);
+
+            assertNotEquals(session, session());
+        }
+    }
+
+    @Test
+    public void thereIsTimeToChooseAFileButNotAnHour() {
+        assertTrue(ForegroundSessions.RESULT_WAIT_MILLIS >= Duration.ofMinutes(5).toMillis());
+        assertTrue(ForegroundSessions.RESULT_WAIT_MILLIS < Duration.ofHours(1).toMillis());
+    }
+
+    // Once the user is back, leaving is leaving again
+    @Test
+    public void aNewSessionStartsWhenTheUserLeavesTheAppAfterComingBackWithAResult() {
+        try (ActivityScenario<MyTimeMainActivity> main = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            ForegroundSessions.Companion.of(application).leavingForAResult();
+            main.moveToState(Lifecycle.State.CREATED);
+            main.moveToState(Lifecycle.State.RESUMED);
+            final String session = session();
+
+            main.moveToState(Lifecycle.State.CREATED);
+            main.moveToState(Lifecycle.State.RESUMED);
+
+            assertNotEquals(session, session());
+        }
+    }
+
+    // On a tablet the picker is a window over the app, which is only paused under it
+    @Test
+    public void aNewSessionStartsWhenTheUserLeavesTheAppAfterAResultThatDidNotStopIt() {
+        try (ActivityScenario<MyTimeMainActivity> main = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            final String session = session();
+            ForegroundSessions.Companion.of(application).leavingForAResult();
+            main.moveToState(Lifecycle.State.STARTED);
+            main.moveToState(Lifecycle.State.RESUMED);
+            assertEquals(session, session());
+
+            main.moveToState(Lifecycle.State.CREATED);
+            main.moveToState(Lifecycle.State.RESUMED);
+
+            assertNotEquals(session, session());
         }
     }
 
