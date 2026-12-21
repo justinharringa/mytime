@@ -23,7 +23,7 @@ import java.util.Locale
  * mytime-check-ins-v1
  * 2026-01-05T09:00-05:00
  * 2026-01-05T17:30-05:00
- * mytime-check-ins-end,2
+ * mytime-check-ins-end-2
  * ```
  *
  * The first line is [HEADER], which names the format and its version. The last is [END] and
@@ -44,8 +44,12 @@ object CheckInCsv {
 
     const val HEADER = "mytime-check-ins-v1"
 
-    /** What the last line starts with. The number of check-ins in the file follows it. */
-    const val END = "mytime-check-ins-end"
+    /**
+     * What the last line starts with. The number of check-ins in the file follows it, in the
+     * same value: a second column would make a spreadsheet that saves the file add an empty
+     * one to every other line.
+     */
+    const val END = "mytime-check-ins-end-"
 
     /**
      * The most check-ins [read] returns: an import holds the whole file in memory to check it
@@ -64,8 +68,7 @@ object CheckInCsv {
     // The header of version 2 on, which may be the first of several columns
     private val LATER_HEADER = Regex("mytime-check-ins-v([1-9][0-9]{0,8})")
 
-    // The number on the last line
-    private val COUNT = Regex("[0-9]{1,9}")
+    private val END_LINE = Regex(Regex.escape(END) + "([0-9]{1,9})")
 
     // The years that are written with four digits, as a spreadsheet expects; also far inside
     // what the database can store
@@ -94,7 +97,7 @@ object CheckInCsv {
         for (checkIn in checkIns) {
             writer.append(format(checkIn, zone)).append(LINE_END)
         }
-        writer.append(END).append(',').append(checkIns.size.toString()).append(LINE_END)
+        writer.append(END).append(checkIns.size.toString()).append(LINE_END)
         writer.flush()
     }
 
@@ -143,12 +146,8 @@ object CheckInCsv {
             if (text == null) {
                 return CsvProblem.LineTooLong(line.number)
             }
-            val columns = text.split(',').map { it.trim().unquoted() }
-            if (columns.first() == END) {
-                val count = columns.getOrNull(1)
-                    ?.takeIf { columns.size == 2 && COUNT.matches(it) }
-                    ?.toInt()
-                    ?: return CsvProblem.NotACheckIn(line.number, text)
+            val count = END_LINE.matchEntire(text.unquoted())?.groupValues?.get(1)?.toInt()
+            if (count != null) {
                 if (count != checkIns.size) {
                     return CsvProblem.WrongCount(line.number, said = count, found = checkIns.size)
                 }

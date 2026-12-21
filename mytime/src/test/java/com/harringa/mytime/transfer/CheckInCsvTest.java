@@ -1,6 +1,7 @@
 package com.harringa.mytime.transfer;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
@@ -25,7 +26,7 @@ public class CheckInCsvTest {
     private static final String HEADER = "mytime-check-ins-v1";
 
     // The last line of a file, up to the number of check-ins in it
-    private static final String END = "mytime-check-ins-end,";
+    private static final String END = "mytime-check-ins-end-";
 
     // Where the phone is. Five hours behind UTC in winter, four in summer.
     private static final ZoneId NEW_YORK = ZoneId.of("America/New_York");
@@ -38,7 +39,7 @@ public class CheckInCsvTest {
     @Test
     public void writesTheHeaderThenOneLinePerCheckInInTheOrderGiven() throws IOException {
         assertEquals(
-                HEADER + "\r\n2026-01-05T17:00-05:00\r\n2026-01-05T09:00-05:00\r\nmytime-check-ins-end,2\r\n",
+                HEADER + "\r\n2026-01-05T17:00-05:00\r\n2026-01-05T09:00-05:00\r\nmytime-check-ins-end-2\r\n",
                 written(Arrays.asList(FIVE_PM, NINE_AM)));
     }
 
@@ -100,7 +101,7 @@ public class CheckInCsvTest {
         final String file = written(minutesFrom(1234), NEW_YORK);
 
         assertTrue(file.endsWith("\r\n" + END + "1234\r\n"));
-        assertEquals(END, CheckInCsv.END + ",");
+        assertEquals(END, CheckInCsv.END);
     }
 
     @Test
@@ -243,7 +244,7 @@ public class CheckInCsvTest {
     @Test
     public void acceptsSpacesAroundAValue() throws IOException {
         assertEquals(
-                checkIns(NINE_AM), read("  " + HEADER + " \n\t2026-01-05T09:00  \n " + CheckInCsv.END + " , 1 \n"));
+                checkIns(NINE_AM), read("  " + HEADER + " \n\t2026-01-05T09:00  \n " + END + "1 \n"));
     }
 
     // A spreadsheet may quote every text cell when it saves
@@ -251,7 +252,7 @@ public class CheckInCsvTest {
     public void acceptsValuesInDoubleQuotes() throws IOException {
         assertEquals(
                 checkIns(NINE_AM),
-                read("\"" + HEADER + "\"\n\"2026-01-05T09:00\"\n\"" + CheckInCsv.END + "\",\"1\"\n"));
+                read("\"" + HEADER + "\"\n\"2026-01-05T09:00\"\n\"" + END + "1\"\n"));
     }
 
     // A spreadsheet that took the column for dates may write the seconds out
@@ -467,6 +468,21 @@ public class CheckInCsvTest {
         assertEquals(new CsvProblem.NotACheckIn(2, "\uFFFD\uFFFD"), read(file.toByteArray()));
     }
 
+    // A second column on any line would make a spreadsheet that saves the file add an empty
+    // one to all the others, and the file would no longer be an export
+    @Test
+    public void everyLineOfAnExportIsOneValue() throws IOException {
+        final String file = written(Arrays.asList(NINE_AM.withSecond(30), FIVE_PM));
+
+        for (String line : file.split("\r\n")) {
+            assertFalse(line, line.contains(","));
+            assertFalse(line, line.contains(";"));
+            assertFalse(line, line.contains("\t"));
+            assertFalse(line, line.contains("\""));
+            assertFalse(line, line.contains(" "));
+        }
+    }
+
     // ---- Files that were cut short, or put together ----
 
     // An upload that stopped, a copy that ran out of space: what is there reads as a good
@@ -514,16 +530,19 @@ public class CheckInCsvTest {
     public void anEndLineWithoutACountIsNotACheckIn() throws IOException {
         for (String end : Arrays.asList(
                 "mytime-check-ins-end",
-                "mytime-check-ins-end,",
-                "mytime-check-ins-end,two",
-                "mytime-check-ins-end,-2",
-                "mytime-check-ins-end,2.0",
-                "mytime-check-ins-end,2,",
-                "mytime-check-ins-end,2,2",
-                "mytime-check-ins-end,1234567890",
+                "mytime-check-ins-end-",
+                "mytime-check-ins-end-two",
+                "mytime-check-ins-end--2",
+                "mytime-check-ins-end-2.0",
+                "mytime-check-ins-end-2,",
+                "mytime-check-ins-end-2,2",
+                "mytime-check-ins-end,2",
+                "mytime-check-ins-end-1234567890",
                 "mytime-check-ins-end 2",
+                "mytime-check-ins-end- 2",
                 "mytime-check-ins-en",
-                "mytime-check-ins-ending,2")) {
+                "MYTIME-CHECK-INS-END-2",
+                "mytime-check-ins-ending-2")) {
             assertEquals(
                     end,
                     new CsvProblem.NotACheckIn(4, end),

@@ -15,13 +15,13 @@ A simple Android time tracking application built with Kotlin.
 
 **Export check-ins** in the menu writes every check-in to a file, in a place and under a name you choose in Android's file picker (it suggests `mytime-2026-01-05.csv`, with the day's date). **Import check-ins** reads such a file back. Both go through the Storage Access Framework, so the app asks for no storage permission and only ever sees the one file you pick.
 
-The file is UTF-8 text: a first line that names the format and its version, then one check-in per line, oldest first, as an ISO-8601 date-time with its offset from UTC, then a last line with the number of check-ins. A spreadsheet opens it as one column of times.
+The file is UTF-8 text: a first line that names the format and its version, then one check-in per line, oldest first, as an ISO-8601 date-time with its offset from UTC, then a last line with the number of check-ins. Every line is one value, so a spreadsheet opens the file as one column.
 
 ```
 mytime-check-ins-v1
 2026-01-05T09:00-05:00
 2026-01-05T17:30-05:00
-mytime-check-ins-end,2
+mytime-check-ins-end-2
 ```
 
 - Each check-in is the local time where the export was made, followed by the offset from UTC that time had there. Together they are one moment, which is what the app stores. So a file imported on a phone in another time zone, or after the clocks changed, gives the same check-ins, and the two 01:30s of the night the clocks go back stay two. A check-in saved with seconds by an old version of the app keeps them (`2026-01-05T09:00:30-05:00`).

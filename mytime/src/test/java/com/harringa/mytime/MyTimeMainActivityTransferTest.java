@@ -746,7 +746,7 @@ public class MyTimeMainActivityTransferTest {
         for (String checkIn : checkIns) {
             file.append(checkIn).append("\r\n");
         }
-        return file.append("mytime-check-ins-end,").append(checkIns.length).append("\r\n").toString();
+        return file.append("mytime-check-ins-end-").append(checkIns.length).append("\r\n").toString();
     }
 
     private void registerFile(String file) {

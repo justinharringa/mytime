@@ -498,7 +498,7 @@ public class CheckInTransferTest {
                         + "\"2026-01-05T09:00:00\"\r\n"
                         + "2026-01-05T12:00\r\n"
                         + "2026-01-05T17:00\r\n"
-                        + "\"mytime-check-ins-end\",\"3\"\r\n"
+                        + "\"mytime-check-ins-end-3\"\r\n"
                         + "\r\n"));
 
         assertEquals(Arrays.asList(FIVE_PM, NOON, NINE_AM), provider.getAll());
@@ -553,10 +553,10 @@ public class CheckInTransferTest {
         // Cut short, or put together from two
         assertRejected(new CsvProblem.CutShort(3), HEADER + newCheckIns);
         assertRejected(new CsvProblem.CutShort(1), HEADER);
-        assertRejected(new CsvProblem.WrongCount(4, 3, 2), HEADER + newCheckIns + "mytime-check-ins-end,3\r\n");
+        assertRejected(new CsvProblem.WrongCount(4, 3, 2), HEADER + newCheckIns + "mytime-check-ins-end-3\r\n");
         assertRejected(
                 new CsvProblem.AfterTheEnd(5),
-                HEADER + newCheckIns + "mytime-check-ins-end,2\r\n" + "2026-01-07T09:00\r\n");
+                HEADER + newCheckIns + "mytime-check-ins-end-2\r\n" + "2026-01-07T09:00\r\n");
 
         assertEquals(before, provider.getAll());
     }
@@ -650,7 +650,7 @@ public class CheckInTransferTest {
             checkIns.add(checkIn.toInstant());
             file.append(checkIn.toOffsetDateTime()).append("\r\n");
         }
-        file.append("mytime-check-ins-end,").append(CheckInCsv.MAX_CHECK_INS).append("\r\n");
+        file.append("mytime-check-ins-end-").append(CheckInCsv.MAX_CHECK_INS).append("\r\n");
 
         assertEquals(new TransferOutcome.Imported(CheckInCsv.MAX_CHECK_INS, 0), importing(file.toString()));
 
@@ -717,7 +717,7 @@ public class CheckInTransferTest {
         for (String checkIn : checkIns) {
             file.append(checkIn).append("\r\n");
         }
-        return file.append("mytime-check-ins-end,").append(checkIns.length).append("\r\n").toString();
+        return file.append("mytime-check-ins-end-").append(checkIns.length).append("\r\n").toString();
     }
 
     private TransferOutcome importing(String file) {

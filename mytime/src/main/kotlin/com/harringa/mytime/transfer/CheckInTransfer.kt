@@ -34,7 +34,10 @@ class CheckInTransfer(
     /** Writes every check-in to [document], oldest first, replacing what the document held. */
     suspend fun exportTo(document: Uri): TransferOutcome {
         // Before the document is opened, which empties it: the document may be an older
-        // export the user is replacing, and must not be lost to a database that cannot be read
+        // export the user is replacing, and must not be lost to a database that cannot be read.
+        // The price is small: if the database thread is busy for long and the screen that
+        // picked the document is closed meanwhile, the access to the document may be gone by
+        // the time it is opened. The export then fails, and says so, with the document as it was.
         val oldestFirst = try {
             withContext(databaseDispatcher) { checkIns.getAllInstants() }.asReversed()
         } catch (e: SQLiteException) {
