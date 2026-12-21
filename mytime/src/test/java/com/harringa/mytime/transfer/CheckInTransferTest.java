@@ -1,20 +1,23 @@
 package com.harringa.mytime.transfer;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.robolectric.Shadows.shadowOf;
 
 import android.content.ContentResolver;
 import android.content.Context;
-import android.database.sqlite.SQLiteDatabase;
 import android.net.Uri;
 
 import androidx.test.core.app.ApplicationProvider;
 
 import com.harringa.mytime.repository.CheckInContentProvider;
 import com.harringa.mytime.repository.DatabaseHelper;
+import com.harringa.mytime.testing.Databases;
 import com.harringa.mytime.testing.ResetCheckInContentProviderRule;
+import com.harringa.mytime.testing.TimeZoneRule;
 
+import org.junit.After;
 import org.junit.Before;
 import org.junit.Rule;
 import org.junit.Test;
@@ -27,19 +30,36 @@ import org.robolectric.shadows.ShadowContentResolver;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileNotFoundException;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
+import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.List;
-import java.util.TimeZone;
+import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Function;
+
+import kotlin.coroutines.Continuation;
+import kotlin.coroutines.CoroutineContext;
+import kotlin.coroutines.EmptyCoroutineContext;
+import kotlinx.coroutines.BuildersKt;
+import kotlinx.coroutines.CoroutineDispatcher;
 
 @RunWith(RobolectricTestRunner.class)
 @Config(shadows = CheckInTransferTest.DocumentsContentResolver.class)
@@ -56,7 +76,12 @@ public class CheckInTransferTest {
     @Rule
     public final ResetCheckInContentProviderRule resetProvider = new ResetCheckInContentProviderRule();
 
+    // Five hours behind UTC in winter, four in summer
+    @Rule
+    public final TimeZoneRule timeZone = new TimeZoneRule("America/New_York");
+
     private final Context context = ApplicationProvider.getApplicationContext();
+    private final DatabaseThread databaseThread = new DatabaseThread();
     private CheckInContentProvider provider;
     private CheckInTransfer transfer;
 
@@ -64,7 +89,12 @@ public class CheckInTransferTest {
     public void setUp() {
         DocumentsContentResolver.forget();
         provider = CheckInContentProvider.getInstance(context);
-        transfer = new CheckInTransfer(context, provider);
+        transfer = new CheckInTransfer(context, provider, databaseThread);
+    }
+
+    @After
+    public void stopTheDatabaseThread() {
+        databaseThread.stop();
     }
 
     // ---- Export ----
@@ -76,20 +106,52 @@ public class CheckInTransferTest {
         final ByteArrayOutputStream document = new ByteArrayOutputStream();
         shadowOf(context.getContentResolver()).registerOutputStream(DOCUMENT, document);
 
-        assertEquals(new TransferOutcome.Exported(5), transfer.exportTo(DOCUMENT));
+        assertEquals(new TransferOutcome.Exported(5), exportTo(DOCUMENT));
         assertEquals(
                 HEADER
-                        + "2023-01-05T09:00\r\n"
-                        + "2026-01-05T09:00\r\n"
-                        + "2026-01-05T12:00\r\n"
-                        + "2026-01-05T17:00\r\n"
-                        + "2026-01-06T09:00\r\n",
+                        + "2023-01-05T09:00-05:00\r\n"
+                        + "2026-01-05T09:00-05:00\r\n"
+                        + "2026-01-05T12:00-05:00\r\n"
+                        + "2026-01-05T17:00-05:00\r\n"
+                        + "2026-01-06T09:00-05:00\r\n",
                 text(document));
+    }
+
+    // Each time with the offset New York had then, and the seconds a check-in has
+    @Test
+    public void exportWritesLocalTimesWithTheirOffsets() {
+        save(NINE_AM.withSecond(30), LocalDateTime.of(2026, 7, 6, 9, 0));
+
+        exportTo(documentToWrite());
+
+        assertEquals(
+                HEADER + "2026-01-05T09:00:30-05:00\r\n2026-07-06T09:00-04:00\r\n",
+                text(DocumentsContentResolver.written));
+    }
+
+    // The database is read on its own thread, once, and the document is written on the
+    // caller's, which is one that may wait for a slow document
+    @Test
+    public void exportGoesToTheDatabaseThreadOnlyToReadTheCheckIns() {
+        save(NINE_AM);
+        final List<Thread> writers = new ArrayList<>();
+        shadowOf(context.getContentResolver()).registerOutputStream(DOCUMENT, new ByteArrayOutputStream() {
+            @Override
+            public synchronized void write(byte[] bytes, int offset, int length) {
+                writers.add(Thread.currentThread());
+                super.write(bytes, offset, length);
+            }
+        });
+
+        assertEquals(new TransferOutcome.Exported(1), exportTo(DOCUMENT));
+
+        assertEquals(1, databaseThread.jobs());
+        assertEquals(Collections.singletonList(Thread.currentThread()), writers);
     }
 
     @Test
     public void exportWithoutCheckInsWritesAFileThatCanBeImported() {
-        assertEquals(new TransferOutcome.Exported(0), transfer.exportTo(documentToWrite()));
+        assertEquals(new TransferOutcome.Exported(0), exportTo(documentToWrite()));
 
         assertEquals(HEADER, text(DocumentsContentResolver.written));
         assertEquals(new TransferOutcome.Imported(0, 0), importing(text(DocumentsContentResolver.written)));
@@ -100,7 +162,7 @@ public class CheckInTransferTest {
         save(NINE_AM, NOON.withSecond(30), FIVE_PM);
         final List<LocalDateTime> before = provider.getAll();
 
-        transfer.exportTo(documentToWrite());
+        exportTo(documentToWrite());
 
         assertEquals(before, provider.getAll());
     }
@@ -108,7 +170,7 @@ public class CheckInTransferTest {
     // A document that held a longer export must not keep the end of it
     @Test
     public void exportReplacesWhatTheDocumentHeld() {
-        transfer.exportTo(documentToWrite());
+        exportTo(documentToWrite());
 
         assertEquals("wt", DocumentsContentResolver.outputMode);
     }
@@ -123,7 +185,7 @@ public class CheckInTransferTest {
             }
         });
 
-        transfer.exportTo(DOCUMENT);
+        exportTo(DOCUMENT);
 
         assertTrue(closed.get());
     }
@@ -133,21 +195,21 @@ public class CheckInTransferTest {
         save(NINE_AM);
 
         DocumentsContentResolver.failure = new FileNotFoundException("the document was deleted");
-        assertEquals(TransferOutcome.ExportFailed.INSTANCE, transfer.exportTo(DOCUMENT));
+        assertEquals(TransferOutcome.ExportFailed.INSTANCE, exportTo(DOCUMENT));
 
         // What another app's documents provider throws comes through as it is
         DocumentsContentResolver.failure = new SecurityException("access was withdrawn");
-        assertEquals(TransferOutcome.ExportFailed.INSTANCE, transfer.exportTo(DOCUMENT));
+        assertEquals(TransferOutcome.ExportFailed.INSTANCE, exportTo(DOCUMENT));
 
         DocumentsContentResolver.failure = new IllegalStateException("the provider has a bug");
-        assertEquals(TransferOutcome.ExportFailed.INSTANCE, transfer.exportTo(DOCUMENT));
+        assertEquals(TransferOutcome.ExportFailed.INSTANCE, exportTo(DOCUMENT));
     }
 
     @Test
     public void exportReportsADocumentThatDoesNotOpen() {
         DocumentsContentResolver.opensNothing = true;
 
-        assertEquals(TransferOutcome.ExportFailed.INSTANCE, transfer.exportTo(DOCUMENT));
+        assertEquals(TransferOutcome.ExportFailed.INSTANCE, exportTo(DOCUMENT));
     }
 
     @Test
@@ -160,7 +222,7 @@ public class CheckInTransferTest {
             }
         });
 
-        assertEquals(TransferOutcome.ExportFailed.INSTANCE, transfer.exportTo(DOCUMENT));
+        assertEquals(TransferOutcome.ExportFailed.INSTANCE, exportTo(DOCUMENT));
     }
 
     // Drive, for one, only uploads a document when it is closed
@@ -174,7 +236,7 @@ public class CheckInTransferTest {
             }
         });
 
-        assertEquals(TransferOutcome.ExportFailed.INSTANCE, transfer.exportTo(DOCUMENT));
+        assertEquals(TransferOutcome.ExportFailed.INSTANCE, exportTo(DOCUMENT));
     }
 
     // ---- Export, then import ----
@@ -193,69 +255,115 @@ public class CheckInTransferTest {
                 LocalDateTime.of(2026, 1, 6, 23, 59),
                 LocalDateTime.of(2024, 2, 29, 8, 15),
                 LocalDateTime.of(2013, 12, 31, 18, 45));
-        final List<LocalDateTime> exported = provider.getAll();
+        final List<Instant> exported = provider.getAllInstants();
         assertEquals(8, exported.size());
 
-        assertEquals(new TransferOutcome.Exported(8), transfer.exportTo(documentToWrite()));
+        assertEquals(new TransferOutcome.Exported(8), exportTo(documentToWrite()));
         final String file = text(DocumentsContentResolver.written);
         startWithAnEmptyDatabase();
 
         assertEquals(new TransferOutcome.Imported(8, 0), importing(file));
-        assertEquals(exported, provider.getAll());
+        assertEquals(exported, provider.getAllInstants());
         // And what it exports is the same file again
-        transfer.exportTo(documentToWrite());
+        exportTo(documentToWrite());
         assertEquals(file, text(DocumentsContentResolver.written));
     }
 
-    // Where the clocks change. The file holds local times; the database holds instants.
+    // Where the clocks change. 01:30 on 2 November 2025 comes twice in New York, an hour apart.
     @Test
-    public void theRoundTripIsExactAroundDaylightSavingChanges() {
-        final TimeZone originalZone = TimeZone.getDefault();
-        TimeZone.setDefault(TimeZone.getTimeZone("America/New_York"));
-        try {
-            assertEquals("America/New_York", ZoneId.systemDefault().getId());
-            save(
-                    // 9 March 2025: 02:00 to 03:00 does not exist
-                    LocalDateTime.of(2025, 3, 9, 1, 59),
-                    LocalDateTime.of(2025, 3, 9, 3, 0),
-                    // 2 November 2025: 01:00 to 02:00 happens twice
-                    LocalDateTime.of(2025, 11, 2, 0, 59),
-                    LocalDateTime.of(2025, 11, 2, 1, 30),
-                    LocalDateTime.of(2025, 11, 2, 2, 0));
-            final List<LocalDateTime> exported = provider.getAll();
+    public void theRoundTripIsExactWhereTheClocksChange() {
+        save(
+                // 9 March 2025: 02:00 to 03:00 does not exist
+                LocalDateTime.of(2025, 3, 9, 1, 59),
+                LocalDateTime.of(2025, 3, 9, 3, 0),
+                // 2 November 2025: 01:00 to 02:00 happens twice
+                LocalDateTime.of(2025, 11, 2, 0, 59),
+                LocalDateTime.of(2025, 11, 2, 2, 0));
+        final Instant firstHalfPastOne = Instant.parse("2025-11-02T05:30:00Z");
+        final Instant secondHalfPastOne = Instant.parse("2025-11-02T06:30:00Z");
+        assertEquals(2, provider.saveCheckIns(Arrays.asList(firstHalfPastOne, secondHalfPastOne)));
+        final List<Instant> exported = provider.getAllInstants();
 
-            transfer.exportTo(documentToWrite());
-            final String file = text(DocumentsContentResolver.written);
-            startWithAnEmptyDatabase();
+        exportTo(documentToWrite());
+        final String file = text(DocumentsContentResolver.written);
+        assertTrue(file, file.contains("2025-11-02T01:30-04:00\r\n2025-11-02T01:30-05:00\r\n"));
+        startWithAnEmptyDatabase();
 
-            assertEquals(new TransferOutcome.Imported(5, 0), importing(file));
-            assertEquals(exported, provider.getAll());
-        } finally {
-            TimeZone.setDefault(originalZone);
-        }
+        assertEquals(new TransferOutcome.Imported(6, 0), importing(file));
+        assertEquals(exported, provider.getAllInstants());
+    }
+
+    // A new phone in another country: the check-ins are the same moments there
+    @Test
+    public void theRoundTripIsExactIntoAnotherTimeZone() {
+        save(NINE_AM, NOON.withSecond(30), FIVE_PM, LocalDateTime.of(2026, 7, 6, 9, 0));
+        final List<Instant> exported = provider.getAllInstants();
+        exportTo(documentToWrite());
+        final String file = text(DocumentsContentResolver.written);
+        startWithAnEmptyDatabase();
+
+        timeZone.moveTo("Asia/Kolkata");
+
+        assertEquals(new TransferOutcome.Imported(4, 0), importing(file));
+        assertEquals(exported, provider.getAllInstants());
+        // Shown as the old phone would show them there: 09:00 in New York is 19:30 in Kolkata
+        assertEquals(LocalDateTime.of(2026, 1, 5, 19, 30), provider.getAll().get(3));
+    }
+
+    // The user travels, then imports the export made at home, into the same database. Every
+    // check-in in it is saved already, whatever time it shows as here.
+    @Test
+    public void importingAnExportAfterTheTimeZoneChangedAddsNothing() {
+        save(NINE_AM, NOON.withSecond(30), FIVE_PM);
+        final List<Instant> before = provider.getAllInstants();
+        exportTo(documentToWrite());
+        final String file = text(DocumentsContentResolver.written);
+
+        timeZone.moveTo("America/Los_Angeles");
+
+        assertEquals(new TransferOutcome.Imported(0, 3), importing(file));
+        assertEquals(before, provider.getAllInstants());
+    }
+
+    // Before the app had its duplicate rule, a second tap in the same minute was saved. A
+    // database that old has such pairs, and a backup that dropped one would change that day.
+    @Test
+    public void twoCheckInsInOneMinuteBothComeBack() {
+        assertEquals(3, provider.saveCheckIns(Arrays.asList(
+                moment(NINE_AM.withSecond(10)), moment(NINE_AM.withSecond(40)), moment(FIVE_PM))));
+        final List<Instant> exported = provider.getAllInstants();
+        exportTo(documentToWrite());
+        final String file = text(DocumentsContentResolver.written);
+        startWithAnEmptyDatabase();
+
+        assertEquals(new TransferOutcome.Imported(3, 0), importing(file));
+        assertEquals(exported, provider.getAllInstants());
+        // And they are there now, so the same file again adds nothing
+        assertEquals(new TransferOutcome.Imported(0, 3), importing(file));
+        assertEquals(exported, provider.getAllInstants());
     }
 
     @Test
     public void importingTheSameFileAgainAddsNothing() {
         save(NINE_AM, NOON.withSecond(30), FIVE_PM);
-        transfer.exportTo(documentToWrite());
+        exportTo(documentToWrite());
         final String file = text(DocumentsContentResolver.written);
         startWithAnEmptyDatabase();
         assertEquals(new TransferOutcome.Imported(3, 0), importing(file));
-        final List<LocalDateTime> afterTheFirstImport = provider.getAll();
+        final List<Instant> afterTheFirstImport = provider.getAllInstants();
 
         assertEquals(new TransferOutcome.Imported(0, 3), importing(file));
-        assertEquals(afterTheFirstImport, provider.getAll());
+        assertEquals(afterTheFirstImport, provider.getAllInstants());
     }
 
     @Test
     public void importingIntoTheDatabaseTheFileCameFromAddsNothing() {
         save(NINE_AM, NOON.withSecond(30), FIVE_PM);
-        final List<LocalDateTime> before = provider.getAll();
-        transfer.exportTo(documentToWrite());
+        final List<Instant> before = provider.getAllInstants();
+        exportTo(documentToWrite());
 
         assertEquals(new TransferOutcome.Imported(0, 3), importing(text(DocumentsContentResolver.written)));
-        assertEquals(before, provider.getAll());
+        assertEquals(before, provider.getAllInstants());
     }
 
     // ---- Import ----
@@ -267,11 +375,11 @@ public class CheckInTransferTest {
         assertEquals(
                 new TransferOutcome.Imported(2, 3),
                 importing(HEADER
-                        + "2026-01-04T17:00\r\n"
-                        + "2026-01-05T09:00\r\n"
-                        + "2026-01-05T12:00\r\n"
-                        + "2026-01-05T17:00\r\n"
-                        + "2026-01-06T09:00\r\n"));
+                        + "2026-01-04T17:00-05:00\r\n"
+                        + "2026-01-05T09:00-05:00\r\n"
+                        + "2026-01-05T12:00-05:00\r\n"
+                        + "2026-01-05T17:00-05:00\r\n"
+                        + "2026-01-06T09:00-05:00\r\n"));
 
         assertEquals(
                 Arrays.asList(NINE_AM.plusDays(1), FIVE_PM, NOON, NINE_AM, FIVE_PM.minusDays(1)),
@@ -303,17 +411,60 @@ public class CheckInTransferTest {
                 provider.getAll());
     }
 
+    // Two exports pasted into one file, say
     @Test
-    public void aMinuteThatIsInTheFileTwiceIsImportedOnce() {
+    public void aLineThatIsInTheFileTwiceIsImportedOnce() {
         assertEquals(
                 new TransferOutcome.Imported(2, 2),
                 importing(HEADER
-                        + "2026-01-05T09:00:10\r\n"
-                        + "2026-01-05T09:00:50\r\n"
-                        + "2026-01-05T09:00:10\r\n"
-                        + "2026-01-05T09:01\r\n"));
+                        + "2026-01-05T09:00:10-05:00\r\n"
+                        + "2026-01-05T09:01-05:00\r\n"
+                        + "2026-01-05T09:00:10-05:00\r\n"
+                        // The same moment, written as a phone in Kolkata would
+                        + "2026-01-05T19:31+05:30\r\n"));
 
         assertEquals(Arrays.asList(NINE_AM.plusMinutes(1), NINE_AM.withSecond(10)), provider.getAll());
+    }
+
+    // A file written by hand, or changed in a spreadsheet: times without an offset are local
+    // times where the phone is
+    @Test
+    public void timesWithoutAnOffsetAreImportedAsLocalTimes() {
+        save(NOON);
+
+        assertEquals(
+                new TransferOutcome.Imported(2, 1),
+                importing(HEADER + "2026-01-05T09:00\r\n2026-01-05T12:00\r\n2026-07-06T09:00\r\n"));
+
+        assertEquals(Arrays.asList(LocalDateTime.of(2026, 7, 6, 9, 0), NOON, NINE_AM), provider.getAll());
+        assertEquals(Instant.parse("2026-07-06T13:00:00Z"), provider.getAllInstants().get(0));
+    }
+
+    // The database is not touched for a file that is not going in, and for one that is, only
+    // on its own thread and all at once. The document is read on the caller's thread.
+    @Test
+    public void importGoesToTheDatabaseThreadOnlyToSaveAFileThatIsGood() {
+        final Set<Thread> readers = new HashSet<>();
+        final String file = HEADER + "2026-01-05T09:00-05:00\r\n2026-01-05T17:00-05:00\r\n";
+        shadowOf(context.getContentResolver()).registerInputStream(
+                DOCUMENT,
+                new ByteArrayInputStream(file.getBytes(StandardCharsets.UTF_8)) {
+                    @Override
+                    public synchronized int read(byte[] bytes, int offset, int length) {
+                        readers.add(Thread.currentThread());
+                        return super.read(bytes, offset, length);
+                    }
+                });
+
+        assertEquals(new TransferOutcome.Imported(2, 0), importFrom(DOCUMENT));
+
+        assertEquals(1, databaseThread.jobs());
+        assertEquals(Collections.singleton(Thread.currentThread()), readers);
+
+        assertRejected(new CsvProblem.NotACheckIn(3, "lunch"), HEADER + "2026-01-06T09:00-05:00\r\nlunch\r\n");
+        DocumentsContentResolver.opensNothing = true;
+        assertEquals(TransferOutcome.ImportUnreadable.INSTANCE, importFrom(DOCUMENT));
+        assertEquals(1, databaseThread.jobs());
     }
 
     @Test
@@ -352,7 +503,7 @@ public class CheckInTransferTest {
                     }
                 });
 
-        assertEquals(new TransferOutcome.Imported(1, 0), transfer.importFrom(DOCUMENT));
+        assertEquals(new TransferOutcome.Imported(1, 0), importFrom(DOCUMENT));
         assertTrue(closed.get());
     }
 
@@ -399,13 +550,13 @@ public class CheckInTransferTest {
         save(NINE_AM);
 
         DocumentsContentResolver.failure = new FileNotFoundException("the document was deleted");
-        assertEquals(TransferOutcome.ImportUnreadable.INSTANCE, transfer.importFrom(DOCUMENT));
+        assertEquals(TransferOutcome.ImportUnreadable.INSTANCE, importFrom(DOCUMENT));
 
         DocumentsContentResolver.failure = new SecurityException("access was withdrawn");
-        assertEquals(TransferOutcome.ImportUnreadable.INSTANCE, transfer.importFrom(DOCUMENT));
+        assertEquals(TransferOutcome.ImportUnreadable.INSTANCE, importFrom(DOCUMENT));
 
         DocumentsContentResolver.failure = new IllegalArgumentException("the provider does not know it");
-        assertEquals(TransferOutcome.ImportUnreadable.INSTANCE, transfer.importFrom(DOCUMENT));
+        assertEquals(TransferOutcome.ImportUnreadable.INSTANCE, importFrom(DOCUMENT));
 
         assertEquals(Collections.singletonList(NINE_AM), provider.getAll());
     }
@@ -414,7 +565,7 @@ public class CheckInTransferTest {
     public void importReportsADocumentThatDoesNotOpen() {
         DocumentsContentResolver.opensNothing = true;
 
-        assertEquals(TransferOutcome.ImportUnreadable.INSTANCE, transfer.importFrom(DOCUMENT));
+        assertEquals(TransferOutcome.ImportUnreadable.INSTANCE, importFrom(DOCUMENT));
     }
 
     // A download that stops half way: the check-ins read so far are not imported
@@ -435,7 +586,7 @@ public class CheckInTransferTest {
             }
         });
 
-        assertEquals(TransferOutcome.ImportUnreadable.INSTANCE, transfer.importFrom(DOCUMENT));
+        assertEquals(TransferOutcome.ImportUnreadable.INSTANCE, importFrom(DOCUMENT));
         assertEquals(Collections.singletonList(NINE_AM), provider.getAll());
     }
 
@@ -443,7 +594,7 @@ public class CheckInTransferTest {
     @Test
     public void anImportTheDatabaseDoesNotTakeInFullChangesNothing() {
         save(NINE_AM);
-        refuseToSave(FIVE_PM.plusDays(1));
+        Databases.refuseToSave(context, moment(FIVE_PM.plusDays(1)));
 
         assertEquals(
                 TransferOutcome.ImportNotSaved.INSTANCE,
@@ -461,23 +612,59 @@ public class CheckInTransferTest {
 
     @Test(timeout = 120_000)
     public void importsAndExportsAsManyCheckInsAsAFileMayHold() {
-        final List<LocalDateTime> checkIns = new ArrayList<>(CheckInCsv.MAX_CHECK_INS);
+        final List<Instant> checkIns = new ArrayList<>(CheckInCsv.MAX_CHECK_INS);
         final StringBuilder file = new StringBuilder(HEADER);
-        // Four a day for sixty-eight years, at hours no time zone skips when its clocks change
+        // Four a day, for sixty-eight years
         final int[] hours = {8, 12, 13, 17};
         for (int i = 0; i < CheckInCsv.MAX_CHECK_INS; i++) {
-            final LocalDateTime checkIn = LocalDateTime.of(1958, 1, 1, hours[i % 4], 0).plusDays(i / 4);
-            checkIns.add(checkIn);
-            file.append(checkIn).append("\r\n");
+            final ZonedDateTime checkIn = LocalDateTime.of(1958, 1, 1, hours[i % 4], 0).plusDays(i / 4)
+                    .atZone(ZoneId.systemDefault());
+            checkIns.add(checkIn.toInstant());
+            file.append(checkIn.toOffsetDateTime()).append("\r\n");
         }
 
         assertEquals(new TransferOutcome.Imported(CheckInCsv.MAX_CHECK_INS, 0), importing(file.toString()));
 
         Collections.reverse(checkIns);
-        assertEquals(checkIns, provider.getAll());
+        assertEquals(checkIns, provider.getAllInstants());
         assertEquals(new TransferOutcome.Imported(0, CheckInCsv.MAX_CHECK_INS), importing(file.toString()));
-        assertEquals(new TransferOutcome.Exported(CheckInCsv.MAX_CHECK_INS), transfer.exportTo(documentToWrite()));
+        assertEquals(new TransferOutcome.Exported(CheckInCsv.MAX_CHECK_INS), exportTo(documentToWrite()));
         assertEquals(file.toString(), text(DocumentsContentResolver.written));
+    }
+
+    // ---- Addresses that are not a document ----
+
+    // The address comes from whichever app answered the request for a file. The content
+    // resolver opens "file:" addresses too, and this app's own files are among them.
+    @Test
+    public void exportDoesNotWriteToAnAddressThatIsNotADocument() throws IOException {
+        save(NINE_AM);
+        final File file = new File(context.getFilesDir(), "not-a-document.csv");
+        Files.write(file.toPath(), "as it was".getBytes(StandardCharsets.UTF_8));
+        final Uri address = Uri.fromFile(file);
+        // Even if it would open
+        shadowOf(context.getContentResolver()).registerOutputStream(address, new FileOutputStream(file));
+        Files.write(file.toPath(), "as it was".getBytes(StandardCharsets.UTF_8));
+
+        assertEquals(TransferOutcome.ExportFailed.INSTANCE, exportTo(address));
+
+        assertEquals("as it was", new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8));
+        assertNull(DocumentsContentResolver.outputMode);
+    }
+
+    @Test
+    public void importDoesNotReadAnAddressThatIsNotADocument() throws IOException {
+        final File file = new File(context.getFilesDir(), "not-a-document.csv");
+        Files.write(file.toPath(), (HEADER + "2026-01-05T09:00-05:00\r\n").getBytes(StandardCharsets.UTF_8));
+        final Uri address = Uri.fromFile(file);
+        shadowOf(context.getContentResolver()).registerInputStream(address, new FileInputStream(file));
+
+        assertEquals(TransferOutcome.ImportUnreadable.INSTANCE, importFrom(address));
+        assertEquals(TransferOutcome.ImportUnreadable.INSTANCE, importFrom(Uri.parse("https://example.com/a.csv")));
+        assertEquals(TransferOutcome.ImportUnreadable.INSTANCE, importFrom(Uri.parse("a.csv")));
+
+        assertEquals(Collections.emptyList(), provider.getAll());
+        assertEquals(0, databaseThread.jobs());
     }
 
     private void save(LocalDateTime... checkIns) {
@@ -491,14 +678,38 @@ public class CheckInTransferTest {
         ResetCheckInContentProviderRule.reset();
         assertTrue(context.deleteDatabase(DatabaseHelper.DATABASE_NAME));
         provider = CheckInContentProvider.getInstance(context);
-        transfer = new CheckInTransfer(context, provider);
+        transfer = new CheckInTransfer(context, provider, databaseThread);
         assertEquals(Collections.emptyList(), provider.getAll());
     }
 
     private TransferOutcome importing(String file) {
         shadowOf(context.getContentResolver())
                 .registerInputStream(DOCUMENT, new ByteArrayInputStream(file.getBytes(StandardCharsets.UTF_8)));
-        return transfer.importFrom(DOCUMENT);
+        return importFrom(DOCUMENT);
+    }
+
+    private TransferOutcome exportTo(Uri document) {
+        return await(continuation -> transfer.exportTo(document, continuation));
+    }
+
+    private TransferOutcome importFrom(Uri document) {
+        return await(continuation -> transfer.importFrom(document, continuation));
+    }
+
+    /** Calls a Kotlin suspending function, and waits on this thread for what it returns. */
+    private static TransferOutcome await(Function<Continuation<? super TransferOutcome>, Object> call) {
+        try {
+            return BuildersKt.runBlocking(
+                    EmptyCoroutineContext.INSTANCE, (scope, continuation) -> call.apply(continuation));
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new AssertionError(e);
+        }
+    }
+
+    /** The moment the phone's clock shows {@code localTime}, where the phone is now. */
+    private static Instant moment(LocalDateTime localTime) {
+        return localTime.atZone(ZoneId.systemDefault()).toInstant();
     }
 
     private void assertRejected(CsvProblem problem, String file) {
@@ -516,17 +727,24 @@ public class CheckInTransferTest {
         return new String(document.toByteArray(), StandardCharsets.UTF_8);
     }
 
-    /** Makes the database fail to save {@code checkIn}, as a full disk would, from then on. */
-    private void refuseToSave(LocalDateTime checkIn) {
-        final long millis = checkIn.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli();
-        // Through a connection of its own. The provider's sees the trigger all the same.
-        try (SQLiteDatabase database = SQLiteDatabase.openDatabase(
-                context.getDatabasePath(DatabaseHelper.DATABASE_NAME).getPath(),
-                null,
-                SQLiteDatabase.OPEN_READWRITE)) {
-            database.execSQL("CREATE TRIGGER refuse BEFORE INSERT ON " + DatabaseHelper.CHECKIN_TABLE
-                    + " WHEN NEW." + DatabaseHelper.CHECKIN_DATETIME + " = " + millis
-                    + " BEGIN SELECT RAISE(ABORT, 'refused by the test'); END");
+    /** A database thread like the app's, which counts what it is given to do. */
+    private static final class DatabaseThread extends CoroutineDispatcher {
+
+        private final ExecutorService thread = Executors.newSingleThreadExecutor();
+        private final AtomicInteger jobs = new AtomicInteger();
+
+        @Override
+        public void dispatch(CoroutineContext context, Runnable block) {
+            jobs.incrementAndGet();
+            thread.execute(block);
+        }
+
+        int jobs() {
+            return jobs.get();
+        }
+
+        void stop() {
+            thread.shutdown();
         }
     }
 

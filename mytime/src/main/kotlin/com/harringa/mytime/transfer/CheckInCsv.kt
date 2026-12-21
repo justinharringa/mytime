@@ -4,22 +4,35 @@ import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.io.Reader
+import java.time.DateTimeException
+import java.time.Instant
 import java.time.LocalDateTime
-import java.time.format.DateTimeParseException
+import java.time.OffsetDateTime
+import java.time.ZoneId
+import java.time.chrono.IsoChronology
+import java.time.format.DateTimeFormatter
+import java.time.format.DateTimeFormatterBuilder
+import java.time.format.ResolverStyle
+import java.time.temporal.ChronoField
+import java.util.Locale
 
 /**
  * The file an export writes and an import reads: UTF-8 text, one value per line.
  *
  * ```
  * mytime-check-ins-v1
- * 2026-01-05T09:00
- * 2026-01-05T17:30
+ * 2026-01-05T09:00-05:00
+ * 2026-01-05T17:30-05:00
  * ```
  *
  * The first line is [HEADER], which names the format and its version. Every other line is one
- * check-in as an ISO-8601 local date-time, to the minute, or with the seconds (and their
- * fraction) for a check-in that has them. A local time, as the app shows it: the file has no
- * time zone.
+ * check-in as an ISO-8601 date-time: the local time, to the minute (or with the seconds and
+ * their fraction, for a check-in that has them), then the offset from UTC that local time had.
+ * Together they are one moment, which is what the database stores, so a file read back in
+ * another time zone, or after the clocks changed, gives the same check-ins.
+ *
+ * A line may leave the offset out (`2026-01-05T09:00`). It is then a local time on the phone
+ * that reads the file. An export never writes one.
  *
  * A later version that adds columns or changes a value's meaning takes the next number
  * (`mytime-check-ins-v2,note`); this one then tells the user to update rather than guess.
@@ -34,7 +47,7 @@ object CheckInCsv {
      */
     const val MAX_CHECK_INS = 100_000
 
-    /** The longest line [read] takes in. A check-in is at most 29 characters. */
+    /** The longest line [read] takes in. A check-in is at most 38 characters. */
     const val MAX_LINE_LENGTH = 1_000
 
     // What a spreadsheet expects of a .csv file (RFC 4180)
@@ -45,36 +58,56 @@ object CheckInCsv {
     // The header of version 2 on, which may be the first of several columns
     private val LATER_HEADER = Regex("mytime-check-ins-v([1-9][0-9]{0,8})")
 
-    // The years that are written with four digits, as the header comment says and a
-    // spreadsheet expects; also far inside what the database can store
+    // The years that are written with four digits, as a spreadsheet expects; also far inside
+    // what the database can store
     private val YEARS = 1..9999
 
-    /** Writes [checkIns] to [output], in the order given. Does not close [output]. */
+    // A date and time with or without an offset, as strict as the ISO formatters it is made of:
+    // no 30 February, no 24:00, no zone name
+    private val DATE_TIME: DateTimeFormatter = DateTimeFormatterBuilder()
+        .append(DateTimeFormatter.ISO_LOCAL_DATE_TIME)
+        .optionalStart()
+        .appendOffsetId()
+        .optionalEnd()
+        .toFormatter(Locale.ROOT)
+        .withResolverStyle(ResolverStyle.STRICT)
+        .withChronology(IsoChronology.INSTANCE)
+
+    /**
+     * Writes [checkIns] to [output], in the order given, each as its local time in [zone] and
+     * the offset [zone] had then. Does not close [output].
+     */
     @JvmStatic
     @Throws(IOException::class)
-    fun write(checkIns: List<LocalDateTime>, output: OutputStream) {
+    fun write(checkIns: List<Instant>, zone: ZoneId, output: OutputStream) {
         val writer = output.bufferedWriter(Charsets.UTF_8)
         writer.append(HEADER).append(LINE_END)
         for (checkIn in checkIns) {
-            // LocalDateTime.toString leaves out seconds that are zero
-            writer.append(checkIn.toString()).append(LINE_END)
+            writer.append(format(checkIn, zone)).append(LINE_END)
         }
         writer.flush()
     }
 
+    /** One check-in as a line of the file. Seconds that are zero are left out. */
+    @JvmStatic
+    fun format(checkIn: Instant, zone: ZoneId): String =
+        checkIn.atZone(zone).toOffsetDateTime().toString()
+
     /**
      * Reads the whole of [input]: either every check-in in it, in the file's order, or the
      * first thing that is wrong with it. Never some of a file. Does not close [input].
+     *
+     * A line without an offset is a local time in [zone].
      *
      * Reads no further than the first problem, and keeps no more than [MAX_CHECK_INS]
      * check-ins and one line of [MAX_LINE_LENGTH] characters, whatever the size of the file.
      */
     @JvmStatic
     @Throws(IOException::class)
-    fun read(input: InputStream): CsvContents {
+    fun read(input: InputStream, zone: ZoneId): CsvContents {
         // Bytes that are not UTF-8 become U+FFFD, which is in neither the header nor a time
         val lines = Lines(input.bufferedReader(Charsets.UTF_8))
-        val checkIns = ArrayList<LocalDateTime>()
+        val checkIns = ArrayList<Instant>()
         var headerRead = false
         while (true) {
             val line = lines.next() ?: break
@@ -94,7 +127,7 @@ object CheckInCsv {
             if (text == null) {
                 return CsvProblem.LineTooLong(line.number)
             }
-            val checkIn = parse(text.unquoted()) ?: return CsvProblem.NotACheckIn(line.number, text)
+            val checkIn = parse(text.unquoted(), zone) ?: return CsvProblem.NotACheckIn(line.number, text)
             if (checkIns.size == MAX_CHECK_INS) {
                 return CsvProblem.TooManyCheckIns
             }
@@ -109,10 +142,16 @@ object CheckInCsv {
         return version?.takeIf { it != "1" }?.let(CsvProblem::NewerFormat)
     }
 
-    // LocalDateTime.parse is strict: no 30 February, no 24:00, no time zone
-    private fun parse(value: String): LocalDateTime? = try {
-        LocalDateTime.parse(value).takeIf { it.year in YEARS }
-    } catch (e: DateTimeParseException) {
+    private fun parse(value: String, zone: ZoneId): Instant? = try {
+        val parsed = DATE_TIME.parse(value)
+        if (parsed.isSupported(ChronoField.OFFSET_SECONDS)) {
+            OffsetDateTime.from(parsed).takeIf { it.year in YEARS }?.toInstant()
+        } else {
+            // A time the clocks skip in this zone is moved on by what they skipped, as it is
+            // for a check-in made in the app
+            LocalDateTime.from(parsed).takeIf { it.year in YEARS }?.atZone(zone)?.toInstant()
+        }
+    } catch (e: DateTimeException) {
         null
     }
 
@@ -162,7 +201,7 @@ object CheckInCsv {
 sealed interface CsvContents {
 
     /** The file is an export, with these check-ins in it (possibly none). */
-    data class CheckIns(val checkIns: List<LocalDateTime>) : CsvContents
+    data class CheckIns(val checkIns: List<Instant>) : CsvContents
 }
 
 /** Why a file cannot be imported. Lines are numbered from 1, as a text editor numbers them. */

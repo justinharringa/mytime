@@ -4,6 +4,7 @@ import android.app.AlertDialog
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.database.sqlite.SQLiteException
 import android.os.Bundle
 import android.util.Log
 import android.view.Menu
@@ -61,9 +62,14 @@ private val IMPORT_MIME_TYPES = arrayOf("*/*")
 private val databaseDispatcher = Dispatchers.IO.limitedParallelism(1)
 
 // For saves, and for exports and imports. A save belongs to the process, not to the activity
-// that started it: it still happens if the activity is destroyed first, and a failure reaches
-// the uncaught exception handler (and crash reporting) even then.
+// that started it: it still happens if the activity is destroyed first, and a failure the code
+// does not expect reaches the uncaught exception handler (and crash reporting) even then.
 private val saveScope = CoroutineScope(SupervisorJob() + databaseDispatcher)
+
+// For reading and writing the documents of an export or import, which may be on a network
+// drive and take their time: not something to make the database thread, and with it the next
+// check-in, wait for
+private val documentDispatcher = Dispatchers.IO
 
 // The pickers offer only documents that can be read and written as a stream of bytes, which is
 // what CATEGORY_OPENABLE asks for
@@ -212,15 +218,16 @@ class MyTimeMainActivity : ComponentActivity() {
         foregroundSessions.leavingForAResult()
     }
 
-    // Runs an export or import after whatever the database thread is already doing, so it
-    // cannot interleave with a check-in, and keeps its outcome for show() below. The list needs
-    // no reload of its own after an import: the one in onResume, on the way back from the file
-    // picker, is given to the database thread after this, so it waits for it.
-    private fun transfer(work: CheckInTransfer.() -> TransferOutcome) {
+    // Runs an export or import, and keeps its outcome for show() below. It opens the document
+    // right away, while the access the picker gave this activity to it is sure to hold, and
+    // does its part in the database on the database thread, so that cannot interleave with a
+    // check-in.
+    private fun transfer(work: suspend CheckInTransfer.() -> TransferOutcome) {
         // Locals, so the work does not hold on to the activity
-        val checkInTransfer = CheckInTransfer(applicationContext, checkInContentProvider)
+        val checkInTransfer =
+            CheckInTransfer(applicationContext, checkInContentProvider, databaseDispatcher)
         val outcomes = transferOutcomes
-        saveScope.launch { outcomes.unseen.value = checkInTransfer.work() }
+        saveScope.launch(documentDispatcher) { outcomes.unseen.value = checkInTransfer.work() }
     }
 
     // A dialog rather than a toast: it stays until the user has read it, and TalkBack reads
@@ -230,6 +237,10 @@ class MyTimeMainActivity : ComponentActivity() {
             return
         }
         closeOutcomeDialog()
+        if (outcome is TransferOutcome.Imported) {
+            // The file was read while the list loaded on the way back from the picker
+            updateCheckInList()
+        }
         val dialog = AlertDialog.Builder(this)
             .setTitle(outcome.title)
             .setMessage(outcome.describe(resources))
@@ -272,30 +283,38 @@ class MyTimeMainActivity : ComponentActivity() {
 
         Log.d(TAG, "Saving $newTime")
 
-        val saved = CompletableDeferred<Boolean>()
+        // Whether it was saved (false for a duplicate), or null if the database refused it
+        val saved = CompletableDeferred<Boolean?>()
         // A local, so the save does not hold on to the activity
         val provider = checkInContentProvider
-        saveScope.launch { saved.complete(provider.saveCheckIn(newTime)) }
+        saveScope.launch {
+            saved.complete(
+                try {
+                    provider.saveCheckIn(newTime)
+                } catch (e: SQLiteException) {
+                    // A full disk, say. Nothing was saved, and the user is told below.
+                    Log.e(TAG, "Could not save the check-in", e)
+                    null
+                },
+            )
+        }
 
         // Cancelled with the activity, so nothing below touches a destroyed activity
         lifecycleScope.launch {
-            val wasSaved = saved.await()
-            if (!wasSaved) {
-                // Show message for duplicate check-in
-                Toast.makeText(
-                    this@MyTimeMainActivity,
-                    getString(
-                        R.string.duplicateCheckInMessage,
-                        newTime.format(CHECK_IN_TIME_FORMATTER),
-                    ),
-                    Toast.LENGTH_SHORT,
-                ).show()
+            val time = newTime.format(CHECK_IN_TIME_FORMATTER)
+            when (saved.await()) {
+                true -> Unit
+                false -> toast(getString(R.string.duplicateCheckInMessage, time), Toast.LENGTH_SHORT)
+                null -> toast(getString(R.string.checkInNotSavedMessage, time), Toast.LENGTH_LONG)
             }
             updateCheckInList()
             // Re-enable button after operation completes
             button.isEnabled = true
         }
     }
+
+    private fun toast(message: String, duration: Int) =
+        Toast.makeText(this, message, duration).show()
 
     // Reloads the list shortly, once however often it is asked to in the meantime
     private fun updateCheckInList() {

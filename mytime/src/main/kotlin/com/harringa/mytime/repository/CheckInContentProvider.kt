@@ -8,7 +8,6 @@ import androidx.core.database.sqlite.transaction
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
-import java.time.temporal.ChronoUnit
 import java.util.TreeSet
 
 /**
@@ -26,44 +25,48 @@ class CheckInContentProvider private constructor(context: Context) {
     /** Saves [checkIn], unless its minute already has one. Returns whether it was saved. */
     fun saveCheckIn(checkIn: LocalDateTime): Boolean {
         Log.d(TAG, "saveCheckIn()")
-        return saveCheckIns(listOf(checkIn)) == 1
+        return saveCheckIns(listOf(checkIn.atZone(ZoneId.systemDefault()).toInstant())) == 1
     }
 
     /**
-     * Saves each of [checkIns] whose minute does not have a check-in yet, going through them in
-     * the order given, and returns how many it saved. Only ever adds: no saved check-in is
-     * changed or removed.
+     * Saves each of [checkIns] that is not a duplicate, and returns how many it saved. Only
+     * ever adds: no saved check-in is changed or removed.
+     *
+     * A duplicate is a check-in in a minute that had one saved before this call. The
+     * check-ins of the list are not held against each other: a list is an exported file,
+     * which may hold two in one minute from before the app had this rule, and both are to
+     * come back. Only the very same moment a second time is skipped.
      *
      * All in one transaction. If anything fails, this throws and none of them is saved.
      */
-    fun saveCheckIns(checkIns: List<LocalDateTime>): Int = database.transaction {
-        // Read once, and kept up to date below: a query per check-in would read the whole
-        // table (it has no index) for each line of an imported file
-        val savedMillis = savedMillis()
-        var saved = 0
+    fun saveCheckIns(checkIns: List<Instant>): Int = database.transaction {
+        // Read once: a query per check-in would read the whole table (it has no index) for
+        // each line of an imported file
+        val savedBefore = savedMillis()
+        val savedNow = HashSet<Long>()
         for (checkIn in checkIns) {
-            // Skip a second check-in for a minute that already has one
-            if (savedMillis.hasOneInTheMinuteOf(checkIn)) {
+            val millis = checkIn.toEpochMilli()
+            if (savedBefore.hasOneInTheMinuteOf(millis) || !savedNow.add(millis)) {
                 continue
             }
-            val millis = checkIn.toEpochMilli()
             val contentValues = ContentValues()
             contentValues.put(DatabaseHelper.CHECKIN_DATETIME, millis)
             // insert() would only log a failure and carry on
             insertOrThrow(DatabaseHelper.CHECKIN_TABLE, null, contentValues)
-            savedMillis += millis
-            saved++
         }
-        Log.d(TAG, "Saved $saved, skipped ${checkIns.size - saved} as duplicates")
-        saved
+        Log.d(TAG, "Saved ${savedNow.size}, skipped ${checkIns.size - savedNow.size} as duplicates")
+        savedNow.size
     }
 
     // Check-ins are shown and totalled by the minute, so a duplicate is an existing check-in in
     // the same minute. Match the whole minute rather than the exact time, because older versions
     // of the app saved seconds as well. The next minute is a real check-in (in at 09:00, out at
     // 09:01), and dropping it would flip the in/out pairing for the rest of the day.
-    private fun TreeSet<Long>.hasOneInTheMinuteOf(checkIn: LocalDateTime): Boolean {
-        val minuteStartMillis = checkIn.truncatedTo(ChronoUnit.MINUTES).toEpochMilli()
+    //
+    // A minute of the clock is a minute since 1970 in every time zone in use, so this needs no
+    // zone, and tells the two 01:30s of the night the clocks go back apart.
+    private fun TreeSet<Long>.hasOneInTheMinuteOf(millis: Long): Boolean {
+        val minuteStartMillis = Math.floorDiv(millis, ONE_MINUTE_IN_MILLIS) * ONE_MINUTE_IN_MILLIS
         val firstFromThere = ceiling(minuteStartMillis)
         return firstFromThere != null && firstFromThere < minuteStartMillis + ONE_MINUTE_IN_MILLIS
     }
@@ -85,9 +88,15 @@ class CheckInContentProvider private constructor(context: Context) {
         millis
     }
 
-    /** Every check-in, newest first. */
+    /** Every check-in, newest first, as the local time it is in the phone's time zone now. */
     fun getAll(): List<LocalDateTime> {
-        Log.d(TAG, "getAll()")
+        val zone = ZoneId.systemDefault()
+        return getAllInstants().map { it.atZone(zone).toLocalDateTime() }
+    }
+
+    /** Every check-in, newest first, as the moment that is saved. */
+    fun getAllInstants(): List<Instant> {
+        Log.d(TAG, "getAllInstants()")
         return database.query(
             DatabaseHelper.CHECKIN_TABLE,
             arrayOf(DatabaseHelper.CHECKIN_ID, DatabaseHelper.CHECKIN_DATETIME),
@@ -98,20 +107,13 @@ class CheckInContentProvider private constructor(context: Context) {
             "${DatabaseHelper.CHECKIN_DATETIME} DESC",
         ).use { cursor ->
             val columnIndex = cursor.getColumnIndexOrThrow(DatabaseHelper.CHECKIN_DATETIME)
-            val dateTimes = ArrayList<LocalDateTime>(cursor.count)
+            val instants = ArrayList<Instant>(cursor.count)
             while (cursor.moveToNext()) {
-                val millis = cursor.getLong(columnIndex)
-                Log.d(TAG, "dateTime: $millis")
-                dateTimes.add(
-                    Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()).toLocalDateTime(),
-                )
+                instants.add(Instant.ofEpochMilli(cursor.getLong(columnIndex)))
             }
-            dateTimes
+            instants
         }
     }
-
-    private fun LocalDateTime.toEpochMilli(): Long =
-        atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
 
     companion object {
         private const val TAG = "CheckInContentProvider"

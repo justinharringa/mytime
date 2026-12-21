@@ -29,6 +29,7 @@ import androidx.test.core.app.ApplicationProvider;
 
 import com.harringa.mytime.repository.CheckInContentProvider;
 import com.harringa.mytime.testing.ResetCheckInContentProviderRule;
+import com.harringa.mytime.testing.TimeZoneRule;
 import com.harringa.mytime.transfer.TransferOutcome;
 import com.harringa.mytime.transfer.TransferOutcomes;
 
@@ -55,7 +56,6 @@ import java.util.concurrent.atomic.AtomicReference;
 public class MyTimeMainActivityTransferTest {
 
     private static final Uri DOCUMENT = Uri.parse("content://com.example.documents/document/7");
-    private static final Uri ANOTHER_DOCUMENT = Uri.parse("content://com.example.documents/document/8");
 
     private static final String HEADER = "mytime-check-ins-v1\r\n";
 
@@ -64,6 +64,10 @@ public class MyTimeMainActivityTransferTest {
 
     @Rule
     public final ResetCheckInContentProviderRule resetProvider = new ResetCheckInContentProviderRule();
+
+    // Five hours behind UTC in winter
+    @Rule
+    public final TimeZoneRule timeZone = new TimeZoneRule("America/New_York");
 
     private final Context context = ApplicationProvider.getApplicationContext();
     private CheckInContentProvider provider;
@@ -175,7 +179,7 @@ public class MyTimeMainActivityTransferTest {
             assertEquals("Export check-ins", shadowOf(message).getTitle().toString());
             assertEquals("Exported 2 check-ins", shadowOf(message).getMessage().toString());
             assertEquals(
-                    HEADER + "2026-01-05T09:00\r\n2026-01-05T17:00\r\n",
+                    HEADER + "2026-01-05T09:00-05:00\r\n2026-01-05T17:00-05:00\r\n",
                     new String(document.toByteArray(), StandardCharsets.UTF_8));
             assertEquals(Arrays.asList(FIVE_PM, NINE_AM), provider.getAll());
         }
@@ -222,7 +226,7 @@ public class MyTimeMainActivityTransferTest {
 
     @Test
     public void importAddsTheNewCheckInsListsThemAndSaysHowMany() {
-        registerFile(HEADER + "2026-01-05T09:00\r\n2026-01-06T09:00\r\n2026-01-07T09:00\r\n");
+        registerFile(HEADER + "2026-01-05T09:00-05:00\r\n2026-01-06T09:00-05:00\r\n2026-01-07T09:00-05:00\r\n");
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
             waitForListRows(scenario, 1);
 
@@ -236,6 +240,54 @@ public class MyTimeMainActivityTransferTest {
                     provider.getAll());
             // The list shows the two new days without the user having to do anything
             waitForListRows(scenario, 3);
+        }
+    }
+
+    // A file on a network drive can take a while to arrive. The list was loaded again long
+    // before, on the way back from the picker, and has to be loaded once more.
+    @Test
+    public void theListShowsAnImportThatFinishesLongAfterTheUserIsBack() {
+        final CountDownLatch fileIsThere = new CountDownLatch(1);
+        registerFileThatWaitsFor(fileIsThere, HEADER + "2026-01-06T09:00-05:00\r\n");
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            final ShadowActivity.IntentForResult picker = choose(scenario, R.id.action_import);
+            forgetTheList(scenario);
+            returnFromPicker(scenario, picker, DOCUMENT);
+            waitForListRows(scenario, 1);
+
+            fileIsThere.countDown();
+
+            waitForMessage();
+            waitForListRows(scenario, 2);
+        } finally {
+            fileIsThere.countDown();
+        }
+    }
+
+    // Nor does a slow file hold up the database: a check-in made while it is being read is
+    // saved and listed at once
+    @Test
+    public void aCheckInDoesNotWaitForAFileThatIsStillBeingRead() {
+        final CountDownLatch fileIsThere = new CountDownLatch(1);
+        registerFileThatWaitsFor(fileIsThere, HEADER + "2026-01-06T09:00-05:00\r\n");
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            returnFromPicker(scenario, choose(scenario, R.id.action_import), DOCUMENT);
+            waitForListRows(scenario, 1);
+
+            scenario.onActivity(activity -> activity.findViewById(R.id.checkIn).performClick());
+
+            waitUntil("the check-in to be saved", () -> provider.getAll().size() == 3);
+            waitForListRows(scenario, 2);
+            assertNull(ShadowAlertDialog.getLatestAlertDialog());
+
+            // And the import still goes in when its file arrives
+            fileIsThere.countDown();
+            assertEquals(
+                    "Imported 1 check-in, skipped 0 duplicates",
+                    shadowOf(waitForMessage()).getMessage().toString());
+            assertEquals(4, provider.getAll().size());
+        } finally {
+            fileIsThere.countDown();
         }
     }
 
@@ -264,7 +316,7 @@ public class MyTimeMainActivityTransferTest {
             final AlertDialog message = waitForMessage();
             assertEquals("Import check-ins", shadowOf(message).getTitle().toString());
             assertEquals(
-                    "Line 4 is not a check-in time: lunch. A check-in time looks like 2026-01-05T09:00."
+                    "Line 4 is not a check-in time: lunch. A check-in time looks like 2026-01-05T09:00-05:00."
                             + " Nothing was imported, and your check-ins are unchanged.",
                     shadowOf(message).getMessage().toString());
             assertEquals(Arrays.asList(FIVE_PM, NINE_AM), provider.getAll());
@@ -474,28 +526,22 @@ public class MyTimeMainActivityTransferTest {
         }
     }
 
-    // An import belongs to the process, like a check-in: the user chose the file, so it goes
-    // in even if they close the app first. Also one that has not started yet, because the
-    // database thread is still busy with what came before it.
+    // An import belongs to the process, like a check-in: the user chose the file, and its
+    // document was opened as soon as they did, so it goes in even if they close the app while
+    // it is still being read.
     @Test
-    public void importsStillToDoWhenTheActivityIsClosedAreDone() {
+    public void anImportStillBeingReadWhenTheActivityIsClosedIsFinished() {
         final CountDownLatch fileIsThere = new CountDownLatch(1);
-        registerFileThatWaitsFor(fileIsThere, HEADER + "2026-01-06T09:00\r\n");
-        shadowOf(context.getContentResolver()).registerInputStream(
-                ANOTHER_DOCUMENT,
-                new ByteArrayInputStream((HEADER + "2026-01-07T09:00\r\n").getBytes(StandardCharsets.UTF_8)));
+        registerFileThatWaitsFor(fileIsThere, HEADER + "2026-01-06T09:00-05:00\r\n");
         try {
             try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
                 returnFromPicker(scenario, choose(scenario, R.id.action_import), DOCUMENT);
-                returnFromPicker(scenario, choose(scenario, R.id.action_import), ANOTHER_DOCUMENT);
             }
 
             fileIsThere.countDown();
 
-            waitUntil("both imports to finish", () -> provider.getAll().size() == 4);
-            assertEquals(
-                    Arrays.asList(NINE_AM.plusDays(2), NINE_AM.plusDays(1), FIVE_PM, NINE_AM),
-                    provider.getAll());
+            waitUntil("the import to finish", () -> provider.getAll().size() == 3);
+            assertEquals(Arrays.asList(NINE_AM.plusDays(1), FIVE_PM, NINE_AM), provider.getAll());
             assertNull(ShadowAlertDialog.getLatestAlertDialog());
         } finally {
             fileIsThere.countDown();

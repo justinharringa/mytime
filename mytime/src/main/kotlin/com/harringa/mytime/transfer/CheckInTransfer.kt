@@ -8,27 +8,40 @@ import android.util.Log
 import com.harringa.mytime.repository.CheckInContentProvider
 import java.io.Closeable
 import java.io.IOException
+import java.time.ZoneId
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.withContext
 
 /**
- * Copies the check-ins to and from a document the user picked (a `content://` address from the
- * system's file picker), in the [CheckInCsv] format.
+ * Copies the check-ins to and from a document the user picked in the system's file picker (a
+ * `content://` address), in the [CheckInCsv] format.
  *
- * Both calls read or write a file and the database, so they belong on the database thread.
+ * Both calls read or write the document on the thread they are called on, which must be one
+ * that may wait: the document can be on a network drive. Only for the database do they go to
+ * [databaseDispatcher], the one thread all database work runs on, and then for no longer than
+ * the database takes: a slow document does not hold up a check-in, and an import's check-ins
+ * are saved with nothing else in between.
  */
-class CheckInTransfer(context: Context, private val checkIns: CheckInContentProvider) {
+class CheckInTransfer(
+    context: Context,
+    private val checkIns: CheckInContentProvider,
+    private val databaseDispatcher: CoroutineDispatcher,
+) {
 
     // Of the application, as a transfer may outlive the screen that started it
     private val contentResolver: ContentResolver = context.applicationContext.contentResolver
 
     /** Writes every check-in to [document], oldest first, replacing what the document held. */
-    fun exportTo(document: Uri): TransferOutcome {
-        val oldestFirst = checkIns.getAll().asReversed()
+    suspend fun exportTo(document: Uri): TransferOutcome {
         // "wt": without the t, some providers keep the end of a longer file that was there
-        val output = open { contentResolver.openOutputStream(document, "wt") }
+        val output = open(document) { contentResolver.openOutputStream(it, "wt") }
             ?: return TransferOutcome.ExportFailed
         return try {
-            output.use { CheckInCsv.write(oldestFirst, it) }
-            TransferOutcome.Exported(oldestFirst.size)
+            output.use {
+                val oldestFirst = withContext(databaseDispatcher) { checkIns.getAllInstants() }.asReversed()
+                CheckInCsv.write(oldestFirst, ZoneId.systemDefault(), it)
+                TransferOutcome.Exported(oldestFirst.size)
+            }
         } catch (e: IOException) {
             Log.w(TAG, "Could not write the export", e)
             TransferOutcome.ExportFailed
@@ -40,11 +53,11 @@ class CheckInTransfer(context: Context, private val checkIns: CheckInContentProv
      * checked first: a file with anything wrong in it changes nothing. Saved check-ins are
      * never changed or removed.
      */
-    fun importFrom(document: Uri): TransferOutcome {
-        val input = open { contentResolver.openInputStream(document) }
+    suspend fun importFrom(document: Uri): TransferOutcome {
+        val input = open(document, contentResolver::openInputStream)
             ?: return TransferOutcome.ImportUnreadable
         val contents = try {
-            input.use(CheckInCsv::read)
+            input.use { CheckInCsv.read(it, ZoneId.systemDefault()) }
         } catch (e: IOException) {
             Log.w(TAG, "Could not read the import", e)
             return TransferOutcome.ImportUnreadable
@@ -52,7 +65,7 @@ class CheckInTransfer(context: Context, private val checkIns: CheckInContentProv
         return when (contents) {
             is CsvProblem -> TransferOutcome.ImportRejected(contents)
             is CsvContents.CheckIns -> try {
-                val added = checkIns.saveCheckIns(contents.checkIns)
+                val added = withContext(databaseDispatcher) { checkIns.saveCheckIns(contents.checkIns) }
                 TransferOutcome.Imported(added = added, duplicates = contents.checkIns.size - added)
             } catch (e: SQLiteException) {
                 // saveCheckIns is one transaction, so nothing was saved
@@ -62,18 +75,28 @@ class CheckInTransfer(context: Context, private val checkIns: CheckInContentProv
         }
     }
 
+    // Only a document of a documents provider. The address comes from whichever app answered
+    // the request for a file, and the content resolver would as readily open "file:" ones,
+    // this app's own database among them.
+    //
     // The document belongs to another app (Files, Drive, ...), and what goes wrong in that app
     // while it opens one arrives here as whatever it threw: the document was deleted, access
     // to it was withdrawn, the app does not write, the app has a bug. None of that is a reason
     // to crash, and nothing has been read or written yet.
-    private fun <T : Closeable> open(document: () -> T?): T? = try {
-        document()
-    } catch (e: IOException) {
-        Log.w(TAG, "Could not open the document", e)
-        null
-    } catch (e: RuntimeException) {
-        Log.w(TAG, "Could not open the document", e)
-        null
+    private fun <T : Closeable> open(document: Uri, open: (Uri) -> T?): T? {
+        if (document.scheme != ContentResolver.SCHEME_CONTENT) {
+            Log.w(TAG, "Not a document: $document")
+            return null
+        }
+        return try {
+            open(document)
+        } catch (e: IOException) {
+            Log.w(TAG, "Could not open the document", e)
+            null
+        } catch (e: RuntimeException) {
+            Log.w(TAG, "Could not open the document", e)
+            null
+        }
     }
 
     private companion object {

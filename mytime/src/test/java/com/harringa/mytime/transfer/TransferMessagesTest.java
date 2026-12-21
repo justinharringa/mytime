@@ -7,7 +7,9 @@ import android.content.res.Resources;
 import androidx.test.core.app.ApplicationProvider;
 
 import com.harringa.mytime.R;
+import com.harringa.mytime.testing.TimeZoneRule;
 
+import org.junit.Rule;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
@@ -17,6 +19,10 @@ import org.robolectric.RobolectricTestRunner;
 public class TransferMessagesTest {
 
     private static final String NOTHING_IMPORTED = " Nothing was imported, and your check-ins are unchanged.";
+
+    // The example of a check-in time in a message is written as an export on this phone would
+    @Rule
+    public final TimeZoneRule timeZone = new TimeZoneRule("America/New_York");
 
     private final Resources resources = ApplicationProvider.getApplicationContext().getResources();
 
@@ -63,7 +69,7 @@ public class TransferMessagesTest {
                         + " Update My Time, then import the file again." + NOTHING_IMPORTED,
                 describe(new TransferOutcome.ImportRejected(new CsvProblem.NewerFormat("2"))));
         assertEquals(
-                "Line 1234 is not a check-in time: 2026-02-30T09:00. A check-in time looks like 2026-01-05T09:00."
+                "Line 1234 is not a check-in time: 2026-02-30T09:00. A check-in time looks like 2026-01-05T09:00-05:00."
                         + NOTHING_IMPORTED,
                 describe(new TransferOutcome.ImportRejected(new CsvProblem.NotACheckIn(1234, "2026-02-30T09:00"))));
         assertEquals(
@@ -79,19 +85,34 @@ public class TransferMessagesTest {
     public void aLineThatIsNotACheckInIsQuotedShortAndOnOneLine() {
         assertEquals(
                 "Line 2 is not a check-in time: 0123456789012345678901234567890123456789…."
-                        + " A check-in time looks like 2026-01-05T09:00." + NOTHING_IMPORTED,
+                        + " A check-in time looks like 2026-01-05T09:00-05:00." + NOTHING_IMPORTED,
                 describe(new TransferOutcome.ImportRejected(
                         new CsvProblem.NotACheckIn(2, "0123456789".repeat(100)))));
         assertEquals(
                 "Line 2 is not a check-in time: 0123456789012345678901234567890123456789."
-                        + " A check-in time looks like 2026-01-05T09:00." + NOTHING_IMPORTED,
+                        + " A check-in time looks like 2026-01-05T09:00-05:00." + NOTHING_IMPORTED,
                 describe(new TransferOutcome.ImportRejected(
                         new CsvProblem.NotACheckIn(2, "0123456789".repeat(4)))));
         assertEquals(
-                "Line 2 is not a check-in time: a b c d. A check-in time looks like 2026-01-05T09:00."
+                "Line 2 is not a check-in time: a b c d. A check-in time looks like 2026-01-05T09:00-05:00."
                         + NOTHING_IMPORTED,
                 describe(new TransferOutcome.ImportRejected(
                         new CsvProblem.NotACheckIn(2, "a\tb\u0000c\u0007d"))));
+    }
+
+    @Test
+    public void theExampleOfACheckInTimeHasThePhonesOffset() {
+        timeZone.moveTo("Asia/Kolkata");
+        assertEquals(
+                "Line 2 is not a check-in time: x. A check-in time looks like 2026-01-05T09:00+05:30."
+                        + NOTHING_IMPORTED,
+                describe(new TransferOutcome.ImportRejected(new CsvProblem.NotACheckIn(2, "x"))));
+
+        timeZone.moveTo("UTC");
+        assertEquals(
+                "Line 2 is not a check-in time: x. A check-in time looks like 2026-01-05T09:00Z."
+                        + NOTHING_IMPORTED,
+                describe(new TransferOutcome.ImportRejected(new CsvProblem.NotACheckIn(2, "x"))));
     }
 
     @Test

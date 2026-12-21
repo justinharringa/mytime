@@ -4,11 +4,13 @@ import android.content.res.Resources
 import androidx.annotation.StringRes
 import com.harringa.mytime.R
 import java.time.LocalDateTime
+import java.time.ZoneId
 
 // As much of a line that is not a check-in as the message quotes
 private const val QUOTED_LENGTH = 40
 
-// Shown to say what a check-in in the file looks like, written as an export writes it
+// Shown to say what a check-in in the file looks like, written as an export on this phone
+// writes it
 private val EXAMPLE_CHECK_IN = LocalDateTime.of(2026, 1, 5, 9, 0)
 
 /** The title for the message about this outcome: the menu entry that led to it. */
@@ -55,13 +57,17 @@ private fun CsvProblem.describe(resources: Resources): String = when (this) {
     is CsvProblem.NotAnExport ->
         resources.getString(R.string.importNotAnExport, line.toString(), CheckInCsv.HEADER)
     is CsvProblem.NewerFormat -> resources.getString(R.string.importNewerFormat, version)
-    is CsvProblem.NotACheckIn -> resources.getString(
-        R.string.importNotACheckIn, line.toString(), quoted(text), EXAMPLE_CHECK_IN.toString(),
-    )
+    is CsvProblem.NotACheckIn ->
+        resources.getString(R.string.importNotACheckIn, line.toString(), quoted(text), exampleCheckIn())
     is CsvProblem.LineTooLong -> resources.getString(R.string.importLineTooLong, line.toString())
     CsvProblem.TooManyCheckIns -> resources.getQuantityString(
         R.plurals.importTooManyCheckIns, CheckInCsv.MAX_CHECK_INS, CheckInCsv.MAX_CHECK_INS,
     )
+}
+
+private fun exampleCheckIn(): String {
+    val zone = ZoneId.systemDefault()
+    return CheckInCsv.format(EXAMPLE_CHECK_IN.atZone(zone).toInstant(), zone)
 }
 
 // The line may be anything at all: keep the message short and on one line

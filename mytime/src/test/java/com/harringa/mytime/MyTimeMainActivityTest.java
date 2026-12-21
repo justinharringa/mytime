@@ -30,6 +30,7 @@ import androidx.test.core.app.ActivityScenario;
 import androidx.test.core.app.ApplicationProvider;
 
 import com.harringa.mytime.repository.CheckInContentProvider;
+import com.harringa.mytime.testing.Databases;
 import com.harringa.mytime.testing.ResetCheckInContentProviderRule;
 
 import org.junit.Before;
@@ -538,6 +539,21 @@ public class MyTimeMainActivityTest {
             final List<LocalDateTime> checkIns = provider.getAll();
             assertEquals(2, checkIns.size());
             assertEquals(EARLIER_CHECK_IN, checkIns.get(1));
+        }
+    }
+
+    // A full disk, say. Before, the check-in was dropped without a word.
+    @Test
+    public void aCheckInTheDatabaseRefusesIsReportedAndTheAppCarriesOn() {
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            waitForListRows(scenario, 1);
+            Databases.refuseToSaveAnything(ApplicationProvider.getApplicationContext());
+
+            checkInAt(scenario, 7, 30);
+
+            assertEquals("The check-in at 07:30 could not be saved", ShadowToast.getTextOfLatestToast());
+            assertEquals(List.of(EARLIER_CHECK_IN), provider.getAll());
+            waitForListRows(scenario, 1);
         }
     }
 

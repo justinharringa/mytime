@@ -9,6 +9,7 @@
     <string name="dateTotalHeading">dateTotalHeading</string>
     <string name="missingCheckInText">Missing Check In</string>
     <string name="duplicateCheckInMessage">Already checked in at %1$s</string>
+    <string name="checkInNotSavedMessage">The check-in at %1$s could not be saved</string>
     <string name="checkInListDescription">List of check-in times grouped by date</string>
     <string name="timePickerDescription">Select check-in time</string>
 
@@ -55,7 +56,7 @@
     <!-- %1$s is a version number, such as 2 -->
     <string name="importNewerFormat">This file was exported in a newer format (version %1$s) than this version of My Time can read. Update My Time, then import the file again.</string>
     <!-- %1$s is a line number, %2$s what that line of the file says, and %3$s a check-in time
-         as the file writes one: 2026-01-05T09:00 -->
+         as the file writes one: 2026-01-05T09:00-05:00 -->
     <string name="importNotACheckIn">Line %1$s is not a check-in time: %2$s. A check-in time looks like %3$s.</string>
     <string name="importLineTooLong">Line %1$s is too long to be a check-in time.</string>
     <!-- %,d is the most check-ins a file may hold: 100,000 -->

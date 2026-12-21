@@ -15,18 +15,20 @@ A simple Android time tracking application built with Kotlin.
 
 **Export check-ins** in the menu writes every check-in to a file, in a place and under a name you choose in Android's file picker (it suggests `mytime-2026-01-05.csv`, with the day's date). **Import check-ins** reads such a file back. Both go through the Storage Access Framework, so the app asks for no storage permission and only ever sees the one file you pick.
 
-The file is UTF-8 text with one value per line: a header that names the format and its version, then one check-in per line, oldest first, as an ISO-8601 local date-time. A spreadsheet opens it as a single column.
+The file is UTF-8 text with one value per line: a header that names the format and its version, then one check-in per line, oldest first, as an ISO-8601 date-time with its offset from UTC. A spreadsheet opens it as a single column.
 
 ```
 mytime-check-ins-v1
-2026-01-05T09:00
-2026-01-05T17:30
+2026-01-05T09:00-05:00
+2026-01-05T17:30-05:00
 ```
 
-- Times are local times, as the app shows them; the file has no time zone. A check-in saved with seconds by an old version of the app keeps them (`2026-01-05T09:00:30`).
-- An import only adds. It never changes or removes a check-in, and it skips a check-in in a minute that already has one (the same rule as a second tap on **Check In**), so importing a file twice adds nothing. The message afterwards says how many were added and how many skipped.
+- Each line is the local time where the export was made, followed by the offset from UTC that time had there. Together they are one moment, which is what the app stores. So a file imported on a phone in another time zone, or after the clocks changed, gives the same check-ins, and the two 01:30s of the night the clocks go back stay two. A check-in saved with seconds by an old version of the app keeps them (`2026-01-05T09:00:30-05:00`).
+- A line without an offset (`2026-01-05T09:00`), as in a file written by hand, is read as a local time on the phone that imports it. An export never writes one.
+- An import only adds. It never changes or removes a check-in. It skips a check-in in a minute that already has a saved one (the same rule as a second tap on **Check In**), so importing a file twice adds nothing. The message afterwards says how many were added and how many skipped.
+- The lines of one file are not held against each other: two check-ins in the same minute, which a database from before that rule can have, both come back. Only the very same moment a second time is skipped.
 - The whole file is checked before anything is saved. If any line is wrong, nothing is imported and the message names the line.
-- Also read: a byte order mark, Windows, Unix or old Mac line endings, blank lines, spaces around a value, a value in double quotes, and seconds that are zero. Not read: anything else on a line, such as a second column, a time zone, or a date written another way.
+- Also read: a byte order mark, Windows, Unix or old Mac line endings, blank lines, spaces around a value, a value in double quotes, and seconds that are zero. Not read: anything else on a line, such as a second column, a time zone by name, or a date written another way.
 - A file may hold up to 100,000 check-ins.
 
 The format is `CheckInCsv` in `mytime/src/main/kotlin/com/harringa/mytime/transfer/`. A change to what a line means takes the next version number in the header, which this version of the app answers with "update the app" rather than a guess.
