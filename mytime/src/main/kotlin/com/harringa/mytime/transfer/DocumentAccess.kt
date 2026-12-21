@@ -14,6 +14,23 @@ import java.io.Closeable
 internal class DocumentAccess(private val contentResolver: ContentResolver) {
 
     private var transfers = 0
+    private var pickerIsOpen = false
+
+    /**
+     * Call when the file picker opens. It gives the access before the app hears of it, so
+     * nothing is given back while it is open: that could be what it has just given.
+     */
+    @Synchronized
+    fun pickerOpened() {
+        pickerIsOpen = true
+    }
+
+    /** Call when the picker's result has arrived, and [keep] has been called for it. */
+    @Synchronized
+    fun pickerClosed() {
+        pickerIsOpen = false
+        giveBackIfUnused()
+    }
 
     /**
      * Keeps the access to [document] until at least when the result is closed. Call it as soon
@@ -39,7 +56,11 @@ internal class DocumentAccess(private val contentResolver: ContentResolver) {
     @Synchronized
     private fun transferEnded() {
         transfers--
-        if (transfers > 0) {
+        giveBackIfUnused()
+    }
+
+    private fun giveBackIfUnused() {
+        if (transfers > 0 || pickerIsOpen) {
             return
         }
         for (kept in contentResolver.persistedUriPermissions.toList()) {

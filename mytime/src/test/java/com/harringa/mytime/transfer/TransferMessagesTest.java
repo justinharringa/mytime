@@ -120,6 +120,29 @@ public class TransferMessagesTest {
         assertEquals("Export check-ins", title(TransferOutcome.ExportNotStarted.INSTANCE));
     }
 
+    // It may have been emptied before the opening failed. Nobody can tell, so neither do we.
+    @Test
+    public void anExportWhoseFileDidNotOpenSaysToCheckTheFile() {
+        assertEquals(
+                "The check-ins could not be exported, because the file could not be opened for writing. If you chose"
+                        + " a file that was there before, check it before you rely on it.",
+                describe(TransferOutcome.ExportNotOpened.INSTANCE));
+        assertEquals("Export check-ins", title(TransferOutcome.ExportNotOpened.INSTANCE));
+    }
+
+    @Test
+    public void aTransferThatTakesLongIsSaidToBeStillRunning() {
+        assertEquals(
+                "The export is still running. My Time will tell you when it is done. Until then, do not rely on the"
+                        + " file.",
+                describe(new TransferOutcome.StillRunning(true)));
+        assertEquals("Export check-ins", title(new TransferOutcome.StillRunning(true)));
+        assertEquals(
+                "The import is still running. My Time will tell you when it is done.",
+                describe(new TransferOutcome.StillRunning(false)));
+        assertEquals("Import check-ins", title(new TransferOutcome.StillRunning(false)));
+    }
+
     @Test
     public void aFailedExportWarnsAgainstRelyingOnTheFile() {
         assertEquals(

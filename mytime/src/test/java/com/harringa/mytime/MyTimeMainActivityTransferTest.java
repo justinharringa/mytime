@@ -777,6 +777,81 @@ public class MyTimeMainActivityTransferTest {
         }
     }
 
+    // The first transfer ends while the picker is open for the second, which may have been
+    // given the same document already
+    @Test
+    public void theAccessIsNotGivenBackWhileAPickerIsOpen() {
+        final CountDownLatch fileIsThere = new CountDownLatch(1);
+        registerFileThatWaitsFor(fileIsThere, export("2026-01-06T09:00-05:00"));
+        final ContentResolver contentResolver = context.getContentResolver();
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            returnFromPicker(scenario, choose(scenario, R.id.action_import), DOCUMENT);
+            for (int menuItem : new int[] {R.id.action_import, R.id.action_export}) {
+                final ShadowActivity.IntentForResult picker = choose(scenario, menuItem);
+                fileIsThere.countDown();
+                waitForMessage();
+                shadowOf(Looper.getMainLooper()).idle();
+                assertEquals(1, contentResolver.getPersistedUriPermissions().size());
+
+                returnFromPicker(scenario, picker, null);
+                waitUntil("the access to be given back", () -> contentResolver.getPersistedUriPermissions().isEmpty());
+                contentResolver.takePersistableUriPermission(DOCUMENT, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            }
+        } finally {
+            fileIsThere.countDown();
+        }
+    }
+
+    // ---- A transfer that takes long ----
+
+    // A network drive that does not answer. The user must not be left without a word, and the
+    // transfer goes on: its outcome takes the place of the message.
+    @Test
+    public void aTransferThatTakesLongSaysThatItIsStillRunningUntilItEnds() {
+        TransferOutcomes.of((Application) context).setSlowAfterMillis(50);
+        final CountDownLatch fileIsThere = new CountDownLatch(1);
+        registerFileThatWaitsFor(fileIsThere, export("2026-01-06T09:00-05:00"));
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            returnFromPicker(scenario, choose(scenario, R.id.action_import), DOCUMENT);
+
+            final AlertDialog stillRunning = waitForMessage();
+            assertEquals("Import check-ins", shadowOf(stillRunning).getTitle().toString());
+            assertEquals(
+                    "The import is still running. My Time will tell you when it is done.",
+                    shadowOf(stillRunning).getMessage().toString());
+
+            fileIsThere.countDown();
+            waitUntil("the outcome", () -> ShadowAlertDialog.getLatestAlertDialog() != stillRunning);
+            assertFalse(stillRunning.isShowing());
+            assertEquals(
+                    "Imported 1 check-in, skipped 0 duplicates",
+                    shadowOf(waitForMessage()).getMessage().toString());
+        } finally {
+            fileIsThere.countDown();
+        }
+    }
+
+    // Also when the user had dismissed the message, and for an export
+    @Test
+    public void theOutcomeOfALongTransferIsShownAfterItsMessageWasDismissed() {
+        TransferOutcomes.of((Application) context).setSlowAfterMillis(50);
+        final CountDownLatch readBack = new CountDownLatch(1);
+        shadowOf(context.getContentResolver()).registerOutputStream(DOCUMENT, new ByteArrayOutputStream());
+        registerFileThatWaitsFor(readBack, export("2026-01-05T09:00-05:00", "2026-01-05T17:00-05:00"));
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            returnFromPicker(scenario, choose(scenario, R.id.action_export), DOCUMENT);
+            final AlertDialog stillRunning = waitForMessage();
+            assertEquals("Export check-ins", shadowOf(stillRunning).getTitle().toString());
+            dismiss(scenario, stillRunning);
+
+            readBack.countDown();
+
+            assertEquals("Exported 2 check-ins", shadowOf(waitForMessage()).getMessage().toString());
+        } finally {
+            readBack.countDown();
+        }
+    }
+
     // ---- The app is stopped before the user has heard about an export ----
 
     // The export has emptied the old backup, and the system ends the app before the new one
@@ -843,24 +918,6 @@ public class MyTimeMainActivityTransferTest {
         startANewProcess();
 
         assertEquals(Collections.emptyList(), TransferOutcomes.of((Application) context).getUnseen().getValue());
-    }
-
-    // The file was never touched: it may be the user's good old backup
-    @Test
-    public void anExportThatCouldNotOpenItsFileIsNotWarnedAboutTheNextTime() {
-        assertAnExportThatDidNotStartLeavesNoMark(Uri.parse("file:///data/a.csv"));
-    }
-
-    private void assertAnExportThatDidNotStartLeavesNoMark(Uri document) {
-        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
-            returnFromPicker(scenario, choose(scenario, R.id.action_export), document);
-
-            waitUntil("the outcome", () -> !TransferOutcomes.of((Application) context).getUnseen().getValue().isEmpty());
-            assertEquals(
-                    TransferOutcome.ExportNotStarted.INSTANCE,
-                    TransferOutcomes.of((Application) context).getUnseen().getValue().get(0).getOutcome());
-            assertEquals(0, marks());
-        }
     }
 
     // One that waits for its turn has not touched the file yet either. The first one has.

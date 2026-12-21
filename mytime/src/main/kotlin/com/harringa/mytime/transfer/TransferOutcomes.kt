@@ -2,10 +2,14 @@ package com.harringa.mytime.transfer
 
 import android.app.Application
 import java.io.File
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 
 /**
  * The outcomes of exports and imports that the user has yet to be told, oldest first.
@@ -45,17 +49,38 @@ class TransferOutcomes private constructor(application: Application) {
 
     /**
      * Runs [export] and adds its outcome, for the user to be told of even if the app is
-     * stopped. [export] calls what it is given right before it touches the file: until then,
-     * and if it never did, there is nothing to warn about at the next start.
+     * stopped. [export] calls what it is given right before it touches the file: until then
+     * there is nothing to warn about at the next start.
      */
     suspend fun addExport(export: suspend (beforeOpening: () -> Unit) -> TransferOutcome) {
         var mark: File? = null
         val outcome = export { mark = unfinishedExports.mark() }
-        if (outcome == TransferOutcome.ExportNotStarted) {
-            mark?.delete()
-        }
         waiting.update { it + Unseen(outcome, listOfNotNull(mark)) }
     }
+
+    /**
+     * Runs [transfer], and tells the user if it takes longer than [slowAfterMillis]. It may
+     * wait for a network drive, or behind another transfer of the same document, and it is not
+     * stopped: nobody can tell a slow one from one that will never end. What is said here goes
+     * when the transfer ends, for its outcome to take its place.
+     */
+    suspend fun sayingWhenSlow(export: Boolean, transfer: suspend () -> Unit) = coroutineScope {
+        val stillRunning = Unseen(TransferOutcome.StillRunning(export))
+        val notice = launch {
+            delay(slowAfterMillis)
+            waiting.update { it + stillRunning }
+        }
+        try {
+            transfer()
+        } finally {
+            notice.cancelAndJoin()
+            seen(stillRunning)
+        }
+    }
+
+    /** How long a transfer may take before the user is told that it is still running. */
+    @Volatile
+    var slowAfterMillis = 60_000L
 
     /** Called when the user has dismissed the message about [unseen]. */
     fun seen(unseen: Unseen) {

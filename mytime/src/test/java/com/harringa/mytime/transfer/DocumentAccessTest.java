@@ -82,6 +82,35 @@ public class DocumentAccessTest {
         assertEquals(Set.of(), kept());
     }
 
+    // The picker gives the access before the app hears of it. A transfer of the same document
+    // that ends in between must not give that back.
+    @Test
+    public void nothingIsGivenBackWhileThePickerIsOpen() throws IOException {
+        final Closeable first = access.keep(DOCUMENT, READ_AND_WRITE);
+        access.pickerOpened();
+
+        first.close();
+        assertEquals(Set.of(DOCUMENT), kept());
+
+        final Closeable second = access.keep(DOCUMENT, READ_AND_WRITE);
+        access.pickerClosed();
+        assertEquals(Set.of(DOCUMENT), kept());
+        second.close();
+        assertEquals(Set.of(), kept());
+    }
+
+    // Or the user backs out of the picker
+    @Test
+    public void whatWasNotGivenBackWhileThePickerWasOpenIsGivenBackAfterIt() throws IOException {
+        final Closeable transfer = access.keep(DOCUMENT, READ);
+        access.pickerOpened();
+        transfer.close();
+
+        access.pickerClosed();
+
+        assertEquals(Set.of(), kept());
+    }
+
     // What a process that was stopped during a transfer had kept
     @Test
     public void accessLeftOverFromAnEarlierProcessIsGivenBack() throws IOException {

@@ -260,7 +260,7 @@ public class CheckInTransferTest {
         save(NINE_AM);
         DocumentsContentResolver.unsupportedModes.addAll(Arrays.asList("wt", "w"));
 
-        assertEquals(TransferOutcome.ExportNotStarted.INSTANCE, exportTo(documentToWrite()));
+        assertEquals(TransferOutcome.ExportNotOpened.INSTANCE, exportTo(documentToWrite()));
 
         assertEquals(Arrays.asList("wt", "w"), DocumentsContentResolver.outputModes);
         assertEquals(0, DocumentsContentResolver.written.size());
@@ -510,21 +510,21 @@ public class CheckInTransferTest {
         save(NINE_AM);
 
         DocumentsContentResolver.failure = new FileNotFoundException("the document was deleted");
-        assertEquals(TransferOutcome.ExportNotStarted.INSTANCE, exportTo(DOCUMENT));
+        assertEquals(TransferOutcome.ExportNotOpened.INSTANCE, exportTo(DOCUMENT));
 
         // What another app's documents provider throws comes through as it is
         DocumentsContentResolver.failure = new SecurityException("access was withdrawn");
-        assertEquals(TransferOutcome.ExportNotStarted.INSTANCE, exportTo(DOCUMENT));
+        assertEquals(TransferOutcome.ExportNotOpened.INSTANCE, exportTo(DOCUMENT));
 
         DocumentsContentResolver.failure = new IllegalStateException("the provider has a bug");
-        assertEquals(TransferOutcome.ExportNotStarted.INSTANCE, exportTo(DOCUMENT));
+        assertEquals(TransferOutcome.ExportNotOpened.INSTANCE, exportTo(DOCUMENT));
     }
 
     @Test
     public void exportReportsADocumentThatDoesNotOpen() {
         DocumentsContentResolver.opensNothing = true;
 
-        assertEquals(TransferOutcome.ExportNotStarted.INSTANCE, exportTo(DOCUMENT));
+        assertEquals(TransferOutcome.ExportNotOpened.INSTANCE, exportTo(DOCUMENT));
     }
 
     // The document may be an older export that the user chose to replace. Opening it empties
@@ -1088,7 +1088,7 @@ public class CheckInTransferTest {
         shadowOf(context.getContentResolver()).registerOutputStream(address, new FileOutputStream(file));
         Files.write(file.toPath(), "as it was".getBytes(StandardCharsets.UTF_8));
 
-        assertEquals(TransferOutcome.ExportNotStarted.INSTANCE, exportTo(address));
+        assertEquals(TransferOutcome.ExportNotOpened.INSTANCE, exportTo(address));
 
         assertEquals("as it was", new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8));
         assertNull(DocumentsContentResolver.outputMode);

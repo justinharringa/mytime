@@ -112,6 +112,7 @@ class MyTimeMainActivity : ComponentActivity() {
                 outcomes.addExport { beforeOpening -> exportTo(document, beforeOpening) }
             }
         }
+        transferOutcomes.documentAccess.pickerClosed()
     }
     private val importPicker = registerForActivityResult(OpenImportDocument()) { document ->
         foregroundSessions.backWithAResult()
@@ -120,6 +121,7 @@ class MyTimeMainActivity : ComponentActivity() {
                 outcomes.add(importFrom(document))
             }
         }
+        transferOutcomes.documentAccess.pickerClosed()
     }
 
     private lateinit var transferOutcomes: TransferOutcomes
@@ -235,6 +237,7 @@ class MyTimeMainActivity : ComponentActivity() {
         }
         // The picker belongs to another app and covers this one, but the user has not left
         foregroundSessions.leavingForAResult()
+        transferOutcomes.documentAccess.pickerOpened()
     }
 
     // Runs an export or import, which puts its outcome in line for show() below. Off the
@@ -251,7 +254,10 @@ class MyTimeMainActivity : ComponentActivity() {
             CheckInTransfer(applicationContext, checkInContentProvider, databaseDispatcher)
         val outcomes = transferOutcomes
         val access = outcomes.documentAccess.keep(document, modeFlags)
-        saveScope.launch(documentDispatcher) { access.use { checkInTransfer.work(outcomes) } }
+        val export = modeFlags and Intent.FLAG_GRANT_WRITE_URI_PERMISSION != 0
+        saveScope.launch(documentDispatcher) {
+            access.use { outcomes.sayingWhenSlow(export) { checkInTransfer.work(outcomes) } }
+        }
     }
 
     // Shows the outcome that is first in line, if it is not showing already. A dialog rather

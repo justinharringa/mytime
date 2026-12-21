@@ -69,7 +69,7 @@ class CheckInTransfer @JvmOverloads constructor(
         // megabytes
         val file = ByteArrayOutputStream().also { CheckInCsv.write(oldestFirst, zone, it) }.toByteArray()
         beforeOpening()
-        val output = openToReplace(document) ?: return TransferOutcome.ExportNotStarted
+        val output = openToReplace(document) ?: return TransferOutcome.ExportNotOpened
         try {
             output.use { it.write(file) }
         } catch (e: IOException) {
@@ -242,8 +242,14 @@ sealed interface TransferOutcome {
      */
     data object ExportInterrupted : TransferOutcome
 
-    /** Nothing was written: the document could not be opened, or the check-ins not be read. */
+    /** The check-ins could not be read, so the document was not touched. */
     data object ExportNotStarted : TransferOutcome
+
+    /**
+     * The document could not be opened. Most likely it is as it was, but the app it belongs to
+     * may have emptied it before it failed.
+     */
+    data object ExportNotOpened : TransferOutcome
 
     /** The document could not be written to its end. It may hold part of an export. */
     data object ExportFailed : TransferOutcome
@@ -280,6 +286,9 @@ sealed interface TransferOutcome {
      * user made at [time].
      */
     data class CheckInNotSaved(val time: LocalTime) : TransferOutcome
+
+    /** The transfer is taking long. How it ended is still to come. */
+    data class StillRunning(val export: Boolean) : TransferOutcome
 
     /** The device has no app that picks a document, so nothing was started. */
     data class NoFilePicker(val forExport: Boolean) : TransferOutcome
