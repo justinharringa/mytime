@@ -229,10 +229,11 @@ class MyTimeMainActivity : ComponentActivity() {
         foregroundSessions.leavingForAResult()
     }
 
-    // Runs an export or import, and puts its outcome in line for show() below. It opens the document
-    // right away, while the access the picker gave this activity to it is sure to hold, and
-    // does its part in the database on the database thread, so that cannot interleave with a
-    // check-in.
+    // Runs an export or import, and puts its outcome in line for show() below. Off the
+    // database thread, which it only goes to for its part in the database: that part cannot
+    // interleave with a check-in, and a document that is slow to read or write holds nothing
+    // up. It starts at once, so an import opens its document while the access the picker gave
+    // this activity to it is sure to hold.
     private fun transfer(work: suspend CheckInTransfer.() -> TransferOutcome) {
         // Locals, so the work does not hold on to the activity
         val checkInTransfer =

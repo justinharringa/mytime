@@ -604,9 +604,11 @@ public class MyTimeMainActivityTransferTest {
             scenario.onActivity(Activity::finish);
             fileIsThere.countDown();
 
-            waitUntil("the import to finish", () -> provider.getAll().size() == 3);
+            final TransferOutcomes outcomes = TransferOutcomes.of((Application) context);
+            waitUntil("the import to report", () -> outcomes.getUnseen().getValue().size() == 1);
             shadowOf(Looper.getMainLooper()).idle();
             assertNull(ShadowAlertDialog.getLatestAlertDialog());
+            assertEquals(3, provider.getAll().size());
         } finally {
             fileIsThere.countDown();
         }

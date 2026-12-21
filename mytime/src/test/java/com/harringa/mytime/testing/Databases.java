@@ -26,14 +26,23 @@ public final class Databases {
         addTrigger(context, "");
     }
 
+    /** Makes every read and write of the check-ins fail from now on. The database must exist already. */
+    public static void loseTheCheckIns(Context context) {
+        execute(context, "DROP TABLE " + DatabaseHelper.CHECKIN_TABLE);
+    }
+
     private static void addTrigger(Context context, String when) {
+        execute(context, "CREATE TRIGGER refuse BEFORE INSERT ON " + DatabaseHelper.CHECKIN_TABLE + " " + when
+                + " BEGIN SELECT RAISE(ABORT, 'refused by the test'); END");
+    }
+
+    private static void execute(Context context, String sql) {
         // Through a connection of its own. The app's connection sees the trigger all the same.
         try (SQLiteDatabase database = SQLiteDatabase.openDatabase(
                 context.getDatabasePath(DatabaseHelper.DATABASE_NAME).getPath(),
                 null,
                 SQLiteDatabase.OPEN_READWRITE)) {
-            database.execSQL("CREATE TRIGGER refuse BEFORE INSERT ON " + DatabaseHelper.CHECKIN_TABLE + " " + when
-                    + " BEGIN SELECT RAISE(ABORT, 'refused by the test'); END");
+            database.execSQL(sql);
         }
     }
 }

@@ -212,6 +212,20 @@ public class CheckInTransferTest {
         assertEquals(TransferOutcome.ExportFailed.INSTANCE, exportTo(DOCUMENT));
     }
 
+    // The document may be an older export that the user chose to replace. Opening it empties
+    // it, so the check-ins are read first.
+    @Test
+    public void anExportThatCannotReadTheCheckInsLeavesTheDocumentAlone() {
+        save(NINE_AM);
+        final Uri document = documentToWrite();
+        Databases.loseTheCheckIns(context);
+
+        assertEquals(TransferOutcome.ExportFailed.INSTANCE, exportTo(document));
+
+        assertNull("the document was opened", DocumentsContentResolver.outputMode);
+        assertEquals(0, DocumentsContentResolver.written.size());
+    }
+
     @Test
     public void exportReportsAFailureToWrite() {
         save(NINE_AM);

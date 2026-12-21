@@ -33,16 +33,20 @@ class CheckInTransfer(
 
     /** Writes every check-in to [document], oldest first, replacing what the document held. */
     suspend fun exportTo(document: Uri): TransferOutcome {
+        // Before the document is opened, which empties it: the document may be an older
+        // export the user is replacing, and must not be lost to a database that cannot be read
+        val oldestFirst = try {
+            withContext(databaseDispatcher) { checkIns.getAllInstants() }.asReversed()
+        } catch (e: SQLiteException) {
+            Log.e(TAG, "Could not read the check-ins to export", e)
+            return TransferOutcome.ExportFailed
+        }
         // "wt": without the t, some providers keep the end of a longer file that was there
         val output = open(document) { contentResolver.openOutputStream(it, "wt") }
             ?: return TransferOutcome.ExportFailed
         return try {
-            output.use {
-                val oldestFirst =
-                    withContext(databaseDispatcher) { checkIns.getAllInstants() }.asReversed()
-                CheckInCsv.write(oldestFirst, ZoneId.systemDefault(), it)
-                TransferOutcome.Exported(oldestFirst.size)
-            }
+            output.use { CheckInCsv.write(oldestFirst, ZoneId.systemDefault(), it) }
+            TransferOutcome.Exported(oldestFirst.size)
         } catch (e: IOException) {
             Log.w(TAG, "Could not write the export", e)
             TransferOutcome.ExportFailed
