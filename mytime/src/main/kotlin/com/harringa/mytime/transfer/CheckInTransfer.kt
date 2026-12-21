@@ -20,9 +20,13 @@ import java.time.LocalTime
 import java.time.ZoneId
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Copies the check-ins to and from a document the user picked in the system's file picker (a
@@ -34,10 +38,11 @@ import kotlinx.coroutines.withContext
  * the database takes: a slow document does not hold up a check-in, and an import's check-ins
  * are saved with nothing else in between.
  */
-class CheckInTransfer(
+class CheckInTransfer @JvmOverloads constructor(
     context: Context,
     private val checkIns: CheckInContentProvider,
     private val databaseDispatcher: CoroutineDispatcher,
+    private val readBackMillis: Long = 30_000,
 ) {
 
     // Of the application, as a transfer may outlive the screen that started it
@@ -67,7 +72,12 @@ class CheckInTransfer(
             Log.w(TAG, "Could not write the export", e)
             return TransferOutcome.ExportFailed
         }
-        return readBack(document, oldestFirst, file, zone)
+        // Not for ever: a provider can block, say on a connection that is gone, and the user
+        // has yet to be told of an export that is written. A blocked read cannot be stopped,
+        // so it is left to itself.
+        val check = CoroutineScope(Dispatchers.IO).async { readBack(document, oldestFirst, file, zone) }
+        return withTimeoutOrNull(readBackMillis) { check.await() }
+            ?: TransferOutcome.ExportUnchecked(oldestFirst.size)
     }
 
     // An export is only as good as the import it allows, and the user finds out which when

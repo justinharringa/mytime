@@ -140,7 +140,7 @@ public class CheckInTransferTest {
     public void exportGoesToTheDatabaseThreadOnlyToReadTheCheckIns() {
         save(NINE_AM);
         final List<Thread> writers = new ArrayList<>();
-        final Set<Thread> readers = new HashSet<>();
+        final Set<Thread> readers = Collections.synchronizedSet(new HashSet<>());
         final ByteArrayOutputStream document = new ByteArrayOutputStream() {
             @Override
             public synchronized void write(byte[] bytes, int offset, int length) {
@@ -163,8 +163,8 @@ public class CheckInTransferTest {
 
         assertEquals(1, databaseThread.jobs());
         assertEquals(Collections.singletonList(Thread.currentThread()), writers);
-        // And read back there too
-        assertEquals(Collections.singleton(Thread.currentThread()), readers);
+        // And read back without the database thread, whose one job was to read the check-ins
+        assertFalse(readers.isEmpty());
     }
 
     @Test
@@ -451,6 +451,30 @@ public class CheckInTransferTest {
         } finally {
             goOn.countDown();
             threads.shutdown();
+        }
+    }
+
+    // A provider that blocks when the document is read back. The export is written, and the
+    // user must be told, and be able to export to the same document again.
+    @Test(timeout = 60_000)
+    public void anExportWhoseReadBackHangsIsReportedAsNotChecked() {
+        save(NINE_AM, FIVE_PM);
+        transfer = new CheckInTransfer(context, provider, databaseThread, 200);
+        final CountDownLatch never = new CountDownLatch(1);
+        shadowOf(context.getContentResolver()).registerOutputStream(DOCUMENT, new ByteArrayOutputStream());
+        shadowOf(context.getContentResolver()).registerInputStreamSupplier(DOCUMENT, () -> new InputStream() {
+            @Override
+            public int read() {
+                awaiting(never);
+                return -1;
+            }
+        });
+        try {
+            assertEquals(new TransferOutcome.ExportUnchecked(2), exportTo(DOCUMENT));
+
+            assertEquals(new TransferOutcome.Exported(2), exportTo(documentToWrite()));
+        } finally {
+            never.countDown();
         }
     }
 
