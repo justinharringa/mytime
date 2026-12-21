@@ -7,7 +7,10 @@ import static org.junit.Assert.assertTrue;
 
 import android.content.Context;
 import android.graphics.Color;
+import android.os.Parcel;
 import android.text.Spanned;
+import android.text.SpannedString;
+import android.text.TextUtils;
 import android.text.style.TtsSpan;
 import android.view.View;
 import android.widget.FrameLayout;
@@ -168,6 +171,41 @@ public class CheckInAdapterTest {
         assertEquals(5, spans[0].getArgs().getInt(TtsSpan.ARG_MINUTES));
         assertEquals(17, spans[1].getArgs().getInt(TtsSpan.ARG_HOURS));
         assertEquals(30, spans[1].getArgs().getInt(TtsSpan.ARG_MINUTES));
+    }
+
+    // TalkBack gets the description in one message, which holds half a megabyte at most. An
+    // imported file can have 5,000 check-ins for a day, and a mark on each would be too much.
+    @Test
+    public void theDescriptionOfADayWithVeryManyCheckInsStaysSmallEnoughToSend() {
+        final CharSequence most = row(adapterFor(everyTenSeconds(5_000)), 0).getContentDescription();
+        final Parcel parcel = Parcel.obtain();
+        try {
+            TextUtils.writeToParcel(most, parcel, 0);
+            assertTrue(parcel.dataSize() + " bytes", parcel.dataSize() < 100_000);
+        } finally {
+            parcel.recycle();
+        }
+        // The times are all still in it
+        assertEquals(5_000, most.toString().split(", ").length - 2);
+    }
+
+    @Test
+    public void onlyADayWithMoreCheckInsThanAnyoneMakesGoesWithoutTheMarks() {
+        assertEquals(200, timesMarkedIn(row(adapterFor(everyTenSeconds(200)), 0)));
+        assertEquals(0, timesMarkedIn(row(adapterFor(everyTenSeconds(201)), 0)));
+    }
+
+    private static int timesMarkedIn(View row) {
+        final Spanned description = SpannedString.valueOf(row.getContentDescription());
+        return description.getSpans(0, description.length(), TtsSpan.class).length;
+    }
+
+    private static LocalDateTime[] everyTenSeconds(int count) {
+        final LocalDateTime[] times = new LocalDateTime[count];
+        for (int i = 0; i < count; i++) {
+            times[i] = PAST_DAY.atTime(8, 0).plusSeconds(10L * i);
+        }
+        return times;
     }
 
     @Test

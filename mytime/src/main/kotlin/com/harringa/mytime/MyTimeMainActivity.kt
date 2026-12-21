@@ -248,7 +248,7 @@ class MyTimeMainActivity : ComponentActivity() {
         val checkInTransfer =
             CheckInTransfer(applicationContext, checkInContentProvider, databaseDispatcher)
         val outcomes = transferOutcomes
-        val access = checkInTransfer.keepAccess(document, modeFlags)
+        val access = outcomes.documentAccess.keep(document, modeFlags)
         saveScope.launch(documentDispatcher) { access.use { checkInTransfer.work(outcomes) } }
     }
 

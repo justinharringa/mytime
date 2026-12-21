@@ -1,14 +1,13 @@
 package com.harringa.mytime.transfer;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.robolectric.Shadows.shadowOf;
 
 import android.content.ContentResolver;
 import android.content.Context;
-import android.content.Intent;
-import android.content.UriPermission;
 import android.net.Uri;
 
 import androidx.test.core.app.ApplicationProvider;
@@ -33,7 +32,6 @@ import org.robolectric.shadows.ShadowContentResolver;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
-import java.io.Closeable;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileNotFoundException;
@@ -56,8 +54,11 @@ import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
@@ -258,7 +259,7 @@ public class CheckInTransferTest {
         save(NINE_AM);
         DocumentsContentResolver.unsupportedModes.addAll(Arrays.asList("wt", "w"));
 
-        assertEquals(TransferOutcome.ExportFailed.INSTANCE, exportTo(documentToWrite()));
+        assertEquals(TransferOutcome.ExportNotStarted.INSTANCE, exportTo(documentToWrite()));
 
         assertEquals(Arrays.asList("wt", "w"), DocumentsContentResolver.outputModes);
         assertEquals(0, DocumentsContentResolver.written.size());
@@ -400,37 +401,57 @@ public class CheckInTransferTest {
         }
     }
 
-    // ---- The access to the document ----
+    // ---- One at a time ----
 
-    // The picker gives it to the screen, for as long as that is there. The transfer may take
-    // longer.
-    @Test
-    public void theAccessToADocumentIsKeptUntilItIsClosed() throws IOException {
-        final int readAndWrite = Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION;
+    // Two exports to one document. The first is slow to write; the second has one check-in
+    // more, and must be the one that the document ends up with.
+    @Test(timeout = 60_000)
+    public void transfersOfOneDocumentTakeTurnsAndOthersDoNotWait() throws Exception {
+        save(NINE_AM);
+        final CountDownLatch writing = new CountDownLatch(1);
+        final CountDownLatch goOn = new CountDownLatch(1);
+        final List<String> writes = Collections.synchronizedList(new ArrayList<>());
+        shadowOf(context.getContentResolver()).registerOutputStreamSupplier(DOCUMENT, () -> new ByteArrayOutputStream() {
+            @Override
+            public void close() {
+                final boolean first = writing.getCount() == 1;
+                writing.countDown();
+                if (first) {
+                    awaiting(goOn);
+                }
+                writes.add(text(this));
+            }
+        });
+        shadowOf(context.getContentResolver())
+                .registerInputStreamSupplier(DOCUMENT, () -> new ByteArrayInputStream(new byte[0]));
+        final ExecutorService threads = Executors.newFixedThreadPool(2);
+        try {
+            final Future<TransferOutcome> first = threads.submit(() -> exportTo(DOCUMENT));
+            awaiting(writing);
+            save(FIVE_PM);
+            final Future<TransferOutcome> second = threads.submit(() -> exportTo(DOCUMENT));
 
-        final Closeable access = transfer.keepAccess(DOCUMENT, readAndWrite);
+            // Another document is not held up by this one
+            final Uri another = Uri.parse("content://com.example.documents/document/8");
+            Documents.writable(context, another);
+            assertEquals(new TransferOutcome.Exported(2), exportTo(another));
+            // Time for the second to write, if nothing held it back
+            Thread.sleep(200);
+            assertEquals(Collections.emptyList(), writes);
+            assertFalse(second.isDone());
 
-        final List<UriPermission> kept = context.getContentResolver().getPersistedUriPermissions();
-        assertEquals(1, kept.size());
-        assertEquals(DOCUMENT, kept.get(0).getUri());
-        assertTrue(kept.get(0).isReadPermission());
-        assertTrue(kept.get(0).isWritePermission());
-
-        access.close();
-        assertEquals(Collections.emptyList(), context.getContentResolver().getPersistedUriPermissions());
-    }
-
-    @Test
-    public void aDocumentWhoseAccessCannotBeKeptIsNoReasonToStop() throws IOException {
-        DocumentsContentResolver.refusesToKeepAccess = true;
-
-        transfer.keepAccess(DOCUMENT, Intent.FLAG_GRANT_READ_URI_PERMISSION).close();
-
-        // Nor is one whose access went away in the meantime
-        DocumentsContentResolver.refusesToKeepAccess = false;
-        final Closeable access = transfer.keepAccess(DOCUMENT, Intent.FLAG_GRANT_READ_URI_PERMISSION);
-        DocumentsContentResolver.refusesToKeepAccess = true;
-        access.close();
+            goOn.countDown();
+            first.get();
+            second.get();
+            assertEquals(
+                    Arrays.asList(
+                            export("2026-01-05T09:00-05:00"),
+                            export("2026-01-05T09:00-05:00", "2026-01-05T17:00-05:00")),
+                    writes);
+        } finally {
+            goOn.countDown();
+            threads.shutdown();
+        }
     }
 
     // Written, as far as anyone can tell. The user is told that it was not checked.
@@ -464,21 +485,21 @@ public class CheckInTransferTest {
         save(NINE_AM);
 
         DocumentsContentResolver.failure = new FileNotFoundException("the document was deleted");
-        assertEquals(TransferOutcome.ExportFailed.INSTANCE, exportTo(DOCUMENT));
+        assertEquals(TransferOutcome.ExportNotStarted.INSTANCE, exportTo(DOCUMENT));
 
         // What another app's documents provider throws comes through as it is
         DocumentsContentResolver.failure = new SecurityException("access was withdrawn");
-        assertEquals(TransferOutcome.ExportFailed.INSTANCE, exportTo(DOCUMENT));
+        assertEquals(TransferOutcome.ExportNotStarted.INSTANCE, exportTo(DOCUMENT));
 
         DocumentsContentResolver.failure = new IllegalStateException("the provider has a bug");
-        assertEquals(TransferOutcome.ExportFailed.INSTANCE, exportTo(DOCUMENT));
+        assertEquals(TransferOutcome.ExportNotStarted.INSTANCE, exportTo(DOCUMENT));
     }
 
     @Test
     public void exportReportsADocumentThatDoesNotOpen() {
         DocumentsContentResolver.opensNothing = true;
 
-        assertEquals(TransferOutcome.ExportFailed.INSTANCE, exportTo(DOCUMENT));
+        assertEquals(TransferOutcome.ExportNotStarted.INSTANCE, exportTo(DOCUMENT));
     }
 
     // The document may be an older export that the user chose to replace. Opening it empties
@@ -489,7 +510,7 @@ public class CheckInTransferTest {
         final Uri document = documentToWrite();
         Databases.loseTheCheckIns(context);
 
-        assertEquals(TransferOutcome.ExportFailed.INSTANCE, exportTo(document));
+        assertEquals(TransferOutcome.ExportNotStarted.INSTANCE, exportTo(document));
 
         assertNull("the document was opened", DocumentsContentResolver.outputMode);
         assertEquals(0, DocumentsContentResolver.written.size());
@@ -1036,7 +1057,7 @@ public class CheckInTransferTest {
         shadowOf(context.getContentResolver()).registerOutputStream(address, new FileOutputStream(file));
         Files.write(file.toPath(), "as it was".getBytes(StandardCharsets.UTF_8));
 
-        assertEquals(TransferOutcome.ExportFailed.INSTANCE, exportTo(address));
+        assertEquals(TransferOutcome.ExportNotStarted.INSTANCE, exportTo(address));
 
         assertEquals("as it was", new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8));
         assertNull(DocumentsContentResolver.outputMode);
@@ -1121,6 +1142,15 @@ public class CheckInTransferTest {
         return DOCUMENT;
     }
 
+    private static void awaiting(CountDownLatch latch) {
+        try {
+            assertTrue(latch.await(30, TimeUnit.SECONDS));
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new AssertionError(e);
+        }
+    }
+
     private static InputStream reading(File file) {
         try {
             return new FileInputStream(file);
@@ -1166,8 +1196,6 @@ public class CheckInTransferTest {
         /** As {@link #failure} and {@link #opensNothing}, for opening a document to read only. */
         static Exception readFailure;
         static boolean readsNothing;
-        /** Whether the provider does not offer access that lasts, or has withdrawn it. */
-        static boolean refusesToKeepAccess;
         /** The modes that are refused, as a provider that does not know them refuses them. */
         static final Set<String> unsupportedModes = new HashSet<>();
         /** Every mode a document was asked to be opened for writing in, and the last of them. */
@@ -1180,7 +1208,6 @@ public class CheckInTransferTest {
             opensNothing = false;
             readFailure = null;
             readsNothing = false;
-            refusesToKeepAccess = false;
             unsupportedModes.clear();
             outputModes.clear();
             outputMode = null;
@@ -1210,24 +1237,6 @@ public class CheckInTransferTest {
                 throw new IllegalArgumentException("Unsupported mode: " + mode);
             }
             return opensNothing ? null : super.openOutputStream(uri, mode);
-        }
-
-        @Implementation
-        @Override
-        protected void takePersistableUriPermission(Uri uri, int modeFlags) {
-            if (refusesToKeepAccess) {
-                throw new SecurityException("no persistable permission grants found");
-            }
-            super.takePersistableUriPermission(uri, modeFlags);
-        }
-
-        @Implementation
-        @Override
-        protected void releasePersistableUriPermission(Uri uri, int modeFlags) {
-            if (refusesToKeepAccess) {
-                throw new SecurityException("no permission grants found");
-            }
-            super.releasePersistableUriPermission(uri, modeFlags);
         }
 
         private static void failIfAsked() throws FileNotFoundException {

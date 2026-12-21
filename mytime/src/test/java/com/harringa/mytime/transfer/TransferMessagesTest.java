@@ -101,6 +101,16 @@ public class TransferMessagesTest {
         assertEquals("Export check-ins", title(TransferOutcome.ExportInterrupted.INSTANCE));
     }
 
+    // The file may be the user's only good backup: they must not be told to distrust it
+    @Test
+    public void anExportThatDidNotStartSaysThatTheFileIsUnchanged() {
+        assertEquals(
+                "The check-ins could not be exported, and nothing was written to the file. If you chose a file that"
+                        + " was there before, it is unchanged.",
+                describe(TransferOutcome.ExportNotStarted.INSTANCE));
+        assertEquals("Export check-ins", title(TransferOutcome.ExportNotStarted.INSTANCE));
+    }
+
     @Test
     public void aFailedExportWarnsAgainstRelyingOnTheFile() {
         assertEquals(

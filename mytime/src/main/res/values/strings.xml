@@ -47,6 +47,7 @@
         <item quantity="other">Exported %d check-ins, but read back just now, the file did not hold them all yet. If the file is on a cloud drive, it may still be uploading. If it is not, do not rely on it.</item>
     </plurals>
     <string name="exportInterrupted">My Time was stopped before it could tell you how your last export went. The file may be empty or incomplete, so do not rely on it. Export again.</string>
+    <string name="exportNotStarted">The check-ins could not be exported, and nothing was written to the file. If you chose a file that was there before, it is unchanged.</string>
     <string name="exportFailed">The check-ins could not be written to the file. The file may be empty or incomplete, so do not rely on it. Export again.</string>
     <!-- %1$s is importedCheckIns and %2$s skippedDuplicates: "Imported 42 check-ins, skipped 3
          duplicates" -->

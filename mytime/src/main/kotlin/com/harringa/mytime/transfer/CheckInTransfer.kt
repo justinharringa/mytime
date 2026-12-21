@@ -2,7 +2,6 @@ package com.harringa.mytime.transfer
 
 import android.content.ContentResolver
 import android.content.Context
-import android.content.Intent
 import android.database.sqlite.SQLiteException
 import android.net.Uri
 import android.util.Log
@@ -18,7 +17,10 @@ import java.io.OutputStream
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
@@ -40,45 +42,24 @@ class CheckInTransfer(
     // Of the application, as a transfer may outlive the screen that started it
     private val contentResolver: ContentResolver = context.applicationContext.contentResolver
 
-    /**
-     * Keeps the access to [document] that the file picker gave, until the result is closed.
-     * Without this it lasts only as long as the screen that got it, and a transfer can go on
-     * after that one is closed. Call it as soon as the document is picked.
-     *
-     * [modeFlags] is [Intent.FLAG_GRANT_READ_URI_PERMISSION], and
-     * [Intent.FLAG_GRANT_WRITE_URI_PERMISSION] too for an export.
-     */
-    fun keepAccess(document: Uri, modeFlags: Int): Closeable = try {
-        contentResolver.takePersistableUriPermission(document, modeFlags)
-        Closeable {
-            try {
-                contentResolver.releasePersistableUriPermission(document, modeFlags)
-            } catch (e: SecurityException) {
-                Log.w(TAG, "The access was gone already", e)
-            }
-        }
-    } catch (e: SecurityException) {
-        // Not every app that hands out documents offers this. The transfer goes on with the
-        // access of the screen.
-        Log.w(TAG, "Could not keep the access to the document", e)
-        Closeable { }
-    }
-
     /** Writes every check-in to [document], oldest first, replacing what the document held. */
-    suspend fun exportTo(document: Uri): TransferOutcome {
+    suspend fun exportTo(document: Uri): TransferOutcome =
+        turnOf(document).withLock { exportNow(document) }
+
+    private suspend fun exportNow(document: Uri): TransferOutcome {
         // Before the document is opened, which empties it: the document may be an older
         // export the user is replacing, and must not be lost to a database that cannot be read
         val oldestFirst = try {
             withContext(databaseDispatcher) { checkIns.getAllInstants() }.asReversed()
         } catch (e: SQLiteException) {
             Log.e(TAG, "Could not read the check-ins to export", e)
-            return TransferOutcome.ExportFailed
+            return TransferOutcome.ExportNotStarted
         }
         val zone = ZoneId.systemDefault()
         // In memory first, to compare with what the document gives back: at most a few
         // megabytes
         val file = ByteArrayOutputStream().also { CheckInCsv.write(oldestFirst, zone, it) }.toByteArray()
-        val output = openToReplace(document) ?: return TransferOutcome.ExportFailed
+        val output = openToReplace(document) ?: return TransferOutcome.ExportNotStarted
         try {
             output.use { it.write(file) }
         } catch (e: IOException) {
@@ -124,7 +105,10 @@ class CheckInTransfer(
      * checked first: a file with anything wrong in it changes nothing. Saved check-ins are
      * never changed or removed.
      */
-    suspend fun importFrom(document: Uri): TransferOutcome {
+    suspend fun importFrom(document: Uri): TransferOutcome =
+        turnOf(document).withLock { importNow(document) }
+
+    private suspend fun importNow(document: Uri): TransferOutcome {
         val input = open(document, contentResolver::openInputStream)
             ?: return TransferOutcome.ImportUnreadable
         val contents = try {
@@ -199,6 +183,13 @@ class CheckInTransfer(
     private companion object {
         const val TAG = "CheckInTransfer"
 
+        // One transfer of a document at a time, in the order the user started them. Of two
+        // exports to one document at once, the older could be the last to arrive and take the
+        // place of the newer. By document, so that one that hangs holds up no other.
+        val turns = ConcurrentHashMap<Uri, Mutex>()
+
+        fun turnOf(document: Uri): Mutex = turns.getOrPut(document) { Mutex() }
+
         val LIMITS = CheckInLimits(
             inAll = CheckInCsv.MAX_CHECK_INS, onOneDay = CheckInCsv.MAX_CHECK_INS_ON_ONE_DAY,
         )
@@ -236,7 +227,10 @@ sealed interface TransferOutcome {
      */
     data object ExportInterrupted : TransferOutcome
 
-    /** The document could not be written. It may hold part of an export. */
+    /** Nothing was written: the document could not be opened, or the check-ins not be read. */
+    data object ExportNotStarted : TransferOutcome
+
+    /** The document could not be written to its end. It may hold part of an export. */
     data object ExportFailed : TransferOutcome
 
     /**

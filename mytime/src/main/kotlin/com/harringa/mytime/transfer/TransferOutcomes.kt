@@ -27,6 +27,8 @@ class TransferOutcomes private constructor(application: Application) {
         internal val marks: List<File> = emptyList(),
     )
 
+    internal val documentAccess = DocumentAccess(application.contentResolver)
+
     private val unfinishedExports = UnfinishedExports(application)
 
     private val waiting = MutableStateFlow(
