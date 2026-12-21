@@ -201,13 +201,16 @@ public class MyTimeMainActivityTransferTest {
         }
     }
 
-    // The export reads its file back. Here what comes back is half of it.
+    // The export reads its file back. Here what comes back has a line of an older file
+    // behind it.
     @Test
     public void anExportThatCouldNotBeImportedAgainSaysNotToRelyOnTheFile() {
         shadowOf(context.getContentResolver()).registerOutputStream(DOCUMENT, new ByteArrayOutputStream());
         shadowOf(context.getContentResolver()).registerInputStreamSupplier(
                 DOCUMENT,
-                () -> new ByteArrayInputStream((HEADER + "2026-01-05T09:00-05:00\r\n").getBytes(StandardCharsets.UTF_8)));
+                () -> new ByteArrayInputStream(
+                        (export("2026-01-05T09:00-05:00", "2026-01-05T17:00-05:00") + "2020-01-01T09:00-05:00\r\n")
+                                .getBytes(StandardCharsets.UTF_8)));
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
             returnFromPicker(scenario, choose(scenario, R.id.action_export), DOCUMENT);
 
@@ -215,9 +218,26 @@ public class MyTimeMainActivityTransferTest {
             assertEquals("Export check-ins", shadowOf(message).getTitle().toString());
             assertEquals(
                     "The check-ins were written to the file, but My Time could not import that file again, so do"
-                            + " not rely on it. The file stops after line 2, before the last line of an export, so"
-                            + " part of it is missing.",
+                            + " not rely on it. Line 5 comes after the last line of the export. A file can hold"
+                            + " one export only.",
                     shadowOf(message).getMessage().toString());
+        }
+    }
+
+    // And here, half of it: as a cloud drive that is still uploading gives it back
+    @Test
+    public void anExportThatWasNotAllThereWhenReadBackSaysSo() {
+        shadowOf(context.getContentResolver()).registerOutputStream(DOCUMENT, new ByteArrayOutputStream());
+        shadowOf(context.getContentResolver()).registerInputStreamSupplier(
+                DOCUMENT,
+                () -> new ByteArrayInputStream((HEADER + "2026-01-05T09:00-05:00\r\n").getBytes(StandardCharsets.UTF_8)));
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            returnFromPicker(scenario, choose(scenario, R.id.action_export), DOCUMENT);
+
+            assertEquals(
+                    "Exported 2 check-ins, but read back just now, the file was not all there. If it is on a cloud"
+                            + " drive, it may still be uploading. If it is not, do not rely on it.",
+                    shadowOf(waitForMessage()).getMessage().toString());
         }
     }
 

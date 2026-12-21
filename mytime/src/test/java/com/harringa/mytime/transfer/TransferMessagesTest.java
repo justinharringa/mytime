@@ -80,6 +80,20 @@ public class TransferMessagesTest {
         assertEquals("Export check-ins", title(new TransferOutcome.ExportUnchecked(42)));
     }
 
+    // A cloud drive may still be uploading it. Or it was cut short.
+    @Test
+    public void anExportThatWasNotAllThereWhenReadBackSaysWhatThatMayMean() {
+        assertEquals(
+                "Exported 42 check-ins, but read back just now, the file was not all there. If it is on a cloud"
+                        + " drive, it may still be uploading. If it is not, do not rely on it.",
+                describe(new TransferOutcome.ExportNotAllThere(42)));
+        assertEquals(
+                "Exported 1 check-in, but read back just now, the file was not all there. If it is on a cloud"
+                        + " drive, it may still be uploading. If it is not, do not rely on it.",
+                describe(new TransferOutcome.ExportNotAllThere(1)));
+        assertEquals("Export check-ins", title(new TransferOutcome.ExportNotAllThere(42)));
+    }
+
     @Test
     public void aFailedExportWarnsAgainstRelyingOnTheFile() {
         assertEquals(

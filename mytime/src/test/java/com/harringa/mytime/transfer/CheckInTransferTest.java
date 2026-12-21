@@ -370,10 +370,51 @@ public class CheckInTransferTest {
 
             assertEquals(stored, new TransferOutcome.ExportNotImportable(null), exportTo(DOCUMENT));
         }
-        // And nothing at all
-        shadowOf(context.getContentResolver())
-                .registerInputStreamSupplier(DOCUMENT, () -> new ByteArrayInputStream(new byte[0]));
-        assertEquals(new TransferOutcome.ExportNotImportable(CsvProblem.Empty.INSTANCE), exportTo(DOCUMENT));
+    }
+
+    // A cloud drive takes the file in and uploads it afterwards. Read back at once, it may
+    // give nothing yet, or the first part. That is not a file to call bad, nor one to call
+    // good: wherever it is cut, the user is told it was not all there.
+    @Test
+    public void anExportThatIsNotAllThereWhenReadBackSaysSo() {
+        save(NINE_AM.withSecond(30), FIVE_PM);
+        final byte[] whole = export("2026-01-05T09:00:30-05:00", "2026-01-05T17:00-05:00").getBytes(StandardCharsets.UTF_8);
+        shadowOf(context.getContentResolver()).registerOutputStream(DOCUMENT, new ByteArrayOutputStream());
+
+        // All but the last line ending, without which it is still the whole export
+        for (int length = 0; length < whole.length - 2; length++) {
+            final byte[] start = Arrays.copyOf(whole, length);
+            shadowOf(context.getContentResolver())
+                    .registerInputStreamSupplier(DOCUMENT, () -> new ByteArrayInputStream(start));
+
+            assertEquals(
+                    new String(start, StandardCharsets.UTF_8),
+                    new TransferOutcome.ExportNotAllThere(2),
+                    exportTo(DOCUMENT));
+        }
+        for (int length = whole.length - 2; length <= whole.length; length++) {
+            final byte[] start = Arrays.copyOf(whole, length);
+            shadowOf(context.getContentResolver())
+                    .registerInputStreamSupplier(DOCUMENT, () -> new ByteArrayInputStream(start));
+
+            assertEquals(new TransferOutcome.Exported(2), exportTo(DOCUMENT));
+        }
+    }
+
+    // The same length as the start of the export, or shorter, but not the start of it
+    @Test
+    public void aShortFileThatIsNotTheStartOfTheExportIsNotCalledNotAllThere() {
+        save(NINE_AM, FIVE_PM);
+        shadowOf(context.getContentResolver()).registerOutputStream(DOCUMENT, new ByteArrayOutputStream());
+
+        for (String stored : Arrays.asList("x", HEADER + "2026-01-05T09:00-05:01\r\n", "mytime-check-ins-v2\r\n")) {
+            shadowOf(context.getContentResolver()).registerInputStreamSupplier(
+                    DOCUMENT, () -> new ByteArrayInputStream(stored.getBytes(StandardCharsets.UTF_8)));
+
+            final TransferOutcome outcome = exportTo(DOCUMENT);
+
+            assertTrue(stored + ": " + outcome, outcome instanceof TransferOutcome.ExportNotImportable);
+        }
     }
 
     // Written, as far as anyone can tell. The user is told that it was not checked.

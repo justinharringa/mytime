@@ -8,9 +8,11 @@ import android.util.Log
 import com.harringa.mytime.repository.CheckInContentProvider
 import com.harringa.mytime.repository.CheckInLimits
 import com.harringa.mytime.repository.SaveResult
+import java.io.ByteArrayOutputStream
 import java.io.Closeable
 import java.io.FileOutputStream
 import java.io.IOException
+import java.io.InputStream
 import java.io.OutputStream
 import java.time.Instant
 import java.time.LocalDate
@@ -51,14 +53,17 @@ class CheckInTransfer(
             return TransferOutcome.ExportFailed
         }
         val zone = ZoneId.systemDefault()
+        // In memory first, to compare with what the document gives back: at most a few
+        // megabytes
+        val file = ByteArrayOutputStream().also { CheckInCsv.write(oldestFirst, zone, it) }.toByteArray()
         val output = openToReplace(document) ?: return TransferOutcome.ExportFailed
         try {
-            output.use { CheckInCsv.write(oldestFirst, zone, it) }
+            output.use { it.write(file) }
         } catch (e: IOException) {
             Log.w(TAG, "Could not write the export", e)
             return TransferOutcome.ExportFailed
         }
-        return readBack(document, oldestFirst, zone)
+        return readBack(document, oldestFirst, file, zone)
     }
 
     // An export is only as good as the import it allows, and the user finds out which when
@@ -66,23 +71,30 @@ class CheckInTransfer(
     // export is only called one if that gives the check-ins that were written. It may not:
     // the end of an older, longer file was left behind them; there are more of them, in all
     // or on one day, than an import takes; the provider stored something else.
-    private fun readBack(document: Uri, written: List<Instant>, zone: ZoneId): TransferOutcome {
+    //
+    // Or the document is not all there yet. A cloud drive takes a file in and uploads it
+    // afterwards, and may give back nothing, or the first part, in the meantime. That reads
+    // as an empty or a cut-off file, which it may or may not still be a minute later, so it
+    // is told apart: by being exactly the start of what was written, and no more.
+    private fun readBack(
+        document: Uri,
+        written: List<Instant>,
+        writtenFile: ByteArray,
+        zone: ZoneId,
+    ): TransferOutcome {
         val input = open(document, contentResolver::openInputStream)
             ?: return TransferOutcome.ExportUnchecked(written.size)
-        val contents = try {
-            input.use { CheckInCsv.read(it, zone) }
+        val (contents, onlyTheStart) = try {
+            StartOf(writtenFile, input).use { CheckInCsv.read(it, zone) to it.wasOnlyTheStart() }
         } catch (e: IOException) {
             Log.w(TAG, "Could not read the export back", e)
             return TransferOutcome.ExportUnchecked(written.size)
         }
-        return when (contents) {
-            is CsvProblem -> TransferOutcome.ExportNotImportable(contents)
-            is CsvContents.CheckIns ->
-                if (contents.checkIns == written) {
-                    TransferOutcome.Exported(written.size)
-                } else {
-                    TransferOutcome.ExportNotImportable(problem = null)
-                }
+        return when {
+            contents is CsvContents.CheckIns && contents.checkIns == written ->
+                TransferOutcome.Exported(written.size)
+            onlyTheStart -> TransferOutcome.ExportNotAllThere(written.size)
+            else -> TransferOutcome.ExportNotImportable(contents as? CsvProblem)
         }
     }
 
@@ -190,6 +202,12 @@ sealed interface TransferOutcome {
 
     /** The [checkIns] check-ins were written, but the document could not be read back. */
     data class ExportUnchecked(val checkIns: Int) : TransferOutcome
+
+    /**
+     * The [checkIns] check-ins were written, but read back, the document held only the start
+     * of them, or nothing: it is still on its way to where it is kept, or it was cut short.
+     */
+    data class ExportNotAllThere(val checkIns: Int) : TransferOutcome
 
     /** The document could not be written. It may hold part of an export. */
     data object ExportFailed : TransferOutcome

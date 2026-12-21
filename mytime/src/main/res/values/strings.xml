@@ -43,6 +43,10 @@
         <item quantity="one">Exported %d check-in, but the file could not be read back to check that it can be imported again.</item>
         <item quantity="other">Exported %d check-ins, but the file could not be read back to check that it can be imported again.</item>
     </plurals>
+    <plurals name="exportedNotAllThere">
+        <item quantity="one">Exported %d check-in, but read back just now, the file was not all there. If it is on a cloud drive, it may still be uploading. If it is not, do not rely on it.</item>
+        <item quantity="other">Exported %d check-ins, but read back just now, the file was not all there. If it is on a cloud drive, it may still be uploading. If it is not, do not rely on it.</item>
+    </plurals>
     <string name="exportFailed">The check-ins could not be written to the file. The file may be empty or incomplete, so do not rely on it. Export again.</string>
     <!-- %1$s is importedCheckIns and %2$s skippedDuplicates: "Imported 42 check-ins, skipped 3
          duplicates" -->
