@@ -40,6 +40,7 @@ import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
@@ -550,6 +551,14 @@ public class CheckInTransferTest {
                 new CsvProblem.LineTooLong(4),
                 HEADER + newCheckIns + "9".repeat(CheckInCsv.MAX_LINE_LENGTH + 1) + "\r\n");
         assertRejected(new CsvProblem.NotAnExport(1), "{\"checkIns\": [\"2026-01-06T09:00\"]}");
+        // More on one day than the list can show
+        final StringBuilder longDay = new StringBuilder(HEADER);
+        for (int i = 0; i <= CheckInCsv.MAX_CHECK_INS_ON_ONE_DAY; i++) {
+            longDay.append(Instant.parse("2026-01-06T15:00:00Z").plusSeconds(i)).append("\r\n");
+        }
+        assertRejected(
+                new CsvProblem.TooManyOnOneDay(CheckInCsv.MAX_CHECK_INS_ON_ONE_DAY + 2, LocalDate.of(2026, 1, 6)),
+                longDay + "mytime-check-ins-end-" + (CheckInCsv.MAX_CHECK_INS_ON_ONE_DAY + 1) + "\r\n");
         // Cut short, or put together from two
         assertRejected(new CsvProblem.CutShort(3), HEADER + newCheckIns);
         assertRejected(new CsvProblem.CutShort(1), HEADER);

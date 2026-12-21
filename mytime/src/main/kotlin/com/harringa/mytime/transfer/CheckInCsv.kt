@@ -6,6 +6,7 @@ import java.io.OutputStream
 import java.io.Reader
 import java.time.DateTimeException
 import java.time.Instant
+import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.OffsetDateTime
 import java.time.ZoneId
@@ -54,9 +55,18 @@ object CheckInCsv {
     /**
      * The most check-ins [read] returns: an import holds the whole file in memory to check it
      * before it saves any of it. Twenty check-ins a day for thirteen years. An import does not
-     * take the database past this number either, so that what the app exports, it can import.
+     * take the database past this number either, so that an export of what was imported is
+     * never too large to import.
      */
     const val MAX_CHECK_INS = 100_000
+
+    /**
+     * The most check-ins [read] takes on one day, as the reading phone's time zone divides
+     * the days. The list shows a day's check-ins in one row, and the app cannot delete any:
+     * a file with a day too long to show would leave a list that cannot be shown. No day of
+     * real use comes near this: it is more than three a minute, all day and all night.
+     */
+    const val MAX_CHECK_INS_ON_ONE_DAY = 5_000
 
     /** The longest line [read] takes in. A check-in is at most 38 characters. */
     const val MAX_LINE_LENGTH = 1_000
@@ -124,6 +134,7 @@ object CheckInCsv {
         // Bytes that are not UTF-8 become U+FFFD, which is in neither the header nor a time
         val lines = Lines(input.bufferedReader(Charsets.UTF_8))
         val checkIns = ArrayList<Instant>()
+        val onEachDay = HashMap<LocalDate, Int>()
         var headerRead = false
         var endRead = false
         var lastLineWithText = 0
@@ -161,6 +172,10 @@ object CheckInCsv {
                 ?: return CsvProblem.NotACheckIn(line.number, text)
             if (checkIns.size == MAX_CHECK_INS) {
                 return CsvProblem.TooManyCheckIns
+            }
+            val day = checkIn.atZone(zone).toLocalDate()
+            if (onEachDay.merge(day, 1, Int::plus)!! > MAX_CHECK_INS_ON_ONE_DAY) {
+                return CsvProblem.TooManyOnOneDay(line.number, day)
             }
             checkIns += checkIn
         }
@@ -260,6 +275,12 @@ sealed interface CsvProblem : CsvContents {
 
     /** More than [CheckInCsv.MAX_CHECK_INS] check-ins. */
     data object TooManyCheckIns : CsvProblem
+
+    /**
+     * With [line], the file has more than [CheckInCsv.MAX_CHECK_INS_ON_ONE_DAY] check-ins on
+     * [day].
+     */
+    data class TooManyOnOneDay(val line: Int, val day: LocalDate) : CsvProblem
 
     /** The file stops after [line] without the [CheckInCsv.END] line: part of it is missing. */
     data class CutShort(val line: Int) : CsvProblem

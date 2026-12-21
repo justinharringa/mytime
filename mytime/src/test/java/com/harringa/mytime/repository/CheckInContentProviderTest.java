@@ -289,6 +289,16 @@ public class CheckInContentProviderTest {
         assertEquals(3, provider.getAll().size());
     }
 
+    // Two check-ins saved at the same moment, as a double tap once was, are two towards the most
+    @Test
+    public void theMostCountsCheckInsNotMoments() {
+        assertEquals(3, provider.saveCheckIns(moments(NINE_AM, NINE_AM, NINE_AM)));
+
+        assertNull(provider.saveCheckIns(moments(NINE_AM.withHour(12)), 3));
+        assertEquals(Integer.valueOf(1), provider.saveCheckIns(moments(NINE_AM.withHour(12)), 4));
+        assertEquals(4, provider.getAll().size());
+    }
+
     // An import of years of check-ins must not take a table scan per check-in
     @Test(timeout = 60_000)
     public void savesAVeryLongListOnTopOfAVeryLongList() {

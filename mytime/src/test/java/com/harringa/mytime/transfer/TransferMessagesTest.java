@@ -14,6 +14,8 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
 
+import java.time.LocalDate;
+
 /** What the user is told, word for word: TalkBack reads these out. */
 @RunWith(RobolectricTestRunner.class)
 public class TransferMessagesTest {
@@ -78,6 +80,11 @@ public class TransferMessagesTest {
         assertEquals(
                 "The file has more than 100,000 check-ins." + NOTHING_IMPORTED,
                 describe(new TransferOutcome.ImportRejected(CsvProblem.TooManyCheckIns.INSTANCE)));
+        assertEquals(
+                "With line 5002, the file has more than 5,000 check-ins on one day (2026-01-05), which is more than"
+                        + " My Time can show." + NOTHING_IMPORTED,
+                describe(new TransferOutcome.ImportRejected(
+                        new CsvProblem.TooManyOnOneDay(5002, LocalDate.of(2026, 1, 5)))));
         assertEquals(
                 "The file stops after line 41, before the last line of an export, so part of it is missing."
                         + NOTHING_IMPORTED,

@@ -69,6 +69,13 @@ private fun CsvProblem.describe(resources: Resources): String = when (this) {
     CsvProblem.TooManyCheckIns -> resources.getQuantityString(
         R.plurals.importTooManyCheckIns, CheckInCsv.MAX_CHECK_INS, CheckInCsv.MAX_CHECK_INS,
     )
+    is CsvProblem.TooManyOnOneDay -> resources.getQuantityString(
+        R.plurals.importTooManyOnOneDay,
+        CheckInCsv.MAX_CHECK_INS_ON_ONE_DAY,
+        CheckInCsv.MAX_CHECK_INS_ON_ONE_DAY,
+        line.toString(),
+        day.toString(),
+    )
     is CsvProblem.CutShort -> resources.getString(R.string.importCutShort, line.toString())
     is CsvProblem.WrongCount -> resources.getString(
         R.string.importWrongCount, line.toString(), said.toString(), found.toString(),

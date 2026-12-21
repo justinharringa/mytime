@@ -31,7 +31,7 @@ mytime-check-ins-end-2
 - The lines of one file are not held against each other. Before the app had that rule, a second tap in the same minute was saved too, and a database from then has such pairs: they come back as they were. A file that has a line twice therefore gets it imported twice.
 - The whole file is checked before anything is saved. If any line is wrong, nothing is imported and the message names the line.
 - Also read: a byte order mark, Windows, Unix or old Mac line endings, blank lines, spaces around a value, a value in double quotes, and seconds that are zero. Not read: anything else on a line, such as a second column, a time zone by name, or a date written another way; and anything after the last line, such as a second export.
-- A file may hold up to 100,000 check-ins, and an import does not take the app past that many in all, so that what the app exports, it can always import.
+- A file may hold up to 100,000 check-ins, and an import does not take the app past that many in all, so an export of what was imported is never too large to import. It may hold up to 5,000 for one day: the list shows a day in one row, and the app cannot delete a check-in.
 
 The format is `CheckInCsv` in `mytime/src/main/kotlin/com/harringa/mytime/transfer/`. A change to what a line means takes the next version number in the first line, which this version of the app answers with "update the app" rather than a guess.
 

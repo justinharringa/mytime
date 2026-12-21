@@ -64,6 +64,12 @@
         <item quantity="one">The file has more than %,d check-in.</item>
         <item quantity="other">The file has more than %,d check-ins.</item>
     </plurals>
+    <!-- %1$,d is the most check-ins a file may hold for one day: 5,000. %2$s is a line number,
+         and %3$s that day, as 2026-01-05 -->
+    <plurals name="importTooManyOnOneDay">
+        <item quantity="one">With line %2$s, the file has more than %1$,d check-in on one day (%3$s), which is more than My Time can show.</item>
+        <item quantity="other">With line %2$s, the file has more than %1$,d check-ins on one day (%3$s), which is more than My Time can show.</item>
+    </plurals>
     <!-- %,d is the most check-ins the app imports up to: 100,000 -->
     <plurals name="importTooManyInAll">
         <item quantity="one">With this file, My Time would hold more than %,d check-in, which is more than it can export and import again.</item>

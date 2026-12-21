@@ -2,6 +2,7 @@ package com.harringa.mytime.repository
 
 import android.content.ContentValues
 import android.content.Context
+import android.database.DatabaseUtils
 import android.database.sqlite.SQLiteDatabase
 import android.util.Log
 import androidx.core.database.sqlite.transaction
@@ -52,8 +53,10 @@ class CheckInContentProvider private constructor(context: Context) {
         val savedBefore = savedMillis()
         val toSave = checkIns.map { it.toEpochMilli() }
             .filterNot { savedBefore.hasOneInTheMinuteOf(it) }
-        if (toSave.isNotEmpty() && toSave.size > atMost - savedBefore.size) {
-            Log.d(TAG, "Not saving ${toSave.size} on top of ${savedBefore.size}: over $atMost")
+        // Rows, not savedBefore.size: two check-ins saved at the same moment are one there
+        val savedCount = DatabaseUtils.queryNumEntries(this, DatabaseHelper.CHECKIN_TABLE)
+        if (toSave.isNotEmpty() && toSave.size > atMost - savedCount) {
+            Log.d(TAG, "Not saving ${toSave.size} on top of $savedCount: over $atMost")
             return@transaction null
         }
         for (millis in toSave) {

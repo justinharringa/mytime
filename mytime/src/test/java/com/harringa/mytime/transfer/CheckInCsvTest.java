@@ -14,6 +14,7 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
@@ -644,10 +645,42 @@ public class CheckInCsvTest {
     public void stopsReadingOnceThereAreTooManyCheckIns() throws IOException {
         final EndlessFile endless = new EndlessFile(HEADER + "\n", "2026-01-05T09:00\n");
 
-        assertEquals(CsvProblem.TooManyCheckIns.INSTANCE, CheckInCsv.read(endless, NEW_YORK));
+        assertEquals(
+                new CsvProblem.TooManyOnOneDay(
+                        CheckInCsv.MAX_CHECK_INS_ON_ONE_DAY + 2, LocalDate.of(2026, 1, 5)),
+                CheckInCsv.read(endless, NEW_YORK));
         assertTrue(
                 "read " + endless.bytesRead + " bytes",
                 endless.bytesRead < (CheckInCsv.MAX_CHECK_INS + 2L) * "2026-01-05T09:00\n".length() + 100_000);
+    }
+
+    // ---- Too many on one day ----
+
+    // The list shows a day in one row, and the app cannot delete a check-in: a day too long
+    // to show must not get in. Days are the reading phone's days.
+    @Test
+    public void aDayHoldsNoMoreCheckInsThanTheListCanShow() throws IOException {
+        // One every ten seconds from 10:00 in New York, which is 15:00 UTC: until 23:53 there,
+        // and into the next day in UTC
+        final List<Instant> onOneDayInNewYork =
+                every(Duration.ofSeconds(10), Instant.parse("2026-01-05T15:00:00Z"), CheckInCsv.MAX_CHECK_INS_ON_ONE_DAY);
+        final List<Instant> oneMore = new ArrayList<>(onOneDayInNewYork);
+        oneMore.add(Instant.parse("2026-01-05T14:00:00Z"));
+
+        assertEquals(new CsvContents.CheckIns(onOneDayInNewYork), read(written(onOneDayInNewYork, NEW_YORK)));
+        assertEquals(
+                new CsvProblem.TooManyOnOneDay(CheckInCsv.MAX_CHECK_INS_ON_ONE_DAY + 2, LocalDate.of(2026, 1, 5)),
+                read(written(oneMore, NEW_YORK)));
+        // The same file on a phone on UTC, where they are spread over two days
+        assertEquals(new CsvContents.CheckIns(oneMore), read(written(oneMore, NEW_YORK), ZoneOffset.UTC));
+    }
+
+    @Test
+    public void theMostOnOneDayIsMoreThanAnyoneChecksIn() {
+        // Three a minute for twenty-four hours
+        assertTrue(CheckInCsv.MAX_CHECK_INS_ON_ONE_DAY >= 3 * 24 * 60);
+        // Every minute of the longest day there is, twice over (the app once saved a double tap)
+        assertTrue(CheckInCsv.MAX_CHECK_INS_ON_ONE_DAY >= 2 * 25 * 60);
     }
 
     @Test
@@ -754,10 +787,13 @@ public class CheckInCsvTest {
 
     /** One check-in a minute, from nine in the morning on 5 January 2026 in New York. */
     private static List<Instant> minutesFrom(int count) {
-        final Instant first = NINE_AM.atZone(NEW_YORK).toInstant();
+        return every(Duration.ofMinutes(1), NINE_AM.atZone(NEW_YORK).toInstant(), count);
+    }
+
+    private static List<Instant> every(Duration step, Instant first, int count) {
         final List<Instant> checkIns = new ArrayList<>(count);
         for (int i = 0; i < count; i++) {
-            checkIns.add(first.plusSeconds(60L * i));
+            checkIns.add(first.plus(step.multipliedBy(i)));
         }
         return checkIns;
     }
