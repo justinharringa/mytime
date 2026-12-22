@@ -367,9 +367,21 @@ public class CheckInCsvTest {
                 read("\n" + HEADER + "\n\n2026-01-05T09:00\n\nx\n"));
     }
 
+    // A line end after it says the line is all there, as it was written: an export writes
+    // none that is not a check-in, so this one is wrong in itself, and not cut
     @Test
-    public void theLastLineIsCheckedEvenWithoutALineEnding() throws IOException {
-        assertEquals(new CsvProblem.NotACheckIn(3, "x"), read(HEADER + "\n2026-01-05T09:00\nx"));
+    public void aBadLastLineWithALineEndIsReportedByItsNumberAndText() throws IOException {
+        assertEquals(new CsvProblem.NotACheckIn(3, "x"), read(HEADER + "\n2026-01-05T09:00\nx\n"));
+        assertEquals(new CsvProblem.NotACheckIn(3, "garbage"), read(HEADER + "\r\n2026-01-05T09:00\r\ngarbage\r\n"));
+        assertEquals(new CsvProblem.NotACheckIn(3, "x"), read(HEADER + "\r\n2026-01-05T09:00\r\nx\r"));
+        assertEquals(new CsvProblem.NotACheckIn(3, "x"), read(HEADER + "\r\n2026-01-05T09:00\r\nx\r\n\r\n"));
+    }
+
+    // Without a line end, the file stops inside the line, before the end line an export has.
+    // It is cut short, whatever is left of that line.
+    @Test
+    public void aBadLastLineWithoutALineEndIsWhereTheFileWasCut() throws IOException {
+        assertEquals(new CsvProblem.CutShort(2), read(HEADER + "\n2026-01-05T09:00\nx"));
     }
 
     @Test
@@ -548,11 +560,70 @@ public class CheckInCsvTest {
         assertEquals(new CsvProblem.CutShort(2), read(HEADER + "\r\n2026-01-05T09:00"));
         assertEquals(new CsvProblem.CutShort(2), read(HEADER + "\r\n2026-01-05T09:00:30"));
         assertEquals(new CsvProblem.CutShort(3), read(HEADER + "\r\n2026-01-05T09:00:30-05:00\r\n2026-01-05T17:00"));
-        // Every other place to cut it leaves a line that is wrong in itself, or no end line
+        // Every other place to cut it after the first line is cut short too: the file says
+        // where it stops, not that a line is wrong
         for (int length = 0; length < whole.length() - 2; length++) {
             final CsvContents cut = read(whole.substring(0, length));
-            assertTrue(length + ": " + cut, cut instanceof CsvProblem);
+            if (length == 0) {
+                assertEquals(CsvProblem.Empty.INSTANCE, cut);
+            } else if (length < HEADER.length()) {
+                // Nothing of an export is there to name: the first line says what it should be
+                assertEquals(length + ": " + cut, new CsvProblem.NotAnExport(1), cut);
+            } else {
+                assertTrue(length + ": " + cut, cut instanceof CsvProblem.CutShort);
+            }
         }
+    }
+
+    // The export the user saw cut short on the way (CR LF line ends, as an export has them)
+    @Test
+    public void aFileCutInTheMiddleOfALineNamesTheLastWholeLine() throws IOException {
+        final String twoLines = HEADER + "\r\n2026-12-21T00:02-08:00\r\n2026-12-21T12:02-08:00\r\n";
+
+        // In the time
+        assertEquals(new CsvProblem.CutShort(3), read(twoLines + "2026-12-21T14"));
+        assertEquals(new CsvProblem.CutShort(3), read(twoLines + "2"));
+        assertEquals(new CsvProblem.CutShort(3), read(twoLines + "2026-12-21T14:0"));
+        // In the offset
+        assertEquals(new CsvProblem.CutShort(3), read(twoLines + "2026-12-21T14:02-"));
+        assertEquals(new CsvProblem.CutShort(3), read(twoLines + "2026-12-21T14:02-0"));
+        assertEquals(new CsvProblem.CutShort(3), read(twoLines + "2026-12-21T14:02-08:"));
+        // In the end line
+        assertEquals(new CsvProblem.CutShort(3), read(twoLines + "mytime-check-ins-en"));
+        assertEquals(new CsvProblem.CutShort(3), read(twoLines + "mytime-check-ins-end-"));
+        // Where what is left reads as a time on this phone, that line is a check-in, and the
+        // file stops after it
+        assertEquals(new CsvProblem.CutShort(4), read(twoLines + "2026-12-21T14:02"));
+        // Blank lines before the cut are not named
+        assertEquals(new CsvProblem.CutShort(3), read(twoLines + "\r\n\r\n2026-12-21T14"));
+        // Whole, the same lines are an export
+        assertEquals(
+                new CsvContents.CheckIns(Arrays.asList(
+                        Instant.parse("2026-12-21T08:02:00Z"), Instant.parse("2026-12-21T20:02:00Z"),
+                        Instant.parse("2026-12-21T22:02:00Z"))),
+                read(twoLines + "2026-12-21T14:02-08:00\r\n" + END + "3\r\n"));
+    }
+
+    // A bad line before the cut is still the first thing wrong with the file
+    @Test
+    public void aBadLineBeforeTheCutIsTheOneReported() throws IOException {
+        assertEquals(
+                new CsvProblem.NotACheckIn(2, "lunch"),
+                read(HEADER + "\r\nlunch\r\n2026-12-21T12:02-08:00\r\n2026-12-21T14"));
+        assertEquals(
+                new CsvProblem.NotACheckIn(4, "lunch"),
+                read(HEADER + "\r\n2026-12-21T00:02-08:00\r\n2026-12-21T12:02-08:00\r\nlunch\r\n"
+                        + "2026-12-21T14:02-08:00\r\n" + END + "3\r\n"));
+    }
+
+    // Cut short in the first line, nothing of an export is left, and the file cannot be told
+    // from any other: the first line says what it should be
+    @Test
+    public void aFileCutInItsFirstLineIsNotAnExport() throws IOException {
+        assertEquals(new CsvProblem.NotAnExport(1), read("mytime-check-ins-v"));
+        assertEquals(new CsvProblem.NotAnExport(1), read("m"));
+        assertEquals(new CsvProblem.NotAnExport(1), read("2026-12-21T14"));
+        assertEquals(new CsvProblem.CutShort(1), read(HEADER));
     }
 
     @Test
@@ -562,10 +633,28 @@ public class CheckInCsvTest {
         assertEquals(new CsvProblem.WrongCount(4, 3, 2), read(twoCheckIns + END + "3\n"));
         assertEquals(new CsvProblem.WrongCount(4, 1, 2), read(twoCheckIns + END + "1\n"));
         assertEquals(new CsvProblem.WrongCount(4, 0, 2), read(twoCheckIns + END + "0\n"));
-        // The end line itself, cut short
+        // A count that is not the start of the right one, without a line end, is still wrong
         assertEquals(new CsvProblem.WrongCount(4, 20, 2), read(twoCheckIns + END + "20"));
+        assertEquals(new CsvProblem.WrongCount(4, 3, 2), read(twoCheckIns + END + "3"));
         assertEquals(new CsvProblem.WrongCount(2, 1, 0), read(HEADER + "\n" + END + "1\n"));
         assertEquals(checkIns(NINE_AM, FIVE_PM), read(twoCheckIns + END + "02\n"));
+    }
+
+    // The end line cut in its count: the count that is left is the start of the right one
+    @Test
+    public void anEndLineCutInItsCountWasCutShort() throws IOException {
+        final StringBuilder twelve = new StringBuilder(HEADER + "\r\n");
+        final List<LocalDateTime> hours = new ArrayList<>();
+        for (int hour = 10; hour < 22; hour++) {
+            twelve.append("2026-01-05T").append(hour).append(":00-05:00\r\n");
+            hours.add(LocalDateTime.of(2026, 1, 5, hour, 0));
+        }
+
+        assertEquals(new CsvProblem.CutShort(13), read(twelve + END + "1"));
+        assertEquals(new CsvProblem.WrongCount(14, 1, 12), read(twelve + END + "1\r\n"));
+        assertEquals(new CsvProblem.WrongCount(14, 2, 12), read(twelve + END + "2"));
+        assertEquals(new CsvProblem.WrongCount(14, 120, 12), read(twelve + END + "120"));
+        assertEquals(checkIns(hours), read(twelve + END + "12"));
     }
 
     @Test
@@ -690,6 +779,15 @@ public class CheckInCsvTest {
         assertEquals(
                 new CsvProblem.LineTooLong(3),
                 read(HEADER + "\n2026-01-05T09:00\n" + tooLong + "\n2026-01-05T17:00\n"));
+    }
+
+    // No export has a line this long, so a cut does not make one: it is too long, line end
+    // or not
+    @Test
+    public void aLastLineTooLongWithoutALineEndIsTooLong() throws IOException {
+        assertEquals(
+                new CsvProblem.LineTooLong(3),
+                read(HEADER + "\r\n2026-01-05T09:00\r\n" + "2".repeat(CheckInCsv.MAX_LINE_LENGTH + 1)));
     }
 
     @Test

@@ -126,6 +126,10 @@ object CheckInCsv {
      *
      * A line without an offset is a local time in [zone].
      *
+     * A file that stops in the middle of a line, with what is left of it not a check-in or
+     * the right count, is [CsvProblem.CutShort] after the line before: that is how a cut
+     * export looks, and why it is wrong. A line that has a line end after it is named itself.
+     *
      * Reads no further than the first problem, and keeps no more than [MAX_CHECK_INS]
      * check-ins and one line of [MAX_LINE_LENGTH] characters, whatever the size of the file.
      */
@@ -146,6 +150,9 @@ object CheckInCsv {
             if (text != null && text.isEmpty()) {
                 continue
             }
+            // An export ends every line it writes. One that the file stops in was cut there:
+            // what is wrong with what is left of it is that the rest is missing.
+            val cutShort = CsvProblem.CutShort(lastLineWithText)
             lastLineWithText = line.number
             if (!headerRead) {
                 when {
@@ -164,13 +171,19 @@ object CheckInCsv {
             val count = END_LINE.matchEntire(text.unquoted())?.groupValues?.get(1)?.toInt()
             if (count != null) {
                 if (count != checkIns.size) {
-                    return CsvProblem.WrongCount(line.number, said = count, found = checkIns.size)
+                    // Cut in its count, an end line says the start of the right one
+                    val cut = line.isCut && checkIns.size.toString().startsWith(count.toString())
+                    return if (cut) {
+                        cutShort
+                    } else {
+                        CsvProblem.WrongCount(line.number, said = count, found = checkIns.size)
+                    }
                 }
                 endRead = true
                 continue
             }
             val checkIn = parse(text.unquoted(), zone)
-                ?: return CsvProblem.NotACheckIn(line.number, text)
+                ?: return if (line.isCut) cutShort else CsvProblem.NotACheckIn(line.number, text)
             if (checkIns.size == MAX_CHECK_INS) {
                 return CsvProblem.TooManyCheckIns
             }
@@ -212,8 +225,11 @@ object CheckInCsv {
     private fun String.unquoted(): String =
         if (length >= 2 && startsWith('"') && endsWith('"')) substring(1, length - 1) else this
 
-    /** One line of the file: its number, from 1, and its text, or null if it is too long. */
-    private class Line(val number: Int, val text: String?)
+    /**
+     * One line of the file: its number, from 1, and its text, or null if it is too long.
+     * [isCut] if the file ends in it, with no line end after it.
+     */
+    private class Line(val number: Int, val text: String?, val isCut: Boolean = false)
 
     /** The lines of a text, whether they end in LF, CR LF or CR. */
     private class Lines(private val reader: Reader) {
@@ -244,7 +260,7 @@ object CheckInCsv {
                 char = reader.read()
             }
             afterCarriageReturn = char == '\r'.code
-            return Line(number, text.toString())
+            return Line(number, text.toString(), isCut = char == -1)
         }
     }
 }

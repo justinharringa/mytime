@@ -400,6 +400,22 @@ public class MyTimeMainActivityTransferTest {
         }
     }
 
+    // Cut in the middle of a line, the file still says it was cut short, not that the
+    // line is wrong
+    @Test
+    public void aFileCutInTheMiddleOfALineChangesNothingAndSaysItWasCutShort() {
+        registerFile(HEADER + "2026-12-21T00:02-08:00\r\n2026-12-21T12:02-08:00\r\n2026-12-21T14");
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            returnFromPicker(scenario, choose(scenario, R.id.action_import), DOCUMENT);
+
+            assertEquals(
+                    "The file stops after line 3, before the last line of an export, so part of it is missing."
+                            + " Nothing was imported, and your check-ins are unchanged.",
+                    shadowOf(waitForMessage()).getMessage().toString());
+            assertEquals(Arrays.asList(FIVE_PM, NINE_AM), provider.getAll());
+        }
+    }
+
     @Test
     public void anEmptyFileChangesNothingAndSaysSo() {
         registerFile("");
