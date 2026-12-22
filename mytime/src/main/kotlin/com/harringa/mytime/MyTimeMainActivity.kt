@@ -50,6 +50,13 @@ private val CHECK_IN_TIME_FORMATTER = DateTimeFormatter.ofPattern("HH:mm")
 
 private const val EXPORT_MIME_TYPE = "text/csv"
 
+// The existing files the export picker lets the user pick to replace. It offers only files of
+// these types, and a .csv file is not always "text/csv": Android's own name for one is
+// "text/comma-separated-values", which is what an export saved in Downloads is called there on
+// Android 10 and later. Without that type, the picker greyed out an earlier export and saving
+// under its name made a second file ("... (1).csv") instead of replacing it.
+private val EXPORT_REPLACEABLE_MIME_TYPES = arrayOf(EXPORT_MIME_TYPE, "text/comma-separated-values")
+
 // Any file: what a .csv file is called depends on the app that holds it ("text/csv",
 // "text/comma-separated-values", or no more than "application/octet-stream"), and a file the
 // picker greys out cannot be imported at all. Whatever is picked is checked before anything
@@ -72,10 +79,13 @@ private val saveScope = CoroutineScope(SupervisorJob() + databaseDispatcher)
 private val documentDispatcher = Dispatchers.IO
 
 // The pickers offer only documents that can be read and written as a stream of bytes, which is
-// what CATEGORY_OPENABLE asks for
+// what CATEGORY_OPENABLE asks for. The new file still gets EXPORT_MIME_TYPE; the system picker
+// reads EXTRA_MIME_TYPES, when there is one, as the types of the files it offers to replace.
 private class CreateExportDocument : ActivityResultContracts.CreateDocument(EXPORT_MIME_TYPE) {
     override fun createIntent(context: Context, input: String): Intent =
-        super.createIntent(context, input).addCategory(Intent.CATEGORY_OPENABLE)
+        super.createIntent(context, input)
+            .addCategory(Intent.CATEGORY_OPENABLE)
+            .putExtra(Intent.EXTRA_MIME_TYPES, EXPORT_REPLACEABLE_MIME_TYPES)
 }
 
 private class OpenImportDocument : ActivityResultContracts.OpenDocument() {
