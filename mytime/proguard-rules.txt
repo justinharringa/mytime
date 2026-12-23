@@ -1,6 +1,18 @@
 # R8 rules for the release build, on top of AGP's proguard-android-optimize.txt and the rules
 # the libraries ship themselves (AndroidX, kotlinx.coroutines).
 #
-# None are needed at the moment: nothing in the app is reached only by reflection, and the
-# classes named in the manifest are kept by the rules AGP generates from it. Before adding a
-# library that needs rules, check whether it brings its own.
+# Nothing in the app is reached only by reflection, and the classes named in the manifest are
+# kept by the rules AGP generates from it. Before adding a library that needs rules, check
+# whether it brings its own.
+
+# The release build logs only warnings and errors. The debug, verbose and info lines are for
+# working on the app, and some name what the user did: the time of a check-in, the day an
+# import would fill. R8 removes these calls, and the strings built for them, from all the code
+# it shrinks: the app's and the libraries' alike.
+# Warnings and errors stay, for bug reports, so they must not name a time or a document: see
+# withoutMessages() in LogSafely.kt.
+-assumenosideeffects class android.util.Log {
+    public static int v(...);
+    public static int d(...);
+    public static int i(...);
+}

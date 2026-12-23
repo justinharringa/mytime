@@ -29,6 +29,7 @@ import org.robolectric.annotation.Config;
 import org.robolectric.annotation.Implementation;
 import org.robolectric.annotation.Implements;
 import org.robolectric.shadows.ShadowContentResolver;
+import org.robolectric.shadows.ShadowLog;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -1133,6 +1134,17 @@ public class CheckInTransferTest {
 
         assertEquals(Collections.emptyList(), provider.getAll());
         assertEquals(0, databaseThread.jobs());
+        // The log says what kind of address it was, not which: it may name the user's files
+        final List<String> logged = new ArrayList<>();
+        for (ShadowLog.LogItem item : ShadowLog.getLogsForTag(CheckInTransfer.TAG)) {
+            logged.add(item.msg);
+        }
+        assertEquals(
+                Arrays.asList(
+                        "Not a document: scheme file",
+                        "Not a document: scheme https",
+                        "Not a document: scheme null"),
+                logged);
     }
 
     private void save(LocalDateTime... checkIns) {

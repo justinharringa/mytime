@@ -5,6 +5,7 @@ import android.content.Context
 import android.database.sqlite.SQLiteException
 import android.net.Uri
 import android.util.Log
+import com.harringa.mytime.withoutMessages
 import com.harringa.mytime.repository.CheckInContentProvider
 import com.harringa.mytime.repository.CheckInLimits
 import com.harringa.mytime.repository.SaveResult
@@ -61,7 +62,7 @@ class CheckInTransfer @JvmOverloads constructor(
         val oldestFirst = try {
             withContext(databaseDispatcher) { checkIns.getAllInstants() }.asReversed()
         } catch (e: SQLiteException) {
-            Log.e(TAG, "Could not read the check-ins to export", e)
+            Log.e(TAG, "Could not read the check-ins to export", e.withoutMessages())
             return TransferOutcome.ExportNotStarted
         }
         val zone = ZoneId.systemDefault()
@@ -73,7 +74,7 @@ class CheckInTransfer @JvmOverloads constructor(
         try {
             output.use { it.write(file) }
         } catch (e: IOException) {
-            Log.w(TAG, "Could not write the export", e)
+            Log.w(TAG, "Could not write the export", e.withoutMessages())
             return TransferOutcome.ExportFailed
         }
         // Not for ever: a provider can block, say on a connection that is gone, and the user
@@ -104,7 +105,7 @@ class CheckInTransfer @JvmOverloads constructor(
         val (contents, isWhatWasWritten) = try {
             ReadBack(writtenFile, input).use { CheckInCsv.read(it, zone) to it.isWhatWasWritten() }
         } catch (e: IOException) {
-            Log.w(TAG, "Could not read the export back", e)
+            Log.w(TAG, "Could not read the export back", e.withoutMessages())
             return TransferOutcome.ExportUnchecked(written.size)
         }
         return when {
@@ -129,7 +130,7 @@ class CheckInTransfer @JvmOverloads constructor(
         val contents = try {
             input.use { CheckInCsv.read(it, ZoneId.systemDefault()) }
         } catch (e: IOException) {
-            Log.w(TAG, "Could not read the import", e)
+            Log.w(TAG, "Could not read the import", e.withoutMessages())
             return TransferOutcome.ImportUnreadable
         }
         return when (contents) {
@@ -149,7 +150,7 @@ class CheckInTransfer @JvmOverloads constructor(
                 }
             } catch (e: SQLiteException) {
                 // saveCheckIns is one transaction, so nothing was saved
-                Log.e(TAG, "Could not save the import", e)
+                Log.e(TAG, "Could not save the import", e.withoutMessages())
                 TransferOutcome.ImportNotSaved
             }
         }
@@ -167,7 +168,7 @@ class CheckInTransfer @JvmOverloads constructor(
                 try {
                     (output as? FileOutputStream)?.channel?.truncate(0)
                 } catch (e: IOException) {
-                    Log.w(TAG, "Could not empty the document before writing it", e)
+                    Log.w(TAG, "Could not empty the document before writing it", e.withoutMessages())
                 }
             }
 
@@ -181,16 +182,17 @@ class CheckInTransfer @JvmOverloads constructor(
     // to crash, and nothing has been read or written yet.
     private fun <T : Closeable> open(document: Uri, open: (Uri) -> T?): T? {
         if (document.scheme != ContentResolver.SCHEME_CONTENT) {
-            Log.w(TAG, "Not a document: $document")
+            // Its scheme only: the rest of the address may name the user's files
+            Log.w(TAG, "Not a document: scheme ${document.scheme}")
             return null
         }
         return try {
             open(document)
         } catch (e: IOException) {
-            Log.w(TAG, "Could not open the document", e)
+            Log.w(TAG, "Could not open the document", e.withoutMessages())
             null
         } catch (e: RuntimeException) {
-            Log.w(TAG, "Could not open the document", e)
+            Log.w(TAG, "Could not open the document", e.withoutMessages())
             null
         }
     }
