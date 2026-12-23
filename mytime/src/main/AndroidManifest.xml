@@ -7,8 +7,13 @@
         android:label="@string/app_name"
         android:theme="@style/AppTheme"
         android:enableOnBackInvokedCallback="true" >
+        <!-- adjustResize: the screen is told of the keyboard, on every version of Android, and
+             keeps the time picker and the button above it (CheckInBar). The window itself is
+             not resized: it is drawn edge to edge. -->
         <activity
-            android:name=".MyTimeMainActivity" android:exported="true">
+            android:name=".MyTimeMainActivity"
+            android:exported="true"
+            android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
 

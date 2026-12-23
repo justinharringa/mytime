@@ -2,6 +2,7 @@ package com.harringa.mytime;
 
 import static com.harringa.mytime.MyTimeMainActivityTransferTest.waitForMessage;
 import static com.harringa.mytime.testing.Waits.waitUntil;
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotEquals;
@@ -16,6 +17,7 @@ import android.os.Build;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
+import android.view.WindowManager;
 import android.widget.NumberPicker;
 import android.widget.TextView;
 
@@ -612,6 +614,52 @@ public class ThemeTest {
         }
     }
 
+    // A tap on the picker's hour or minute brings up the keyboard, to type the time. The app
+    // draws behind the keyboard as it does behind the system bars, so the bar with the picker
+    // and the button moves up by itself: what is typed can be read, and Check In reached.
+    @Test
+    public void theTimePickerAndTheButtonAreAboveTheKeyboard() {
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            waitForListRows(3);
+            final int height = giveSystemBars(scenario, 60, 90);
+            final int[] buttonBefore = screen.button("Check In").bounds();
+            final int[] barBefore = screen.tagged(TestTags.CHECK_IN_BAR).bounds();
+
+            giveSystemBarsAndAKeyboard(scenario, 60, 90, 0, 200);
+
+            // By the keyboard's height, which includes the navigation bar's: not by both
+            final int[] button = screen.button("Check In").bounds();
+            assertEquals(buttonBefore[3] - (200 - 90), button[3]);
+            assertEquals(buttonBefore[1] - (200 - 90), button[1]);
+            scenario.onActivity(activity -> {
+                View picker = activity.findViewById(R.id.timePicker);
+                assertTrue(picker.getHeight() > 0);
+                assertTrue("the picker ends at " + bottomOnScreen(picker), bottomOnScreen(picker) <= height - 200);
+            });
+            // The bar still reaches the bottom of the window, and the list ends where it starts
+            final int[] bar = screen.tagged(TestTags.CHECK_IN_BAR).bounds();
+            assertEquals(barBefore[1] - (200 - 90), bar[1]);
+            assertEquals(height, bar[3]);
+            assertEquals(bar[1], screen.tagged(TestTags.CHECK_IN_LIST).bounds()[3]);
+
+            // And down again when the keyboard goes
+            giveSystemBars(scenario, 60, 90);
+            assertArrayEquals(buttonBefore, screen.button("Check In").bounds());
+        }
+    }
+
+    // Before Android 11 a window is only told of the keyboard if it asks to be resized for it,
+    // and the system's own choice depends on what it finds in the window
+    @Test
+    public void theMainScreenAsksToBeToldOfTheKeyboard() {
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            scenario.onActivity(activity -> assertEquals(
+                    WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE,
+                    activity.getWindow().getAttributes().softInputMode
+                            & WindowManager.LayoutParams.SOFT_INPUT_MASK_ADJUST));
+        }
+    }
+
     // A narrow screen, or large text, has no room for the whole time picker and the button
     // side by side. The button is still beside the picker and never on it: a tap meant for AM
     // or PM would make a check-in.
@@ -794,9 +842,15 @@ public class ThemeTest {
     }
 
     /** @param cutoutAtTheStart the width of a display cutout at the left. Android 11 and later. */
-    @SuppressWarnings("deprecation") // replaceSystemWindowInsets: what there is before API 30
     private <A extends Activity> int giveSystemBars(
             ActivityScenario<A> scenario, int statusBar, int navigationBar, int cutoutAtTheStart) {
+        return giveSystemBarsAndAKeyboard(scenario, statusBar, navigationBar, cutoutAtTheStart, 0);
+    }
+
+    /** @param keyboard the height of the keyboard, from the bottom of the window; 0 for none */
+    @SuppressWarnings("deprecation") // replaceSystemWindowInsets: what there is before API 30
+    private <A extends Activity> int giveSystemBarsAndAKeyboard(
+            ActivityScenario<A> scenario, int statusBar, int navigationBar, int cutoutAtTheStart, int keyboard) {
         final int[] windowHeight = new int[1];
         scenario.onActivity(activity -> {
             View decor = activity.getWindow().getDecorView();
@@ -806,6 +860,8 @@ public class ThemeTest {
                         .setInsets(WindowInsets.Type.statusBars(), Insets.of(0, statusBar, 0, 0))
                         .setInsets(WindowInsets.Type.navigationBars(), Insets.of(0, 0, 0, navigationBar))
                         .setInsets(WindowInsets.Type.displayCutout(), Insets.of(cutoutAtTheStart, 0, 0, 0))
+                        .setInsets(WindowInsets.Type.ime(), Insets.of(0, 0, 0, keyboard))
+                        .setVisible(WindowInsets.Type.ime(), keyboard > 0)
                         .build();
             } else {
                 assertEquals(0, cutoutAtTheStart);
@@ -821,7 +877,8 @@ public class ThemeTest {
                     stable.set(0, statusBar, 0, navigationBar);
                 }
                 ReflectionHelpers.setField(window, "mLastWindowInsets", null);
-                insets = decor.getRootWindowInsets().replaceSystemWindowInsets(0, statusBar, 0, navigationBar);
+                insets = decor.getRootWindowInsets()
+                        .replaceSystemWindowInsets(0, statusBar, 0, Math.max(navigationBar, keyboard));
             }
             assertTrue("the window was not laid out", decor.getWidth() > 0 && decor.getHeight() > 0);
             // Whenever the window hands out insets, which under Robolectric are none: these

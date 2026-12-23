@@ -11,13 +11,16 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -294,10 +297,14 @@ private fun CheckInBar(timePicker: TimePicker, enabled: Boolean, onCheckIn: () -
     // edge of the screen, and must not show through it
     Surface(Modifier.fillMaxWidth().testTag(TestTags.CHECK_IN_BAR)) {
         Row(
-            // What the screen keeps its content clear of: the system bars and a display
-            // cutout. Not the keyboard: the window moves up for that.
+            // What the screen keeps its content clear of, the system bars and a display
+            // cutout, and the keyboard that a tap on the hour or the minute brings up. The
+            // window draws behind the keyboard too, so nothing else moves the picker and the
+            // button above it. The larger of the two at the bottom: the keyboard's height
+            // has the navigation bar's in it.
             Modifier.windowInsetsPadding(
                 ScaffoldDefaults.contentWindowInsets
+                    .union(WindowInsets.ime)
                     .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom),
             ),
             horizontalArrangement = Arrangement.SpaceBetween,
