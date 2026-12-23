@@ -3,7 +3,9 @@ package com.harringa.mytime.ui
 import android.content.res.Resources
 import android.text.TextUtils
 import com.harringa.mytime.R
-import com.harringa.mytime.math.TimeCalculator
+import com.harringa.mytime.dayTotal
+import com.harringa.mytime.view.fullDate
+import com.harringa.mytime.view.listedTime
 import java.time.Duration
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -23,7 +25,6 @@ private const val TARGET_HOURS = 8
 private const val MOST_SPOKEN_TIMES = 200
 
 private val DATE_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("MM/dd/yy")
-private val TIME_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
 
 // Between the time and AM or PM, the formats of some languages have a space that does not
 // break. A speech engine may not know it for a space.
@@ -58,15 +59,11 @@ class Day(
         @JvmStatic
         fun of(checkIns: List<LocalDateTime>, resources: Resources): Day {
             val first = checkIns.first()
-            val startOfToday = LocalDate.now().atStartOfDay()
-            val endOfToday = startOfToday.plusDays(1)
-            val missingCheckIn = (first.isBefore(startOfToday) || first.isAfter(endOfToday)) &&
-                TimeCalculator.hasAnInstantWithoutAPair(checkIns)
-            val totalTime = if (missingCheckIn) null else TimeCalculator.totalTime(checkIns)
+            val totalTime = dayTotal(checkIns)
             return Day(
                 date = first.toLocalDate(),
                 dateText = first.format(DATE_FORMATTER),
-                times = checkIns.joinToString("  ") { it.format(TIME_FORMATTER) },
+                times = checkIns.joinToString("  ") { it.listedTime() },
                 total = if (totalTime == null) {
                     resources.getString(R.string.missingCheckInText)
                 } else {
@@ -85,16 +82,15 @@ class Day(
             totalTime: Duration?,
             resources: Resources,
         ): String {
-            val locale = resources.configuration.locales[0]
-            val date = checkIns.first().toLocalDate()
-                .format(DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL).withLocale(locale))
-            val timeFormatter = if (checkIns.size <= MOST_SPOKEN_TIMES) {
-                DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withLocale(locale)
-            } else {
-                TIME_FORMATTER
-            }
+            val date = checkIns.first().fullDate(resources)
+            val inWords = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT)
+                .withLocale(resources.configuration.locales[0])
             val times = checkIns.joinToString(", ") {
-                it.format(timeFormatter).replace(NO_BREAK_SPACES, " ")
+                if (checkIns.size <= MOST_SPOKEN_TIMES) {
+                    it.format(inWords).replace(NO_BREAK_SPACES, " ")
+                } else {
+                    it.listedTime()
+                }
             }
             val description = if (totalTime == null) {
                 TextUtils.expandTemplate(

@@ -3,6 +3,8 @@ package com.harringa.mytime.transfer
 import android.content.res.Resources
 import androidx.annotation.StringRes
 import com.harringa.mytime.R
+import com.harringa.mytime.view.fullDate
+import com.harringa.mytime.view.listedTime
 import java.time.LocalDateTime
 import java.time.ZoneId
 
@@ -28,6 +30,7 @@ val TransferOutcome.title: Int
         -> R.string.exportTitle
         is TransferOutcome.StillRunning -> if (export) R.string.exportTitle else R.string.importTitle
         is TransferOutcome.CheckInNotSaved -> R.string.checkInButton
+        is TransferOutcome.CheckInNotDeleted -> R.string.deleteCheckInTitle
         is TransferOutcome.NoFilePicker -> if (forExport) R.string.exportTitle else R.string.importTitle
         is TransferOutcome.Imported,
         is TransferOutcome.ImportRejected,
@@ -86,6 +89,9 @@ fun TransferOutcome.describe(resources: Resources): String = when (this) {
     is TransferOutcome.CheckInNotSaved ->
         // LocalTime.toString is 07:30, as the list shows a check-in: a new one has no seconds
         resources.getString(R.string.checkInNotSavedMessage, time.toString())
+    is TransferOutcome.CheckInNotDeleted -> resources.getString(
+        R.string.checkInNotDeletedMessage, checkIn.listedTime(), checkIn.fullDate(resources),
+    )
     is TransferOutcome.NoFilePicker -> resources.getString(R.string.noFilePicker)
 }
 

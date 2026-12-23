@@ -6,7 +6,9 @@ import android.content.Intent
 import android.database.sqlite.SQLiteException
 import android.net.Uri
 import android.os.Bundle
+import android.os.SystemClock
 import android.util.Log
+import android.view.ViewConfiguration
 import android.widget.FrameLayout
 import android.widget.TimePicker
 import android.widget.Toast
@@ -23,12 +25,14 @@ import com.harringa.mytime.transfer.CheckInTransfer
 import com.harringa.mytime.transfer.TransferOutcome
 import com.harringa.mytime.transfer.TransferOutcomes
 import com.harringa.mytime.ui.CheckInList
+import com.harringa.mytime.ui.DeleteQuestion
 import com.harringa.mytime.ui.MainScreen
 import com.harringa.mytime.ui.MyTimeTheme
+import com.harringa.mytime.view.ListedCheckIn
+import com.harringa.mytime.view.listedTime
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
-import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -36,7 +40,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 private const val TAG = "MyTimeMainActivity"
 
@@ -44,9 +47,6 @@ private const val RELOAD_DEBOUNCE_MILLIS = 100L
 
 private const val STATE_PICKED_TIME = "pickedTime"
 private const val STATE_PICKED_IN_SESSION = "pickedInSession"
-
-// Same format as the check-in times in the list
-private val CHECK_IN_TIME_FORMATTER = DateTimeFormatter.ofPattern("HH:mm")
 
 private const val EXPORT_MIME_TYPE = "text/csv"
 
@@ -70,9 +70,10 @@ private val IMPORT_MIME_TYPES = arrayOf("*/*")
 // reloads the list)
 private val databaseDispatcher = Dispatchers.IO.limitedParallelism(1)
 
-// For saves, and for exports and imports. A save belongs to the process, not to the activity
-// that started it: it still happens if the activity is destroyed first, and a failure the code
-// does not expect reaches the uncaught exception handler (and crash reporting) even then.
+// For saves and deletes, and for exports and imports. A save belongs to the process, not to the
+// activity that started it: it still happens if the activity is destroyed first, and a failure
+// the code does not expect reaches the uncaught exception handler (and crash reporting) even
+// then. So does a delete the user has confirmed.
 private val saveScope = CoroutineScope(SupervisorJob() + databaseDispatcher)
 
 // For reading and writing the documents of an export or import, which may be on a network
@@ -99,16 +100,27 @@ private class OpenImportDocument : ActivityResultContracts.OpenDocument() {
 class MyTimeMainActivity : ComponentActivity() {
 
     private lateinit var checkInContentProvider: CheckInContentProvider
+
+    // The check-ins the list shows and the delete of one, apart from this screen. Made when
+    // first used, which is after onCreate has what it needs.
+    private val checkInDays by lazy {
+        CheckInDays(checkInContentProvider, transferOutcomes, saveScope, databaseDispatcher)
+    }
     private var reload: Job? = null
 
     // What the screen shows (com.harringa.mytime.ui.MainScreen), which follows these as they
     // change: the list, null until it has been read (the tests look at it, to wait for it to
-    // be read again); whether Check In can be tapped; and the outcome its message is about.
-    // The time picker is a view, which the screen only places.
+    // be read again); whether Check In can be tapped; the outcome its message is about; and
+    // what it asks about a delete. The time picker is a view, which the screen only places.
     internal var checkIns by mutableStateOf<CheckInList?>(null)
         private set
     private var checkInEnabled by mutableStateOf(true)
     private var shownOutcome by mutableStateOf<TransferOutcomes.Unseen?>(null)
+    private var deleteQuestion by mutableStateOf<DeleteQuestion?>(null)
+
+    // The question about a delete that messages wait for: the one that is open, and still
+    // that one for a moment after the user has closed it (see closed())
+    private var messagesWaitFor: DeleteQuestion? = null
     private lateinit var timePicker: TimePicker
 
     private lateinit var foregroundSessions: ForegroundSessions
@@ -179,12 +191,22 @@ class MyTimeMainActivity : ComponentActivity() {
                     timePicker = timePicker,
                     checkInEnabled = checkInEnabled,
                     onCheckIn = ::checkIn,
+                    // When a question about a delete closes, nothing opens in its place, and
+                    // the second tap of a double tap on its Cancel reaches the screen under
+                    // it. A touch that begins on Check In while a question is open, or was a
+                    // moment ago, is that tap.
+                    checkInIgnoresTouch = { messagesWaitFor != null },
                     onExport = ::export,
                     onImport = ::import,
                     onAbout = { startActivity(Intent(this, AboutActivity::class.java)) },
                     message = shownOutcome,
                     // Its collector below then shows the next in line, or none
                     onMessageRead = { transferOutcomes.seen(it) },
+                    onDeleteFrom = ::askWhichToDelete,
+                    deleteQuestion = deleteQuestion,
+                    onDeletePicked = ::askWhetherToDelete,
+                    onDelete = ::delete,
+                    onDeleteQuestionClosed = ::closed,
                 )
             }
         }
@@ -281,8 +303,71 @@ class MyTimeMainActivity : ComponentActivity() {
     // Taking a message away here is not the user dismissing it: its outcome stays unseen. The
     // message goes with the screen when the activity is destroyed, and its outcome stays
     // unseen then, too.
+    //
+    // Not on top of a question about a delete, or where one was a moment ago: the tap on its
+    // way to Delete or Cancel would land on the message's OK, and count as having read it. The
+    // message shows when the question has been answered.
     private fun show(unseen: TransferOutcomes.Unseen?) {
-        shownOutcome = unseen.takeUnless { isFinishing }
+        shownOutcome = unseen.takeUnless { isFinishing || messagesWaitFor != null }
+    }
+
+    // The list shows a day in one row, so the first question is which of the day's check-ins,
+    // unless it has only one. [day] is earliest first, as the row shows it, and two check-ins
+    // at the same time are two entries: each is its own row in the database.
+    private fun askWhichToDelete(day: List<ListedCheckIn>) {
+        // Not on top of a message either, as show() has it the other way round. A long press
+        // that began before the message opened ends here all the same.
+        if (shownOutcome != null) {
+            return
+        }
+        if (day.size == 1) {
+            askWhetherToDelete(day.single())
+        } else {
+            ask(DeleteQuestion.Which(day))
+        }
+    }
+
+    private fun askWhetherToDelete(checkIn: ListedCheckIn) {
+        val askedAt = SystemClock.uptimeMillis()
+        ask(
+            DeleteQuestion.Whether(checkIn) {
+                SystemClock.uptimeMillis() - askedAt < ViewConfiguration.getDoubleTapTimeout()
+            },
+        )
+    }
+
+    // One at a time, in place of any other: the check-in that Delete deletes is the one named
+    // on screen. A question goes with the screen when the activity is destroyed, unanswered,
+    // and the new activity does not ask again: it is one the user repeats if they still mean
+    // it.
+    private fun ask(question: DeleteQuestion) {
+        deleteQuestion = question
+        messagesWaitFor = question
+    }
+
+    // The user has closed [question], whichever way. It goes on holding messages back for a
+    // moment: one would open where its buttons were, and the second tap of a double tap on
+    // Delete or Cancel would land on the message's OK. Then the message that waited shows, if
+    // there is one, unless another question has been asked since.
+    private fun closed(question: DeleteQuestion) {
+        if (deleteQuestion !== question) {
+            return
+        }
+        deleteQuestion = null
+        lifecycleScope.launch {
+            delay(ViewConfiguration.getDoubleTapTimeout().toLong())
+            if (messagesWaitFor === question) {
+                messagesWaitFor = null
+                show(knownOutcomes.firstOrNull())
+            }
+        }
+    }
+
+    // Deletes the row the user was shown, and shows the list without it
+    private fun delete(checkIn: ListedCheckIn) {
+        checkInDays.delete(checkIn)
+        // Reads the check-ins on the database thread too, so after the delete above
+        updateCheckInList(keepPlace = true)
     }
 
     private fun checkIn() {
@@ -331,7 +416,7 @@ class MyTimeMainActivity : ComponentActivity() {
                     this@MyTimeMainActivity,
                     getString(
                         R.string.duplicateCheckInMessage,
-                        newTime.format(CHECK_IN_TIME_FORMATTER),
+                        newTime.listedTime(),
                     ),
                     Toast.LENGTH_SHORT,
                 ).show()
@@ -342,17 +427,17 @@ class MyTimeMainActivity : ComponentActivity() {
         }
     }
 
-    // Reloads the list shortly, once however often it is asked to in the meantime
-    private fun updateCheckInList() {
+    // Reloads the list shortly, once however often it is asked to in the meantime. A new list
+    // starts at its top, which is where a new check-in shows. With [keepPlace] it stays where
+    // the user has scrolled it to, and TalkBack stays on the day it was reading: after a
+    // delete, that is the day whose total just changed.
+    private fun updateCheckInList(keepPlace: Boolean = false) {
         reload?.cancel()
         reload = lifecycleScope.launch {
             delay(RELOAD_DEBOUNCE_MILLIS)
-            // groupBy keeps the order of the check-ins, so the newest day comes first
-            val read = withContext(databaseDispatcher) {
-                CheckInList(checkInContentProvider.getAll().groupBy { it.toLocalDate() })
-            }
+            val read = checkInDays.load()
             if (!isFinishing) {
-                checkIns = read
+                checkIns = CheckInList(read, keepsItsPlace = keepPlace)
             }
         }
     }

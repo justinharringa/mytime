@@ -41,6 +41,7 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
+import org.robolectric.annotation.GraphicsMode;
 import org.robolectric.android.controller.ActivityController;
 import org.robolectric.shadows.ShadowActivity;
 import org.robolectric.shadows.ShadowSystemClock;
@@ -49,9 +50,11 @@ import org.robolectric.shadows.ShadowToast;
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
+import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.TimeZone;
@@ -669,10 +672,11 @@ public class MyTimeMainActivityTest {
     }
 
     // A keyboard or a D-pad reaches the days that are further down, as it did in the old list:
-    // the list takes the focus, the arrow keys and Page Up and Page Down scroll it, and at its
-    // end Down goes on, to the time picker and the button under it
+    // the list takes the focus, the arrow keys go from day to day and Page Up and Page Down by
+    // what is in view, the day they are on shows it, and at the list's end Down goes on, to
+    // the time picker and the button under it
     @Test
-    public void theListIsScrolledWithAKeyboard() {
+    public void theListIsGoneThroughWithAKeyboard() {
         for (int day = 1; day <= 30; day++) {
             assertTrue(provider.saveCheckIn(EARLIER_CHECK_IN.minusDays(day)));
         }
@@ -680,48 +684,243 @@ public class MyTimeMainActivityTest {
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
             waitUntil("the list to show its rows", () -> screen.rowCount() > 1);
             final Node list = screen.tagged(TestTags.CHECK_IN_LIST);
-            final String newestDay = screen.allTagged(TestTags.DAY_DATE).get(0).text();
             final int rowHeight = heightOf(screen.allTagged(TestTags.DAY).get(0));
             assertEquals(0, list.scrolledBy());
+            // No day shows it before the list has the focus
+            assertEquals(List.of(), screen.chosenDays());
 
             // Tab: from the menu button, which has the focus to begin with, to the list
             assertTrue(screen.icon("More options").hasFocus());
             list.press("Tab");
             assertTrue(list.hasFocus());
-            list.press("Down");
+            assertEquals(List.of("01/05/26"), screen.chosenDays());
 
-            // A step: less than a row, so no day is skipped
-            final Node firstRow = screen.allTagged(TestTags.DAY).get(0);
-            assertEquals(newestDay, firstRow.tagged(TestTags.DAY_DATE).get(0).text());
-            assertTrue("" + heightOf(firstRow), heightOf(firstRow) > 0 && heightOf(firstRow) < rowHeight);
+            // Down: the next day, and nothing moves while that is in view
+            list.press("Down");
+            assertEquals(List.of("01/04/26"), screen.chosenDays());
+            assertEquals(0, list.scrolledBy());
+            list.press("Up");
+            assertEquals(List.of("01/05/26"), screen.chosenDays());
+
+            // A day that is not in view, or not all of it, comes into view: all of it, and no
+            // more of the list than that
+            for (int presses = 0; list.scrolledBy() == 0; presses++) {
+                assertTrue(presses < 30);
+                list.press("Down");
+            }
+            final Node firstBelow = screen.row(screen.chosenDays().get(0));
+            assertEquals(rowHeight, heightOf(firstBelow));
+            assertEquals(list.bounds()[3], firstBelow.bounds()[3]);
             assertTrue(list.hasFocus());
-            final List<String> beforeAPage = textsOf(screen.allTagged(TestTags.DAY_DATE));
+            final List<String> beforeAPage = screen.shownDates();
 
             list.press("PageDown");
 
-            // Most of a screenful, and not more: the day that was last is still there
-            final List<String> afterAPage = textsOf(screen.allTagged(TestTags.DAY_DATE));
-            assertFalse(afterAPage.toString(), afterAPage.contains(newestDay));
+            // Most of a screenful, and not more: the day that was last is still there. The day
+            // the keys are on is one that is in view, from its top on.
+            final List<String> afterAPage = screen.shownDates();
+            assertFalse(afterAPage.toString(), afterAPage.contains("01/05/26"));
             assertTrue(afterAPage + " after " + beforeAPage, afterAPage.contains(last(beforeAPage)));
+            assertEquals(1, screen.chosenDays().size());
+            final Node afterThePage = screen.row(screen.chosenDays().get(0));
+            assertEquals(rowHeight, heightOf(afterThePage));
+            assertTrue(list.scrolledBy() > rowHeight);
+
             list.press("PageUp");
-            assertEquals(beforeAPage, textsOf(screen.allTagged(TestTags.DAY_DATE)));
+            assertEquals(beforeAPage, screen.shownDates());
+            assertEquals(1, screen.chosenDays().size());
+            assertTrue(beforeAPage.contains(screen.chosenDays().get(0)));
 
-            list.press("Up");
+            // Up, back to the first day, and the list is where it began
+            for (int presses = 0; !screen.chosenDays().equals(List.of("01/05/26")); presses++) {
+                assertTrue(presses < 30);
+                list.press("Up");
+                assertTrue(list.hasFocus());
+            }
             assertEquals(0, list.scrolledBy());
-            assertEquals(rowHeight, heightOf(screen.allTagged(TestTags.DAY).get(0)));
+            assertEquals(rowHeight, heightOf(screen.row("01/05/26")));
 
-            // At the end there is nothing left to scroll, and the key that finds it so goes on
-            // to what is under the list
+            // At the end there is no day left, and the key that finds it so goes on to what
+            // is under the list
+            String lastChosen = "01/05/26";
             for (int presses = 0; list.hasFocus(); presses++) {
                 assertTrue(presses < 100);
+                lastChosen = screen.chosenDays().get(0);
                 list.press("Down");
             }
+            assertEquals("12/06/25", lastChosen);
             final List<Node> rowsAtTheEnd = screen.allTagged(TestTags.DAY);
-            assertEquals("12/06/25", last(textsOf(screen.allTagged(TestTags.DAY_DATE))));
+            assertEquals("12/06/25", last(screen.shownDates()));
             assertEquals(list.bounds()[3], last(rowsAtTheEnd).bounds()[3]);
             assertEquals(rowHeight, heightOf(last(rowsAtTheEnd)));
             assertFalse(screen.icon("More options").hasFocus());
+            // And no day shows the keys any more
+            assertEquals(List.of(), screen.chosenDays());
         }
+    }
+
+    // Page Down at the end of the list goes to the last day, and then leaves the list as Down
+    // does; Page Up at its start likewise
+    @Test
+    public void thePageKeysReachTheFirstAndTheLastDayAndThenLeaveTheList() {
+        for (int day = 1; day <= 30; day++) {
+            assertTrue(provider.saveCheckIn(EARLIER_CHECK_IN.minusDays(day)));
+        }
+        screen.isUsedWithAKeyboard();
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            waitUntil("the list to show its rows", () -> screen.rowCount() > 1);
+            final Node list = screen.tagged(TestTags.CHECK_IN_LIST);
+            list.press("Tab");
+            list.press("Down");
+            assertEquals(List.of("01/04/26"), screen.chosenDays());
+
+            // Nothing to scroll to at the start: the first day
+            list.press("PageUp");
+            assertEquals(List.of("01/05/26"), screen.chosenDays());
+            assertTrue(list.hasFocus());
+
+            int scrolled = -1;
+            for (int presses = 0; list.scrolledBy() != scrolled; presses++) {
+                assertTrue(presses < 30);
+                scrolled = list.scrolledBy();
+                list.press("PageDown");
+                assertTrue(list.hasFocus());
+            }
+            // The press that found nothing left to scroll went to the last day
+            assertEquals(List.of("12/06/25"), screen.chosenDays());
+
+            list.press("PageDown");
+            assertFalse(list.hasFocus());
+
+            // And from the first day Page Up leaves it the other way
+            list.focus();
+            for (int presses = 0; !screen.chosenDays().equals(List.of("01/05/26")); presses++) {
+                assertTrue(presses < 30);
+                list.press("PageUp");
+                assertTrue(list.hasFocus());
+            }
+            list.press("PageUp");
+            assertFalse(list.hasFocus());
+        }
+    }
+
+    // A day with more check-ins than the screen has room for: the arrow keys bring up the
+    // rest of it, a step at a time, before they go on to the next day. (With the graphics of a
+    // device: the others break no line.)
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    public void theArrowKeysScrollThroughADayThatIsHigherThanTheList() {
+        final List<Instant> aLongDay = new ArrayList<>();
+        final LocalDateTime start = EARLIER_CHECK_IN.minusDays(2).toLocalDate().atStartOfDay();
+        for (int minute = 0; minute < 600; minute++) {
+            aLongDay.add(start.plusMinutes(minute).atZone(ZoneId.systemDefault()).toInstant());
+        }
+        assertEquals(600, provider.saveCheckIns(aLongDay));
+        assertTrue(provider.saveCheckIn(EARLIER_CHECK_IN.minusDays(1)));
+        assertTrue(provider.saveCheckIn(EARLIER_CHECK_IN.minusDays(3)));
+        screen.isUsedWithAKeyboard();
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            waitUntil("the list to show its rows", () -> screen.rowCount() > 1);
+            final Node list = screen.tagged(TestTags.CHECK_IN_LIST);
+            final int listHeight = heightOf(list);
+            list.press("Tab");
+            list.press("Down");
+            assertEquals(List.of("01/04/26"), screen.chosenDays());
+
+            // The long day, from its top
+            list.press("Down");
+            assertEquals(List.of("01/03/26"), screen.chosenDays());
+            assertEquals(list.bounds()[1], screen.row("01/03/26").top());
+
+            // Down its length, a step at a time: less than what is in view, so nothing is
+            // skipped. The day after it is not the keys' until the long day's end is in view.
+            final int step = Math.round(48 * ApplicationProvider.getApplicationContext()
+                    .getResources().getDisplayMetrics().density);
+            assertTrue(step < listHeight);
+            final int toScroll = screen.row("01/03/26").height() - listHeight;
+            assertTrue("" + toScroll, toScroll > 3 * step);
+            int steps = 0;
+            while (!endIsInView(screen.row("01/03/26"), list)) {
+                final int before = list.scrolledBy();
+                list.press("Down");
+                steps++;
+                assertTrue(list.hasFocus());
+                assertEquals(List.of("01/03/26"), screen.chosenDays());
+                final int by = list.scrolledBy() - before;
+                assertTrue("" + by, by == step || (by > 0 && by < step && endIsInView(screen.row("01/03/26"), list)));
+            }
+            assertEquals((toScroll + step - 1) / step, steps);
+            list.press("Down");
+            assertEquals(List.of("01/02/26"), screen.chosenDays());
+
+            // And up it again, from its end to its top, before the day above it
+            list.press("Up");
+            assertEquals(List.of("01/03/26"), screen.chosenDays());
+            assertEquals(list.bounds()[3], screen.row("01/03/26").top() + screen.row("01/03/26").height());
+            steps = 0;
+            while (screen.row("01/03/26").top() < list.bounds()[1]) {
+                list.press("Up");
+                steps++;
+                assertEquals(List.of("01/03/26"), screen.chosenDays());
+            }
+            assertEquals((toScroll + step - 1) / step, steps);
+            assertEquals(list.bounds()[1], screen.row("01/03/26").top());
+            list.press("Up");
+            assertEquals(List.of("01/04/26"), screen.chosenDays());
+        }
+    }
+
+    // The list is scrolled with a finger too, and the day the keys were on is then somewhere
+    // out of view. They go on from a day that is in view.
+    @Test
+    public void theKeysGoOnFromADayThatIsInViewAfterTheListWasScrolledWithAFinger() {
+        for (int day = 1; day <= 30; day++) {
+            assertTrue(provider.saveCheckIn(EARLIER_CHECK_IN.minusDays(day)));
+        }
+        screen.isUsedWithAKeyboard();
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            waitUntil("the list to show its rows", () -> screen.rowCount() > 1);
+            final Node list = screen.tagged(TestTags.CHECK_IN_LIST);
+            list.press("Tab");
+            assertEquals(List.of("01/05/26"), screen.chosenDays());
+
+            // Row 10 is at the top, less a little: 12/26/25, and 12/25/25 is the first whole one
+            list.scrollToRow(10, 7);
+
+            assertEquals("12/26/25", screen.shownDates().get(0));
+            assertEquals(List.of("12/25/25"), screen.chosenDays());
+            list.press("Down");
+            assertEquals(List.of("12/24/25"), screen.chosenDays());
+        }
+    }
+
+    // With no day there is nothing to show where the keys are, and nothing for them to do
+    @Test
+    public void aListWithoutDaysIsNoStopForAKeyboard() {
+        assertTrue(provider.deleteCheckIn(provider.getAllSaved().get(0).getId()));
+        screen.isUsedWithAKeyboard();
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            waitForListRows(scenario, 0);
+            final Node list = screen.tagged(TestTags.CHECK_IN_LIST);
+            assertTrue(screen.icon("More options").hasFocus());
+
+            list.press("Tab");
+
+            assertFalse(list.hasFocus());
+            assertFalse(screen.icon("More options").hasFocus());
+
+            // With its first day it is one
+            assertTrue(provider.saveCheckIn(EARLIER_CHECK_IN));
+            pauseAndResume(scenario);
+            waitForListRows(scenario, 1);
+            list.focus();
+            assertTrue(list.hasFocus());
+            assertEquals(List.of("01/05/26"), screen.chosenDays());
+        }
+    }
+
+    private static boolean endIsInView(Node row, Node list) {
+        return row.top() + row.height() <= list.bounds()[3];
     }
 
     private static int heightOf(Node node) {

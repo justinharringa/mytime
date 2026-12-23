@@ -409,6 +409,202 @@ public class CheckInContentProviderTest {
         assertEquals(first.plusSeconds(120), all.get(all.size() - 3));
     }
 
+    // ---- Deleting one ----
+
+    @Test
+    public void everySavedCheckInHasARowOfItsOwn() {
+        assertEquals(2, provider.saveCheckIns(moments(NINE_AM, NINE_AM.withHour(17))));
+
+        final List<SavedCheckIn> saved = provider.getAllSaved();
+
+        // Newest first, as getAll()
+        assertEquals(moments(NINE_AM.withHour(17), NINE_AM), momentsOf(saved));
+        assertTrue("rows " + saved, saved.get(0).getId() != saved.get(1).getId());
+    }
+
+    @Test
+    public void deletesTheCheckInOfThatRowAndNoOther() {
+        assertEquals(3, provider.saveCheckIns(moments(NINE_AM, NINE_AM.withHour(12), NINE_AM.withHour(17))));
+        final List<SavedCheckIn> before = provider.getAllSaved();
+        final SavedCheckIn noon = before.get(1);
+        assertEquals(moment(NINE_AM.withHour(12)), noon.getMoment());
+
+        assertTrue(provider.deleteCheckIn(noon.getId()));
+
+        // The other two, each still in the row it had
+        assertEquals(Arrays.asList(before.get(0), before.get(2)), provider.getAllSaved());
+    }
+
+    // An app version before the same-minute rule saved a second tap as the very same moment,
+    // and an import brings such pairs back. Deleting by the time would take both.
+    @Test
+    public void ofTwoCheckInsAtTheSameMomentOnlyTheOneDeletedGoes() {
+        assertEquals(3, provider.saveCheckIns(moments(NINE_AM, NINE_AM, NINE_AM.withHour(17))));
+        final List<SavedCheckIn> before = provider.getAllSaved();
+        assertEquals(moments(NINE_AM.withHour(17), NINE_AM, NINE_AM), momentsOf(before));
+
+        assertTrue(provider.deleteCheckIn(before.get(1).getId()));
+
+        assertEquals(Arrays.asList(before.get(0), before.get(2)), provider.getAllSaved());
+    }
+
+    // Whichever of the two it is
+    @Test
+    public void ofTwoCheckInsAtTheSameMomentTheOtherOneCanBeDeletedInstead() {
+        assertEquals(3, provider.saveCheckIns(moments(NINE_AM, NINE_AM, NINE_AM.withHour(17))));
+        final List<SavedCheckIn> before = provider.getAllSaved();
+
+        assertTrue(provider.deleteCheckIn(before.get(2).getId()));
+
+        assertEquals(Arrays.asList(before.get(0), before.get(1)), provider.getAllSaved());
+    }
+
+    // Two at the same moment come in the order they were saved, the later one first, every
+    // time they are read: the list must not show them the other way round after a reload
+    @Test
+    public void checkInsAtTheSameMomentComeLatestSavedFirst() {
+        assertEquals(3, provider.saveCheckIns(moments(NINE_AM, NINE_AM, NINE_AM)));
+
+        final List<SavedCheckIn> saved = provider.getAllSaved();
+
+        assertTrue("rows " + saved, saved.get(0).getId() > saved.get(1).getId());
+        assertTrue("rows " + saved, saved.get(1).getId() > saved.get(2).getId());
+    }
+
+    @Test
+    public void deletingARowThatIsNotThereDeletesNothing() {
+        assertEquals(2, provider.saveCheckIns(moments(NINE_AM, NINE_AM.withHour(17))));
+        final List<SavedCheckIn> before = provider.getAllSaved();
+
+        assertFalse(provider.deleteCheckIn(before.get(0).getId() + 1));
+        assertFalse(provider.deleteCheckIn(0));
+        assertFalse(provider.deleteCheckIn(-1));
+        // A time is not a row: nothing is ever deleted by its time
+        assertFalse(provider.deleteCheckIn(before.get(0).getMoment().toEpochMilli()));
+
+        assertEquals(before, provider.getAllSaved());
+    }
+
+    @Test
+    public void aCheckInIsOnlyDeletedOnce() {
+        assertTrue(provider.saveCheckIn(NINE_AM));
+        assertTrue(provider.saveCheckIn(NINE_AM.withHour(17)));
+        final List<SavedCheckIn> before = provider.getAllSaved();
+
+        assertTrue(provider.deleteCheckIn(before.get(1).getId()));
+        assertFalse(provider.deleteCheckIn(before.get(1).getId()));
+
+        assertEquals(Collections.singletonList(before.get(0)), provider.getAllSaved());
+    }
+
+    // A confirmation dialog may still name a check-in that is gone by the time the user answers
+    // it. Its row must not have become another check-in's in the meantime: the table's
+    // AUTOINCREMENT is what keeps the row of the newest check-in from being handed out again.
+    @Test
+    public void theRowOfADeletedCheckInIsNeverGivenToALaterOne() {
+        assertTrue(provider.saveCheckIn(NINE_AM));
+        assertTrue(provider.saveCheckIn(NINE_AM.withHour(17)));
+        final long newest = provider.getAllSaved().get(0).getId();
+        assertTrue(provider.deleteCheckIn(newest));
+
+        assertTrue(provider.saveCheckIn(NINE_AM.withHour(18)));
+        final SavedCheckIn later = provider.getAllSaved().get(0);
+
+        assertEquals(moment(NINE_AM.withHour(18)), later.getMoment());
+        assertTrue("row " + later.getId() + " after " + newest, later.getId() > newest);
+        assertFalse(provider.deleteCheckIn(newest));
+        assertEquals(Arrays.asList(NINE_AM.withHour(18), NINE_AM), provider.getAll());
+    }
+
+    // Also after the app was restarted in between
+    @Test
+    public void theRowOfADeletedCheckInIsNotGivenOutAgainAfterARestart() {
+        assertTrue(provider.saveCheckIn(NINE_AM));
+        final long deleted = provider.getAllSaved().get(0).getId();
+        assertTrue(provider.deleteCheckIn(deleted));
+        assertEquals(Collections.emptyList(), provider.getAllSaved());
+
+        ResetCheckInContentProviderRule.reset();
+        final CheckInContentProvider restarted = CheckInContentProvider.getInstance(context);
+        assertTrue(restarted.saveCheckIn(NINE_AM));
+
+        assertTrue(restarted.getAllSaved().get(0).getId() > deleted);
+    }
+
+    // The duplicate rule is about what is saved, and a deleted check-in is not
+    @Test
+    public void aMinuteIsFreeAgainOnceItsCheckInIsDeleted() {
+        assertTrue(provider.saveCheckIn(NINE_AM));
+        assertFalse(provider.saveCheckIn(NINE_AM));
+
+        assertTrue(provider.deleteCheckIn(provider.getAllSaved().get(0).getId()));
+
+        assertTrue(provider.saveCheckIn(NINE_AM));
+        assertEquals(Collections.singletonList(NINE_AM), provider.getAll());
+    }
+
+    @Test
+    public void aMinuteWithTwoCheckInsIsStillTakenWhenOneOfThemIsDeleted() {
+        assertEquals(2, provider.saveCheckIns(moments(NINE_AM, NINE_AM.withSecond(30))));
+
+        assertTrue(provider.deleteCheckIn(provider.getAllSaved().get(0).getId()));
+
+        assertFalse(provider.saveCheckIn(NINE_AM));
+        assertEquals(Collections.singletonList(NINE_AM), provider.getAll());
+    }
+
+    // What importing an older export does after a delete: the file still has the check-in
+    @Test
+    public void aListBringsBackADeletedCheckInThatItHolds() {
+        final List<Instant> exported = moments(NINE_AM, NINE_AM.withHour(17));
+        assertEquals(2, provider.saveCheckIns(exported));
+        assertTrue(provider.deleteCheckIn(provider.getAllSaved().get(1).getId()));
+
+        assertEquals(1, provider.saveCheckIns(exported));
+
+        assertEquals(Arrays.asList(NINE_AM.withHour(17), NINE_AM), provider.getAll());
+    }
+
+    // But not one of two in the same minute: the one that is left makes both lines duplicates
+    @Test
+    public void aListDoesNotBringBackOneOfTwoCheckInsInAMinuteWhileTheOtherIsSaved() {
+        final List<Instant> exported = moments(NINE_AM, NINE_AM);
+        assertEquals(2, provider.saveCheckIns(exported));
+        assertTrue(provider.deleteCheckIn(provider.getAllSaved().get(0).getId()));
+
+        assertEquals(0, provider.saveCheckIns(exported));
+
+        assertEquals(Collections.singletonList(NINE_AM), provider.getAll());
+    }
+
+    // The limits of an import are on what is saved, so a delete makes room under them
+    @Test
+    public void aDeleteMakesRoomUnderTheLimits() {
+        assertEquals(2, provider.saveCheckIns(moments(NINE_AM, NINE_AM.withHour(17))));
+        final List<Instant> oneMore = moments(NINE_AM.withHour(12));
+        assertEquals(SaveResult.TooManyInAll.INSTANCE, provider.saveCheckIns(oneMore, inAll(2)));
+        assertEquals(
+                new SaveResult.TooManyOnOneDay(NINE_AM.toLocalDate()), provider.saveCheckIns(oneMore, onOneDay(2)));
+
+        assertTrue(provider.deleteCheckIn(provider.getAllSaved().get(0).getId()));
+
+        assertEquals(new SaveResult.Saved(1), provider.saveCheckIns(oneMore, inAll(2)));
+        assertTrue(provider.deleteCheckIn(provider.getAllSaved().get(0).getId()));
+        assertEquals(new SaveResult.Saved(1), provider.saveCheckIns(oneMore, onOneDay(2)));
+    }
+
+    // A full disk, say: the caller must hear of it, and nothing is half done
+    @Test
+    public void aDeleteTheDatabaseRefusesThrowsAndDeletesNothing() {
+        assertEquals(2, provider.saveCheckIns(moments(NINE_AM, NINE_AM.withHour(17))));
+        final List<SavedCheckIn> before = provider.getAllSaved();
+        Databases.refuseToDelete(context);
+
+        assertThrows(SQLiteException.class, () -> provider.deleteCheckIn(before.get(0).getId()));
+
+        assertEquals(before, provider.getAllSaved());
+    }
+
     // ---- Moments, not local times ----
 
     @Test
@@ -510,6 +706,14 @@ public class CheckInContentProviderTest {
     /** The moment the phone's clock shows {@code localTime}, where the phone is now. */
     private static Instant moment(LocalDateTime localTime) {
         return localTime.atZone(ZoneId.systemDefault()).toInstant();
+    }
+
+    private static List<Instant> momentsOf(List<SavedCheckIn> saved) {
+        final List<Instant> moments = new ArrayList<>();
+        for (SavedCheckIn checkIn : saved) {
+            moments.add(checkIn.getMoment());
+        }
+        return moments;
     }
 
     private static List<Instant> moments(LocalDateTime... localTimes) {

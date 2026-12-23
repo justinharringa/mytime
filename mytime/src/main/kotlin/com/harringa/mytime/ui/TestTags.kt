@@ -12,6 +12,7 @@ object TestTags {
     const val CHECK_IN_BAR = "checkInBar"
     const val MESSAGE_TITLE = "messageTitle"
     const val MESSAGE_TEXT = "messageText"
+    const val DELETE_CHOICE = "deleteChoice"
     const val ABOUT_CONTENT = "aboutContent"
     const val ABOUT_APP_NAME = "aboutAppName"
     const val ABOUT_VERSION = "aboutVersion"

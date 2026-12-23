@@ -8,9 +8,19 @@ A simple Android time tracking application built with Kotlin.
 - List view of check-ins grouped by date
 - A day's total in red while it is under 8 hours, and in green with a check mark from 8 hours on
 - Material 3 design, light or dark with the system setting, in the wallpaper's colours on Android 12+. See [Theme and colours](#theme-and-colours)
+- Delete a check-in that is wrong: press and hold its day in the list. See [Deleting a check-in](#deleting-a-check-in)
 - Export and import (in the menu): every check-in to a CSV file you choose, and back. See [Export and import](#export-and-import)
 - About screen (in the menu): version, licence, a link to this repository, and the open-source licences of the libraries in the app
 - Runs on Android 8.0+ (API 26)
+
+## Deleting a check-in
+
+Press and hold a day in the list. A day with more than one check-in asks which one. The app then asks again, naming the check-in's time and day ("Delete the 09:00 check-in on Monday, January 5, 2026?"), and deletes nothing before **Delete** is tapped there. With TalkBack, each day also offers this as an action of its own, **Delete a check-in**, in the actions menu, so nobody needs the long press. With a keyboard or a D-pad, go to the day with the arrow keys and hold **Enter**, or the middle of the D-pad, down.
+
+- A delete cannot be undone in the app. **Check In** only ever saves a time of today, so a deleted check-in of an earlier day can only come back from an exported file (below).
+- Exactly one check-in is deleted, the one that was named. Two check-ins can be saved at the very same time (an old version of the app allowed it); the day then lists both, and deleting one leaves the other.
+- Once a check-in is deleted, its minute is free again: to move a check-in of today, delete it and check in at the right time.
+- There is no way to delete several at once, or to change a check-in's time.
 
 ## Export and import
 
@@ -28,12 +38,12 @@ mytime-check-ins-end-2
 - Each check-in is the local time where the export was made, followed by the offset from UTC that time had there. Together they are one moment, which is what the app stores. So a file imported on a phone in another time zone, or after the clocks changed, gives the same check-ins, and the two 01:30s of the night the clocks go back stay two. A check-in saved with seconds by an old version of the app keeps them (`2026-01-05T09:00:30-05:00`).
 - A check-in without an offset (`2026-01-05T09:00`), as in a file written by hand, is read as a local time on the phone that imports it. An export never writes one.
 - The last line is how an import knows it has the whole file. A file without it, or with another number of check-ins than it says, was cut short on the way (an upload that stopped, a copy that ran out of space) and is not imported. An export ends every line it writes, so a file that stops in the middle of a line, with what is left of it the start of a check-in or of the last line as an export writes them, is reported as cut short, not as a wrong line.
-- An import only adds. It never changes or removes a check-in. It skips a check-in in a minute that already has a saved one (the same rule as a second tap on **Check In**), so importing a file twice adds nothing. The message afterwards says how many were added and how many were skipped because they were saved already, or that nothing was added when all of them were.
+- An import only adds. It never changes or removes a check-in. It skips a check-in in a minute that already has a saved one (the same rule as a second tap on **Check In**), so importing a file twice adds nothing. A check-in that was deleted in the app after the export is not saved any more, so the file brings it back, unless its minute has another check-in by then: export again after deleting, if the file is to stay a true copy. The message afterwards says how many were added and how many were skipped because they were saved already, or that nothing was added when all of them were.
 - The lines of one file are not held against each other. Before the app had that rule, a second tap in the same minute was saved too, and a database from then has such pairs: they come back as they were. A file that has a line twice therefore gets it imported twice.
 - The whole file is checked before anything is saved. If any line is wrong, nothing is imported and the message names the line, or says where the file stops if it was cut short.
 - Also read: a byte order mark, Windows, Unix or old Mac line endings, blank lines, spaces around a value, a value in double quotes, and seconds that are zero. Not read: anything else on a line, such as a second column, a time zone by name, or a date written another way; and anything after the last line, such as a second export.
 - An export reads its file back the way an import would, and only reports success if that gives every check-in it wrote. Otherwise it says the file is not one to rely on, and why. A cloud drive may still be uploading the file at that moment, or give back the older one it replaces; the message then says so. If the app is stopped before the user has seen how an export went, it says that the next time it opens.
-- A file may hold up to 100,000 check-ins, and an import does not take the app past that many in all, so an export of what was imported is never too large to import. It may hold up to 5,000 for one day, and an import does not leave a day with more than that either, counting what is saved for the day already: the list shows a day in one row, and the app cannot delete a check-in.
+- A file may hold up to 100,000 check-ins, and an import does not take the app past that many in all, so an export of what was imported is never too large to import. It may hold up to 5,000 for one day, and an import does not leave a day with more than that either, counting what is saved for the day already: the list shows a day in one row, and check-ins are deleted from that row, one at a time.
 
 The format is `CheckInCsv` in `mytime/src/main/kotlin/com/harringa/mytime/transfer/`. A change to what a line means takes the next version number in the first line, which this version of the app answers with "update the app" rather than a guess.
 
@@ -326,7 +336,7 @@ This eliminates the need for manual parsing of build.gradle files and reduces th
 ### Current Architecture
 - **Jetpack Compose, not Views**: Material Components for Android, the Material library for Views, went into maintenance mode in 2026, and Material 3 Expressive is developed in Compose. The screens are composable functions in `ui/` (`MainScreen`, `AboutScreen`), which the two activities give their state to. The activities keep everything else: the database, the file pickers, the exports and imports that outlive a rotation.
 - **The list** is a `LazyColumn`, which composes the rows that are on the screen. A row is read by TalkBack as one sentence (`Day.spoken`).
-- **Keyboard and D-pad**: Compose scrolls only for Page Up and Page Down, and only while something inside has the focus. So the list takes the focus itself, as one stop for Tab with a border to show it, and `ui/KeyboardScroll.kt` scrolls it, and the About text, with the arrow keys too.
+- **Keyboard and D-pad**: Compose scrolls only for Page Up and Page Down, and only while something inside has the focus. So the list takes the focus itself, as one stop for Tab, and `ui/KeyboardScroll.kt` does the rest. In the list the arrow keys go from day to day, as in a `ListView`: the day they are on has a border, Page Up and Page Down go by what is in view, and **Enter** held down there is the long press that asks to delete a check-in. The About text is scrolled by the arrow keys and the Page keys.
 - **The time picker** is still Android's own `TimePicker` widget, placed in the Compose screen with `AndroidView`. Compose's Material time picker replaces it next (#9).
 - **Tests stay in Java**, on Robolectric. Compose's test functions can only be called from Kotlin, so `src/test/kotlin/…/testing/Screen.kt` wraps what the tests need: finding a text or a button, tapping it, and what TalkBack is given for it.
 - **What Compose costs**: the release APK went from about 0.2 MB to about 1.2 MB. R8 removes most of the libraries, and what is left is the Compose runtime and the Material components the screens use.

@@ -1,11 +1,14 @@
 package com.harringa.mytime.ui;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
+
+import com.harringa.mytime.view.ListedCheckIn;
 
 import org.junit.Test;
 
 import java.time.LocalDate;
-import java.time.LocalDateTime;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -19,48 +22,80 @@ public class CheckInListTest {
 
     @Test
     public void hasOneRowPerDate() {
-        Map<LocalDate, List<LocalDateTime>> byDate = new LinkedHashMap<>();
-        byDate.put(DAY, Arrays.asList(DAY.atTime(9, 0), DAY.atTime(17, 0)));
-        byDate.put(DAY.plusDays(1), Arrays.asList(DAY.plusDays(1).atTime(9, 0), DAY.plusDays(1).atTime(17, 0)));
+        final ListedCheckIn in = new ListedCheckIn(1, DAY.atTime(9, 0));
+        final ListedCheckIn out = new ListedCheckIn(2, DAY.atTime(17, 0));
+        final ListedCheckIn nextIn = new ListedCheckIn(3, DAY.plusDays(1).atTime(9, 0));
+        final ListedCheckIn nextOut = new ListedCheckIn(4, DAY.plusDays(1).atTime(17, 0));
+        Map<LocalDate, List<ListedCheckIn>> byDate = new LinkedHashMap<>();
+        byDate.put(DAY, Arrays.asList(in, out));
+        byDate.put(DAY.plusDays(1), Arrays.asList(nextIn, nextOut));
 
-        List<List<LocalDateTime>> rows = new CheckInList(byDate).getDays();
+        final CheckInList list = new CheckInList(byDate);
 
-        assertEquals(2, rows.size());
-        assertEquals(Arrays.asList(DAY.atTime(9, 0), DAY.atTime(17, 0)), rows.get(0));
-        assertEquals(Arrays.asList(DAY.plusDays(1).atTime(9, 0), DAY.plusDays(1).atTime(17, 0)), rows.get(1));
+        assertEquals(List.of(List.of(in, out), List.of(nextIn, nextOut)), list.getDays());
+        assertEquals(List.of(DAY, DAY.plusDays(1)), list.getDates());
     }
 
     @Test
     public void rowsFollowTheOrderOfTheMap() {
-        Map<LocalDate, List<LocalDateTime>> byDate = new LinkedHashMap<>();
-        byDate.put(DAY.plusDays(1), Collections.singletonList(DAY.plusDays(1).atTime(9, 0)));
-        byDate.put(DAY, Collections.singletonList(DAY.atTime(9, 0)));
+        final ListedCheckIn later = new ListedCheckIn(1, DAY.plusDays(1).atTime(9, 0));
+        final ListedCheckIn earlier = new ListedCheckIn(2, DAY.atTime(9, 0));
+        Map<LocalDate, List<ListedCheckIn>> byDate = new LinkedHashMap<>();
+        byDate.put(DAY.plusDays(1), Collections.singletonList(later));
+        byDate.put(DAY, Collections.singletonList(earlier));
 
-        List<List<LocalDateTime>> rows = new CheckInList(byDate).getDays();
+        final CheckInList list = new CheckInList(byDate);
 
-        assertEquals(Collections.singletonList(DAY.plusDays(1).atTime(9, 0)), rows.get(0));
-        assertEquals(Collections.singletonList(DAY.atTime(9, 0)), rows.get(1));
+        assertEquals(List.of(List.of(later), List.of(earlier)), list.getDays());
+        assertEquals(List.of(DAY.plusDays(1), DAY), list.getDates());
     }
 
     @Test
     public void dayWithoutCheckInsGetsNoRow() {
-        Map<LocalDate, List<LocalDateTime>> byDate = new LinkedHashMap<>();
+        final ListedCheckIn only = new ListedCheckIn(1, DAY.plusDays(1).atTime(9, 0));
+        Map<LocalDate, List<ListedCheckIn>> byDate = new LinkedHashMap<>();
         byDate.put(DAY, Collections.emptyList());
-        byDate.put(DAY.plusDays(1), Collections.singletonList(DAY.plusDays(1).atTime(9, 0)));
+        byDate.put(DAY.plusDays(1), Collections.singletonList(only));
 
-        List<List<LocalDateTime>> rows = new CheckInList(byDate).getDays();
+        final CheckInList list = new CheckInList(byDate);
 
-        assertEquals(Collections.singletonList(Collections.singletonList(DAY.plusDays(1).atTime(9, 0))), rows);
+        assertEquals(List.of(List.of(only)), list.getDays());
+        // Each row's day is the day of its check-ins
+        assertEquals(List.of(DAY.plusDays(1)), list.getDates());
     }
 
-    // The database gives the newest first
+    // The database gives the newest first. Each is still the row of the database it was.
     @Test
     public void eachRowHasItsCheckInsEarliestFirst() {
-        Map<LocalDate, List<LocalDateTime>> byDate = new LinkedHashMap<>();
-        byDate.put(DAY, Arrays.asList(DAY.atTime(17, 30), DAY.atTime(9, 0), DAY.atTime(12, 0)));
+        final ListedCheckIn evening = new ListedCheckIn(1, DAY.atTime(17, 30));
+        final ListedCheckIn morning = new ListedCheckIn(2, DAY.atTime(9, 0));
+        final ListedCheckIn noon = new ListedCheckIn(3, DAY.atTime(12, 0));
+        Map<LocalDate, List<ListedCheckIn>> byDate = new LinkedHashMap<>();
+        byDate.put(DAY, Arrays.asList(evening, morning, noon));
 
-        List<List<LocalDateTime>> rows = new CheckInList(byDate).getDays();
+        assertEquals(List.of(List.of(morning, noon, evening)), new CheckInList(byDate).getDays());
+    }
 
-        assertEquals(Arrays.asList(DAY.atTime(9, 0), DAY.atTime(12, 0), DAY.atTime(17, 30)), rows.get(0));
+    // Two saved at the same moment are told apart by their rows alone: they keep one order,
+    // the order they were saved in, or "the second 09:00" would not be the same one twice
+    @Test
+    public void checkInsAtTheSameTimeAreListedInTheOrderTheyWereSaved() {
+        final ListedCheckIn first = new ListedCheckIn(3, DAY.atTime(9, 0));
+        final ListedCheckIn second = new ListedCheckIn(7, DAY.atTime(9, 0));
+        final ListedCheckIn earlier = new ListedCheckIn(9, DAY.atTime(8, 0));
+        Map<LocalDate, List<ListedCheckIn>> byDate = new LinkedHashMap<>();
+        byDate.put(DAY, Arrays.asList(second, earlier, first));
+
+        assertEquals(List.of(List.of(earlier, first, second)), new CheckInList(byDate).getDays());
+    }
+
+    // Only the list that is read after a delete says so
+    @Test
+    public void aListGoesToItsStartUnlessItIsToldToKeepItsPlace() {
+        Map<LocalDate, List<ListedCheckIn>> byDate = new LinkedHashMap<>();
+        byDate.put(DAY, Collections.singletonList(new ListedCheckIn(1, DAY.atTime(9, 0))));
+
+        assertFalse(new CheckInList(byDate).getKeepsItsPlace());
+        assertTrue(new CheckInList(byDate, true).getKeepsItsPlace());
     }
 }

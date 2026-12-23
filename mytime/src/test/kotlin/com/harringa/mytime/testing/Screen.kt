@@ -1,6 +1,8 @@
 package com.harringa.mytime.testing
 
 import android.app.Dialog
+import android.os.SystemClock
+import android.view.KeyEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.activity.ComponentDialog
 import androidx.compose.ui.geometry.Offset
@@ -26,7 +28,10 @@ import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.AnnotatedString
@@ -42,6 +47,9 @@ import org.junit.runners.model.Statement
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.shadows.ShadowDialog
 import org.robolectric.util.ReflectionHelpers
+
+// Longer than a keyboard waits before it repeats a key that is held down
+private const val HOLD_MILLIS = 700L
 
 private val HasAPlace = SemanticsMatcher("has a place on the screen") { it.layoutInfo.isPlaced }
 
@@ -111,6 +119,27 @@ class Screen : TestRule {
      */
     fun listReadBy(activity: MyTimeMainActivity): Any? = activity.checkIns
 
+    /** The row of the main screen's list that shows [date] as its day: 01/05/26. */
+    fun row(date: String): Node = rowOrNull(date) ?: error("no row for $date is on the screen")
+
+    /** As [row], or null while the list shows no such row. */
+    fun rowOrNull(date: String): Node? =
+        allTagged(TestTags.DAY).firstOrNull { it.tagged(TestTags.DAY_DATE).single().text() == date }
+
+    /**
+     * The days of the rows that are on the screen, from the top down. All read in one look, so
+     * also while the list is changing.
+     */
+    fun shownDates(): List<String> =
+        compose.onAllNodes(hasTestTag(TestTags.DAY_DATE) and HasAPlace, useUnmergedTree = true)
+            .fetchSemanticsNodes(atLeastOneRootRequired = false)
+            .map { date -> date.config[SemanticsProperties.Text].joinToString("\n") { it.text } }
+
+    /** The days of the rows that show that the keys of a keyboard act on them: one, or none. */
+    fun chosenDays(): List<String> = allTagged(TestTags.DAY)
+        .filter { it.isSelected() }
+        .map { it.tagged(TestTags.DAY_DATE).single().text() }
+
     /** Opens the main screen's menu and returns its items, first to last. */
     fun openMenu(): List<Node> {
         icon(MORE_OPTIONS).click()
@@ -125,8 +154,8 @@ class Screen : TestRule {
     }
 
     /**
-     * The message that was shown last, whether it is still there or not; null if none was. The
-     * same object for as long as it is the same dialog.
+     * The message or question that was shown last, whether it is still there or not; null if
+     * none was. The same object for as long as it is the same dialog.
      */
     fun latestMessage(): Message? {
         settle()
@@ -137,8 +166,25 @@ class Screen : TestRule {
 
     private val messages = mutableMapOf<Dialog, Message>()
 
+    /**
+     * Does [steps] one right after the other, with no frame drawn in between: the second finds
+     * the screen as it was before the first. See [Node.whenClicked].
+     */
+    fun atOnce(vararg steps: Runnable) {
+        compose.runOnUiThread { steps.forEach { it.run() } }
+        settle()
+    }
+
     /** Lets Compose draw whatever has changed. */
     fun settle() = compose.waitForIdle()
+
+    /** Lets [millis] pass on the clock that Compose tells the time of a gesture by. */
+    internal fun advanceBy(millis: Long) {
+        compose.mainClock.advanceTimeBy(millis)
+        settle()
+    }
+
+    internal fun onTheMainThread(action: () -> Unit) = compose.runOnUiThread(action)
 
     internal companion object {
         private const val MORE_OPTIONS = "More options"
@@ -206,6 +252,71 @@ class Node internal constructor(
     fun clickAt(x: Float, y: Float) {
         interaction.performTouchInput { click(Offset(x, y)) }
         screen.settle()
+    }
+
+    /** A finger that stays in its middle for as long as a long press takes, and then lifts. */
+    fun longPress() {
+        interaction.performTouchInput { longClick() }
+        screen.settle()
+    }
+
+    /** A finger goes down in its middle, and stays. */
+    fun fingerDown() {
+        interaction.performTouchInput { down(center) }
+        screen.settle()
+    }
+
+    /**
+     * The finger that went down on it stays for [millis] more, where it is, as far as Compose
+     * can tell the time. (The clock of the rest of the app is the test's own to move.)
+     */
+    fun fingerStaysFor(millis: Long) {
+        interaction.performTouchInput { advanceEventTime(millis) }
+        screen.advanceBy(millis)
+    }
+
+    /** The finger that went down on it lifts. */
+    fun fingerUp() {
+        interaction.performTouchInput { up() }
+        screen.settle()
+    }
+
+    /** Its number among the parts of the screen, which is what TalkBack keeps its place by. */
+    fun id(): Int = node.id
+
+    /** Whether TalkBack says of it that it is selected. */
+    fun isSelected(): Boolean = node.config.getOrNull(SemanticsProperties.Selected) == true
+
+    /** What a long press on it does, as TalkBack is told: "double-tap and hold to ...". */
+    fun longClickLabel(): String? = node.config.getOrNull(SemanticsActions.OnLongClick)?.label
+
+    /** The long press of TalkBack, Switch Access or Voice Access, which is not a touch. */
+    fun accessibilityLongClick() {
+        interaction.performSemanticsAction(SemanticsActions.OnLongClick)
+        screen.settle()
+    }
+
+    /** What it offers in TalkBack's menu of actions besides the usual, as that menu names them. */
+    fun actions(): List<String> =
+        node.config.getOrNull(SemanticsActions.CustomActions).orEmpty().map { it.label }
+
+    /** Chooses [label] from TalkBack's menu of actions for it. */
+    fun doAction(label: String) {
+        val action = node.config[SemanticsActions.CustomActions].single { it.label == label }
+        screen.onTheMainThread { check(action.action()) { "$label did nothing" } }
+        screen.settle()
+    }
+
+    /** What its click does, to do later with [Screen.atOnce]: also when it is gone by then. */
+    fun whenClicked(): Runnable {
+        val click = node.config[SemanticsActions.OnClick].action!!
+        return Runnable { click() }
+    }
+
+    /** What choosing [label] from TalkBack's menu of actions for it does: see [whenClicked]. */
+    fun whenActionIsChosen(label: String): Runnable {
+        val action = node.config[SemanticsActions.CustomActions].single { it.label == label }.action
+        return Runnable { action() }
     }
 
     /** The click of TalkBack, Switch Access or Voice Access, which is not a touch. */
@@ -304,6 +415,55 @@ class Node internal constructor(
         screen.settle()
     }
 
+    /**
+     * A key that is held down for as long as a long press takes, and then let go: "Enter",
+     * "NumPadEnter" or "Center", the middle of a D-pad.
+     */
+    fun hold(key: String) {
+        val held = when (key) {
+            "Enter" -> Key.Enter
+            "NumPadEnter" -> Key.NumPadEnter
+            "Center" -> Key.DirectionCenter
+            else -> error("no key $key")
+        }
+        interaction.performKeyInput {
+            keyDown(held)
+            advanceEventTime(HOLD_MILLIS)
+            keyUp(held)
+        }
+        screen.settle()
+    }
+
+    /**
+     * What the screen it is on gets of a key that was pressed before the screen was there, and
+     * is held down still: the key's repeats, and then its release. "Enter" or "Center".
+     */
+    fun getsTheRestOfAHeldKey(key: String) {
+        val code = when (key) {
+            "Enter" -> KeyEvent.KEYCODE_ENTER
+            "Center" -> KeyEvent.KEYCODE_DPAD_CENTER
+            else -> error("no key $key")
+        }
+        val view = (node.root as ViewRootForTest).view
+        val down = SystemClock.uptimeMillis() - HOLD_MILLIS
+        screen.onTheMainThread {
+            for (repeat in 1..3) {
+                view.dispatchKeyEvent(KeyEvent(down, SystemClock.uptimeMillis(), KeyEvent.ACTION_DOWN, code, repeat))
+            }
+            view.dispatchKeyEvent(KeyEvent(down, SystemClock.uptimeMillis(), KeyEvent.ACTION_UP, code, 0))
+        }
+        screen.settle()
+    }
+
+    /** Scrolls the list it is so that its row [index] is at the top, less [pixels]. */
+    fun scrollToRow(index: Int, pixels: Int = 0) {
+        interaction.performScrollToIndex(index)
+        if (pixels != 0) {
+            scrollDownBy(pixels)
+        }
+        screen.settle()
+    }
+
     /** Scrolls what it is in until it is on the screen. */
     fun scrollIntoView() {
         interaction.performScrollTo()
@@ -341,6 +501,15 @@ class Node internal constructor(
         intArrayOf(it.left.toInt(), it.top.toInt(), it.right.toInt(), it.bottom.toInt())
     }
 
+    /**
+     * Where its top is in its window, in pixels, also when what it is in has scrolled that
+     * edge out of view: [bounds] are of the part that shows.
+     */
+    fun top(): Int = node.positionInRoot.y.toInt()
+
+    /** How high it is, in pixels, with what does not show of it. */
+    fun height(): Int = node.size.height
+
     /** The parts inside it with [tag], from its top down. */
     fun tagged(tag: String): List<Node> = screen.all(hasTestTag(tag) and isInside())
 
@@ -367,7 +536,10 @@ class Node internal constructor(
  */
 class Link internal constructor(val url: String, val color: Int, val node: Node)
 
-/** A message about an export, an import or a check-in: the dialog and what it says. */
+/**
+ * A message about an export, an import or a check-in, or a question about a delete: the dialog
+ * and what it says.
+ */
 class Message internal constructor(private val screen: Screen, private val dialog: Dialog) {
 
     fun isShowing(): Boolean = dialog.isShowing
@@ -382,6 +554,17 @@ class Message internal constructor(private val screen: Screen, private val dialo
     /** Taps OK. */
     fun ok() = showing().button("OK").click()
 
+    /** Its button called [label]. */
+    fun button(label: String): Node = showing().button(label)
+
+    /** What its buttons say, in the order they are in on the screen: top down, then start to end. */
+    fun buttons(): List<String> = showing().all(isAButtonOfADialog)
+        .sortedWith(compareBy({ it.bounds()[1] }, { it.bounds()[0] }))
+        .map { it.text() }
+
+    /** The check-ins it offers to pick from, from the top down. */
+    fun choices(): List<Node> = showing().allTagged(TestTags.DELETE_CHOICE)
+
     /** Presses Back. */
     fun back() {
         check(isShowing()) { "the message is not showing any more" }
@@ -393,5 +576,13 @@ class Message internal constructor(private val screen: Screen, private val dialo
     private fun showing(): Screen {
         check(isShowing()) { "the message is not showing any more" }
         return screen
+    }
+
+    private companion object {
+        val isAButtonOfADialog = SemanticsMatcher("is a button of a dialog") { node ->
+            node.config.getOrNull(SemanticsProperties.Role) == Role.Button &&
+                node.config.getOrNull(SemanticsProperties.TestTag) != TestTags.DELETE_CHOICE &&
+                generateSequence(node) { it.parent }.any { it.config.contains(SemanticsProperties.IsDialog) }
+        }
     }
 }

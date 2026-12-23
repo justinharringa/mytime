@@ -515,24 +515,24 @@ public class ThemeTest {
         }
     }
 
-    // Someone with a keyboard must see where the focus is: the list has no row to highlight,
-    // so it gets a border in the theme's colour for what is active
+    // Someone with a keyboard must see where the focus is: the day that the keys act on gets
+    // a border in the theme's colour for what is active, and TalkBack is told it is selected
     @Test
-    public void theListShowsThatItHasTheKeyboardsFocus() {
-        assertTheListShowsThatItHasTheKeyboardsFocus();
+    public void theListShowsTheDayThatTheKeysAreOn() {
+        assertTheListShowsTheDayThatTheKeysAreOn();
     }
 
     @Test
     @Config(qualifiers = "night")
-    public void theListShowsThatItHasTheKeyboardsFocusByNight() {
-        assertTheListShowsThatItHasTheKeyboardsFocus();
+    public void theListShowsTheDayThatTheKeysAreOnByNight() {
+        assertTheListShowsTheDayThatTheKeysAreOn();
     }
 
     // The list keeps the focus when the user goes on with a finger, and can be given it
-    // without a keyboard. The border is for the keyboard: around the list of someone who
-    // taps, it is a frame that nothing explains.
+    // without a keyboard. The border is for the keyboard: around a day of someone who taps,
+    // it is a frame that nothing explains.
     @Test
-    public void theListShowsNoFocusToSomeoneWhoUsesAFinger() {
+    public void theListShowsNoDayToSomeoneWhoUsesAFinger() {
         final int primary = Themes.ofTheApp(screen).getRoles().get("primary");
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
             waitForListRows(3);
@@ -542,10 +542,11 @@ public class ThemeTest {
 
             assertTrue(list.hasFocus());
             assertFalse(list.hasPixelOf(primary));
+            assertEquals(List.of(), screen.chosenDays());
         }
     }
 
-    private void assertTheListShowsThatItHasTheKeyboardsFocus() {
+    private void assertTheListShowsTheDayThatTheKeysAreOn() {
         final ThemeColors theme = Themes.ofTheApp(screen);
         final int primary = theme.getRoles().get("primary");
         screen.isUsedWithAKeyboard();
@@ -554,13 +555,24 @@ public class ThemeTest {
             final Node list = screen.tagged(TestTags.CHECK_IN_LIST);
             assertFalse(list.hasFocus());
             assertFalse(list.hasPixelOf(primary));
+            assertEquals(List.of(), screen.chosenDays());
 
             list.focus();
 
             assertTrue(list.hasFocus());
-            assertTrue(list.hasPixelOf(primary));
+            final List<Node> days = screen.allTagged(TestTags.DAY);
+            assertTrue(days.get(0).isSelected());
+            assertTrue(days.get(0).hasPixelOf(primary));
+            assertFalse(days.get(1).isSelected());
+            assertFalse(days.get(1).hasPixelOf(primary));
             // WCAG asks 3:1 of what is not text
-            assertTrue(ColorUtils.calculateContrast(primary, list.backgroundColor()) >= 3.0);
+            assertTrue(ColorUtils.calculateContrast(primary, days.get(0).backgroundColor()) >= 3.0);
+
+            list.press("Down");
+
+            assertFalse(days.get(0).hasPixelOf(primary));
+            assertTrue(days.get(1).isSelected());
+            assertTrue(days.get(1).hasPixelOf(primary));
         }
     }
 
