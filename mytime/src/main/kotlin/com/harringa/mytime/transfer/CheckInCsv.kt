@@ -137,10 +137,11 @@ object CheckInCsv {
      * A line without an offset is a local time in [zone].
      *
      * An export ends every line it writes. A file that stops in a line after the first, with
-     * no line end after it, is [CsvProblem.CutShort] after the line before it if that line
+     * no line end after it, is [CsvProblem.CutShort] (after the line before it) if that line
      * is not a check-in or the right count but could be the start of a line an export writes
      * there ([isStartOfWrittenLine]): that is how a cut export looks, and why it is wrong.
-     * Any other line that is wrong is named itself, line end or not.
+     * Any other line that is wrong is named itself, line end or not. (What is left of a cut
+     * check-in may still read as a local time; then the file is CutShort after that line.)
      *
      * Reads no further than the first problem, and keeps no more than [MAX_CHECK_INS]
      * check-ins and one line of [MAX_LINE_LENGTH] characters, whatever the size of the file.
