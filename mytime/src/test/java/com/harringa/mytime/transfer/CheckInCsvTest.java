@@ -377,11 +377,35 @@ public class CheckInCsvTest {
         assertEquals(new CsvProblem.NotACheckIn(3, "x"), read(HEADER + "\r\n2026-01-05T09:00\r\nx\r\n\r\n"));
     }
 
-    // Without a line end, the file stops inside the line, before the end line an export has.
-    // It is cut short, whatever is left of that line.
+    // Without a line end too: what is left of a line that was cut is the start of what an
+    // export writes, and this is not, so the user wrote it
     @Test
-    public void aBadLastLineWithoutALineEndIsWhereTheFileWasCut() throws IOException {
-        assertEquals(new CsvProblem.CutShort(2), read(HEADER + "\n2026-01-05T09:00\nx"));
+    public void theLastLineIsCheckedEvenWithoutALineEnding() throws IOException {
+        assertEquals(new CsvProblem.NotACheckIn(3, "x"), read(HEADER + "\n2026-01-05T09:00\nx"));
+        assertEquals(new CsvProblem.NotACheckIn(3, "lunch"), read(HEADER + "\r\n2026-01-05T09:00\r\nlunch"));
+    }
+
+    // Only the start of a check-in as an export writes it is taken for one that was cut
+    @Test
+    public void aLastLineWithoutALineEndIsCutOnlyIfAnExportCouldHaveWrittenItsStart() throws IOException {
+        final String oneLine = HEADER + "\r\n2026-12-21T00:02-08:00\r\n";
+        for (String start : Arrays.asList(
+                "2", "2026", "2026-1", "2026-12-2", "2026-12-21T", "2026-12-21T14:0",
+                "2026-12-21T14:02:3", "2026-12-21T14:02+", "2026-12-21T14:02-08",
+                "2026-12-21T14:02+00:19:3", "2026-12-21T14:02:30.123-0")) {
+            assertEquals(start, new CsvProblem.CutShort(2), read(oneLine + start));
+        }
+        // Cut in its fraction, a time still reads as one, on this phone
+        assertEquals(new CsvProblem.CutShort(3), read(oneLine + "2026-12-21T14:02:30."));
+        assertEquals(new CsvProblem.CutShort(3), read(oneLine + "2026-12-21T14:02:30.1234"));
+        for (String notAStart : Arrays.asList(
+                "x", "lunch", "2026-13", "2026-12-32", "2026-12-21T25", "2026-12-21 14", "2026/12",
+                "\"2026-12-21T14", "'2026-12-21T14", "2026-12-21T14:02-08:00x",
+                "2026-12-21T14:02:30.1234567890", "2026-12-21T14:02EST",
+                // The whole of one, though not a moment: a typo, not a cut
+                "2026-02-30T09:00-05:00", "2026-12-21T14:02+19:00")) {
+            assertEquals(notAStart, new CsvProblem.NotACheckIn(3, notAStart), read(oneLine + notAStart));
+        }
     }
 
     @Test
@@ -651,10 +675,45 @@ public class CheckInCsvTest {
         }
 
         assertEquals(new CsvProblem.CutShort(13), read(twelve + END + "1"));
+        assertEquals(new CsvProblem.CutShort(13), read(twelve + "mytime-check-ins-en"));
+        assertEquals(new CsvProblem.CutShort(13), read(twelve + END));
         assertEquals(new CsvProblem.WrongCount(14, 1, 12), read(twelve + END + "1\r\n"));
         assertEquals(new CsvProblem.WrongCount(14, 2, 12), read(twelve + END + "2"));
         assertEquals(new CsvProblem.WrongCount(14, 120, 12), read(twelve + END + "120"));
+        assertEquals(new CsvProblem.WrongCount(14, 123456789, 12), read(twelve + END + "123456789"));
+        // The digits in the file, not the number they make: 01 is not the start of 12
+        assertEquals(new CsvProblem.WrongCount(14, 1, 12), read(twelve + END + "01"));
+        assertEquals(new CsvProblem.WrongCount(14, 1, 12), read(twelve + END + "001"));
+        // A closing quote says the value is all there
+        assertEquals(new CsvProblem.WrongCount(14, 1, 12), read(twelve + "\"" + END + "1\""));
+        // Typos in the count are named, line end or not
+        for (String end : Arrays.asList(
+                END + "x", END + "+1", END + " 1", END + "1234567890", END + "99999999999",
+                "\"" + END + "1", "MYTIME-CHECK-INS-END-1")) {
+            assertEquals(end, new CsvProblem.NotACheckIn(14, end), read(twelve + end));
+        }
         assertEquals(checkIns(hours), read(twelve + END + "12"));
+    }
+
+    // Wherever an export is cut after its first line, in whatever zone and with whatever
+    // seconds it was written, what is left is cut short
+    @Test
+    public void everyCutOfAnExportAfterItsFirstLineIsCutShort() throws IOException {
+        final List<Instant> checkIns = new ArrayList<>();
+        for (int i = 0; i < 12; i++) {
+            checkIns.add(Instant.parse("2026-12-21T08:02:00Z").plusSeconds(3_600L * i));
+        }
+        checkIns.set(3, Instant.parse("2026-12-21T11:02:30.123Z"));
+        checkIns.set(4, Instant.parse("2026-12-21T12:02:30.123456Z"));
+        checkIns.set(5, Instant.parse("2026-12-21T13:02:30.123456789Z"));
+        for (ZoneId zone : Arrays.asList(
+                ZoneOffset.UTC, ZoneId.of("America/Los_Angeles"), ZoneOffset.ofHoursMinutesSeconds(0, 19, 32))) {
+            final String whole = written(checkIns, zone);
+            for (int length = HEADER.length(); length < whole.length() - 2; length++) {
+                final CsvContents cut = read(whole.substring(0, length));
+                assertTrue(zone + " " + length + ": " + cut, cut instanceof CsvProblem.CutShort);
+            }
+        }
     }
 
     @Test
