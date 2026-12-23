@@ -52,16 +52,17 @@ fun TransferOutcome.describe(resources: Resources): String = when (this) {
     TransferOutcome.ExportNotStarted -> resources.getString(R.string.exportNotStarted)
     TransferOutcome.ExportNotOpened -> resources.getString(R.string.exportNotOpened)
     TransferOutcome.ExportFailed -> resources.getString(R.string.exportFailed)
-    is TransferOutcome.Imported ->
-        if (added == 0 && duplicates == 0) {
-            resources.getString(R.string.importedNoCheckIns)
-        } else {
-            resources.getString(
-                R.string.importedAndSkipped,
-                resources.getQuantityString(R.plurals.importedCheckIns, added, added),
-                resources.getQuantityString(R.plurals.skippedDuplicates, duplicates, duplicates),
-            )
-        }
+    is TransferOutcome.Imported -> when {
+        added == 0 && duplicates == 0 -> resources.getString(R.string.importedNoCheckIns)
+        added == 0 ->
+            resources.getQuantityString(R.plurals.importedAllSavedAlready, duplicates, duplicates)
+        duplicates == 0 -> resources.getQuantityString(R.plurals.importedCheckIns, added, added)
+        else -> resources.getString(
+            R.string.importedAndSkipped,
+            resources.getQuantityString(R.plurals.importedCheckIns, added, added),
+            resources.getQuantityString(R.plurals.skippedSavedAlready, duplicates, duplicates),
+        )
+    }
     is TransferOutcome.ImportRejected -> resources.nothingImported(problem.describe(resources))
     TransferOutcome.ImportTooManyInAll -> resources.nothingImported(
         resources.getQuantityString(

@@ -298,7 +298,7 @@ public class MyTimeMainActivityTest {
 
             assertEquals(pickedHour, pickedHour(scenario));
             assertEquals(
-                    "Imported 1 check-in, skipped 0 duplicates",
+                    "Imported 1 check-in",
                     shadowOf(waitForMessage()).getMessage().toString());
             // Also once the list has been loaded again, and the message read
             waitForListRows(scenario, 2);
