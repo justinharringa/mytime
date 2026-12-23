@@ -528,9 +528,27 @@ public class ThemeTest {
         assertTheListShowsThatItHasTheKeyboardsFocus();
     }
 
+    // The list keeps the focus when the user goes on with a finger, and can be given it
+    // without a keyboard. The border is for the keyboard: around the list of someone who
+    // taps, it is a frame that nothing explains.
+    @Test
+    public void theListShowsNoFocusToSomeoneWhoUsesAFinger() {
+        final int primary = Themes.ofTheApp(screen).getRoles().get("primary");
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            waitForListRows(3);
+            final Node list = screen.tagged(TestTags.CHECK_IN_LIST);
+
+            list.focus();
+
+            assertTrue(list.hasFocus());
+            assertFalse(list.hasPixelOf(primary));
+        }
+    }
+
     private void assertTheListShowsThatItHasTheKeyboardsFocus() {
         final ThemeColors theme = Themes.ofTheApp(screen);
         final int primary = theme.getRoles().get("primary");
+        screen.isUsedWithAKeyboard();
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
             waitForListRows(3);
             final Node list = screen.tagged(TestTags.CHECK_IN_LIST);
@@ -611,6 +629,30 @@ public class ThemeTest {
             assertEquals(readable, content.scrolledBy());
             content.press("PageUp");
             assertEquals(step, content.scrolledBy());
+        }
+    }
+
+    // On a small phone held sideways, less than a step of the text can be read between the
+    // bars. Page Down still goes down, by a step, and Page Up up.
+    @Test
+    @Config(qualifiers = "w320dp-h200dp")
+    public void aPageIsAtLeastAStepWhereLittleCanBeRead() {
+        screen.isUsedWithAKeyboard();
+        try (ActivityScenario<AboutActivity> scenario = ActivityScenario.launch(AboutActivity.class)) {
+            final int height = giveSystemBars(scenario, 24, 90);
+            final Node content = screen.tagged(TestTags.ABOUT_CONTENT);
+            content.press("Tab");
+            final int start = content.scrolledBy();
+            content.press("Down");
+            final int step = content.scrolledBy() - start;
+            assertTrue("a step of " + step + " where " + (height - 90 - content.bounds()[1]) + " can be read",
+                    step > 0 && height - 90 - content.bounds()[1] < step);
+
+            content.press("PageDown");
+
+            assertEquals(start + 2 * step, content.scrolledBy());
+            content.press("PageUp");
+            assertEquals(start + step, content.scrolledBy());
         }
     }
 

@@ -58,7 +58,9 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
@@ -186,6 +188,9 @@ private fun DayList(checkIns: CheckInList, padding: PaddingValues) {
     val scope = rememberCoroutineScope()
     val interactions = remember { MutableInteractionSource() }
     val focused by interactions.collectIsFocusedAsState()
+    // The border is for who uses keys. The list keeps the focus when the user goes on with a
+    // finger, and in touch mode the system may hand it the focus that something else gave up.
+    val inputMode = LocalInputModeManager.current
     val focusColor = MaterialTheme.colorScheme.primary
     val step = with(LocalDensity.current) { KeyboardScrollStep.toPx() }
     LazyColumn(
@@ -205,7 +210,7 @@ private fun DayList(checkIns: CheckInList, padding: PaddingValues) {
             )
             .drawWithContent {
                 drawContent()
-                if (focused) {
+                if (focused && inputMode.inputMode == InputMode.Keyboard) {
                     drawRect(focusColor, style = Stroke(FocusBorderWidth.toPx()))
                 }
             }
