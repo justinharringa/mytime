@@ -166,7 +166,10 @@ class MyTimeMainActivity : ComponentActivity() {
 
         checkInContentProvider = CheckInContentProvider.getInstance(this)
 
-        findViewById<Button>(R.id.checkIn).setOnClickListener(::checkIn)
+        findViewById<Button>(R.id.checkIn).let {
+            it.setOnClickListener(::checkIn)
+            dropTapsMeantForADeleteQuestion(it)
+        }
         checkInList = findViewById(R.id.checkInListView)
         // A long press on a day starts the delete of one of its check-ins. The list tells
         // TalkBack that its rows take one, and each row offers the same as an action of its
@@ -397,6 +400,17 @@ class MyTimeMainActivity : ComponentActivity() {
         }
     }
 
+    // When a question about a delete closes, nothing opens in its place, and the second tap of
+    // a double tap on its Cancel reaches the screen under it. A touch that begins on [checkIn]
+    // while a question is open, or was a moment ago (see showDeleteDialog), is that tap, however
+    // late the finger lifts: without its beginning, the button makes no click of the rest.
+    //
+    // ClickableViewAccessibility: as for askWhetherToDelete, this only drops a touch.
+    @SuppressLint("ClickableViewAccessibility")
+    private fun dropTapsMeantForADeleteQuestion(checkIn: View) {
+        checkIn.setOnTouchListener { _, _ -> deleteDialog != null }
+    }
+
     // One at a time: the check-in that Delete deletes is the one named on screen
     private fun showDeleteDialog(dialog: AlertDialog) {
         closeDeleteDialog()
@@ -433,13 +447,6 @@ class MyTimeMainActivity : ComponentActivity() {
 
     private fun checkIn(button: View) {
         Log.d(TAG, "Clicked... ")
-
-        // Not a tap that was meant for a question about a delete. The second tap of a double
-        // tap on its Cancel lands here when the question is gone, and the question still
-        // counts as open for that long: see showDeleteDialog.
-        if (deleteDialog != null) {
-            return
-        }
 
         // Prevent rapid button clicks
         button.isEnabled = false

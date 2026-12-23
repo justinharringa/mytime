@@ -689,18 +689,27 @@ public class MyTimeMainActivityDeleteTest {
             final AlertDialog question = showingDialog();
             readTheDialog();
 
+            final int doubleTap = ViewConfiguration.getDoubleTapTimeout();
             scenario.onActivity(activity -> {
+                final View checkIn = activity.findViewById(R.id.checkIn);
+                final long tapped = SystemClock.uptimeMillis();
                 question.getButton(AlertDialog.BUTTON_NEGATIVE).performClick();
-                shadowOf(Looper.getMainLooper()).idle();
+                shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(doubleTap / 2));
                 assertFalse(question.isShowing());
-                activity.findViewById(R.id.checkIn).performClick();
+
+                // The second tap: down while it still is one, and up when it pleases
+                final long down = SystemClock.uptimeMillis();
+                assertTrue("too late for a second tap", down - tapped < doubleTap);
+                touch(checkIn, down, MotionEvent.ACTION_DOWN);
+                shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(doubleTap));
+                touch(checkIn, down, MotionEvent.ACTION_UP);
             });
 
             settle();
             assertEquals(List.of(DAY.atTime(9, 0)), provider.getAll());
 
             // A tap on Check In that is one is a check-in as ever
-            scenario.onActivity(activity -> activity.findViewById(R.id.checkIn).performClick());
+            scenario.onActivity(activity -> tap(activity.findViewById(R.id.checkIn)));
             waitUntil("the check-in to be saved", () -> provider.getAll().size() == 2);
         }
     }
