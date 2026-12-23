@@ -13,12 +13,11 @@ import android.view.ViewGroup
 import android.widget.BaseAdapter
 import android.widget.TextView
 import com.harringa.mytime.R
-import com.harringa.mytime.math.TimeCalculator
+import com.harringa.mytime.dayTotal
 import java.time.Duration
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
-import java.time.format.FormatStyle
 import java.util.Locale
 
 /**
@@ -26,15 +25,35 @@ import java.util.Locale
  *
  * @param checkInsByDate each day's check-ins, in any order. The rows follow the map's order, and
  * a day without check-ins gets no row.
+ * @param onDelete called when the user asks, by the action a row offers accessibility services
+ * ([CheckInRow]), to delete a check-in of that row's day. Without it, the rows offer no such
+ * action.
  */
-class CheckInAdapter(
+class CheckInAdapter @JvmOverloads constructor(
     private val context: Context,
-    checkInsByDate: Map<LocalDate, List<LocalDateTime>>,
+    checkInsByDate: Map<LocalDate, List<ListedCheckIn>>,
+    private val onDelete: OnDelete? = null,
 ) : BaseAdapter() {
 
+    /** Asked to delete one of the check-ins of [day], which are a row's, earliest first. */
+    fun interface OnDelete {
+        fun from(day: List<ListedCheckIn>)
+    }
+
+    private var days: List<List<ListedCheckIn>> = rowsOf(checkInsByDate)
+
+    /**
+     * Shows [checkInsByDate] in place of what the rows showed. Unlike a new adapter, this
+     * leaves the list scrolled to where it is, and TalkBack on the row it was reading.
+     */
+    fun show(checkInsByDate: Map<LocalDate, List<ListedCheckIn>>) {
+        days = rowsOf(checkInsByDate)
+        notifyDataSetChanged()
+    }
+
     // Each row's check-ins, earliest first
-    private val days: List<List<LocalDateTime>> =
-        checkInsByDate.values.filter { it.isNotEmpty() }.map { it.sorted() }
+    private fun rowsOf(checkInsByDate: Map<LocalDate, List<ListedCheckIn>>): List<List<ListedCheckIn>> =
+        checkInsByDate.values.filter { it.isNotEmpty() }.map { it.earliestFirst() }
 
     // Holds a row's views, so a recycled row does not look them up again
     private class ViewHolder(row: View) {
@@ -45,7 +64,7 @@ class CheckInAdapter(
 
     override fun getCount(): Int = days.size
 
-    override fun getItem(position: Int): List<LocalDateTime> = days[position]
+    override fun getItem(position: Int): List<ListedCheckIn> = days[position]
 
     override fun getItemId(position: Int): Long = position.toLong()
 
@@ -55,23 +74,22 @@ class CheckInAdapter(
                 .also { it.tag = ViewHolder(it) }
         val holder = row.tag as ViewHolder
 
-        val dateTimes = getItem(position)
+        val day = getItem(position)
+        // A recycled row keeps nothing of the day it showed before
+        (row as CheckInRow).onDelete = onDelete?.let { { it.from(day) } }
+
+        val dateTimes = day.map { it.dateTime }
         val firstDateTime = dateTimes.first()
 
         holder.checkInDate.text = firstDateTime.format(DATE_FORMATTER)
-        holder.checkInTimes.text = dateTimes.joinToString("  ") { it.format(TIME_FORMATTER) }
+        holder.checkInTimes.text = dateTimes.joinToString("  ") { it.listedTime() }
 
-        val startOfDay = LocalDate.now().atStartOfDay()
-        val endOfDay = startOfDay.plusDays(1)
-        val missingCheckIn =
-            (firstDateTime.isBefore(startOfDay) || firstDateTime.isAfter(endOfDay)) &&
-                TimeCalculator.hasAnInstantWithoutAPair(dateTimes)
-        if (missingCheckIn) {
+        val totalTime = dayTotal(dateTimes)
+        if (totalTime == null) {
             holder.dateTotal.setTextColor(Color.RED)
             holder.dateTotal.setText(R.string.missingCheckInText)
             row.contentDescription = describeDay(dateTimes, null)
         } else {
-            val totalTime = TimeCalculator.totalTime(dateTimes)
             val totalHours = totalTime.toHours()
             holder.dateTotal.setTextColor(
                 if (totalHours >= 8) context.getColor(R.color.forest_green) else Color.RED,
@@ -94,16 +112,14 @@ class CheckInAdapter(
      */
     private fun describeDay(dateTimes: List<LocalDateTime>, totalTime: Duration?): CharSequence {
         val resources = context.resources
-        val locale = resources.configuration.locales[0]
-        val date = dateTimes.first().toLocalDate()
-            .format(DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL).withLocale(locale))
+        val date = dateTimes.first().fullDate(resources)
 
         val times = SpannableStringBuilder()
         for (dateTime in dateTimes) {
             if (times.isNotEmpty()) {
                 times.append(", ")
             }
-            val time = SpannableString(dateTime.format(TIME_FORMATTER))
+            val time = SpannableString(dateTime.listedTime())
             if (dateTimes.size <= MOST_SPOKEN_TIMES) {
                 time.setSpan(
                     TtsSpan.TimeBuilder(dateTime.hour, dateTime.minute).build(),
@@ -150,6 +166,5 @@ class CheckInAdapter(
         const val MOST_SPOKEN_TIMES = 200
 
         val DATE_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("MM/dd/yy")
-        val TIME_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
     }
 }

@@ -2,10 +2,14 @@ package com.harringa.mytime.view;
 
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
 import android.content.Context;
+import android.database.DataSetObserver;
 import android.graphics.Color;
 import android.os.Parcel;
 import android.text.Spanned;
@@ -13,6 +17,7 @@ import android.text.SpannedString;
 import android.text.TextUtils;
 import android.text.style.TtsSpan;
 import android.view.View;
+import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.FrameLayout;
 import android.widget.TextView;
 
@@ -26,7 +31,7 @@ import org.robolectric.RobolectricTestRunner;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.util.Arrays;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -64,9 +69,11 @@ public class CheckInAdapterTest {
 
     @Test
     public void dayWithoutCheckInsGetsNoRow() {
-        Map<LocalDate, List<LocalDateTime>> byDate = new LinkedHashMap<>();
+        Map<LocalDate, List<ListedCheckIn>> byDate = new LinkedHashMap<>();
         byDate.put(PAST_DAY, Collections.emptyList());
-        byDate.put(PAST_DAY.plusDays(1), Collections.singletonList(PAST_DAY.plusDays(1).atTime(9, 0)));
+        byDate.put(
+                PAST_DAY.plusDays(1),
+                Collections.singletonList(new ListedCheckIn(1, PAST_DAY.plusDays(1).atTime(9, 0))));
         CheckInAdapter adapter = new CheckInAdapter(context, byDate);
 
         assertEquals(1, adapter.getCount());
@@ -224,6 +231,125 @@ public class CheckInAdapterTest {
         assertEquals("Total 0 minutes.", spokenTotal(PAST_DAY.atTime(9, 0), PAST_DAY.atTime(9, 0, 30)));
     }
 
+    // ---- Deleting a check-in ----
+
+    // A long press is not a gesture everyone can make. TalkBack lists a row's actions in its
+    // menu.
+    @Test
+    public void aRowOffersAnActionToDeleteACheckIn() {
+        CheckInAdapter adapter =
+                new CheckInAdapter(context, byDate(listed(PAST_DAY.atTime(9, 0))), day -> { });
+
+        final AccessibilityNodeInfo.AccessibilityAction delete = deleteActionOf(row(adapter, 0));
+
+        assertNotNull("the row has no delete action", delete);
+        assertEquals("Delete a check-in", delete.getLabel().toString());
+    }
+
+    @Test
+    public void theDeleteActionAsksAboutTheCheckInsOfItsRow() {
+        final List<ListedCheckIn> checkIns = listed(
+                PAST_DAY.atTime(17, 30), PAST_DAY.atTime(9, 0),
+                PAST_DAY.plusDays(1).atTime(10, 0));
+        final List<List<ListedCheckIn>> asked = new ArrayList<>();
+        CheckInAdapter adapter = new CheckInAdapter(context, byDate(checkIns), asked::add);
+
+        assertTrue(row(adapter, 0).performAccessibilityAction(R.id.action_delete_check_in, null));
+
+        // Earliest first, as the row shows them, each with the row of the database it is in
+        assertEquals(List.of(List.of(checkIns.get(1), checkIns.get(0))), asked);
+        assertEquals(asked.get(0), adapter.getItem(0));
+    }
+
+    @Test
+    public void aRecycledRowAsksAboutItsNewDay() {
+        final List<ListedCheckIn> checkIns = listed(PAST_DAY.atTime(9, 0), PAST_DAY.plusDays(1).atTime(10, 0));
+        final List<List<ListedCheckIn>> asked = new ArrayList<>();
+        CheckInAdapter adapter = new CheckInAdapter(context, byDate(checkIns), asked::add);
+        View recycled = row(adapter, 0);
+
+        View row = adapter.getView(1, recycled, new FrameLayout(context));
+        assertTrue(row.performAccessibilityAction(R.id.action_delete_check_in, null));
+
+        assertEquals(List.of(List.of(checkIns.get(1))), asked);
+    }
+
+    // Two saved at the same moment are told apart by their rows alone: they keep one order,
+    // the order they were saved in, or "the second 09:00" would not be the same one twice
+    @Test
+    public void checkInsAtTheSameTimeAreListedInTheOrderTheyWereSaved() {
+        final ListedCheckIn first = new ListedCheckIn(3, PAST_DAY.atTime(9, 0));
+        final ListedCheckIn second = new ListedCheckIn(7, PAST_DAY.atTime(9, 0));
+        final ListedCheckIn earlier = new ListedCheckIn(9, PAST_DAY.atTime(8, 0));
+
+        CheckInAdapter adapter = new CheckInAdapter(context, byDate(List.of(second, earlier, first)));
+
+        assertEquals(List.of(earlier, first, second), adapter.getItem(0));
+        assertEquals("08:00  09:00  09:00", text(row(adapter, 0), R.id.checkInTimes));
+    }
+
+    // After a delete the same adapter shows what is left, so that the list stays where it is
+    @Test
+    public void showsOtherCheckInsInPlaceOfTheOnesItHad() {
+        final List<ListedCheckIn> before = listed(PAST_DAY.atTime(9, 0), PAST_DAY.plusDays(1).atTime(10, 0));
+        final List<List<ListedCheckIn>> asked = new ArrayList<>();
+        CheckInAdapter adapter = new CheckInAdapter(context, byDate(before), asked::add);
+        final int[] changes = {0};
+        adapter.registerDataSetObserver(new DataSetObserver() {
+            @Override
+            public void onChanged() {
+                changes[0]++;
+            }
+        });
+
+        final ListedCheckIn second = new ListedCheckIn(7, PAST_DAY.atTime(17, 30));
+        final ListedCheckIn first = new ListedCheckIn(3, PAST_DAY.atTime(9, 0));
+        adapter.show(byDate(List.of(second, first)));
+
+        // The list is told, and the rows are the new ones, each day sorted as ever
+        assertEquals(1, changes[0]);
+        assertEquals(1, adapter.getCount());
+        assertEquals(List.of(first, second), adapter.getItem(0));
+        View row = row(adapter, 0);
+        assertEquals("09:00  17:30", text(row, R.id.checkInTimes));
+        assertTrue(row.performAccessibilityAction(R.id.action_delete_check_in, null));
+        assertEquals(List.of(List.of(first, second)), asked);
+    }
+
+    @Test
+    public void aRowWithNobodyToAskOffersNoDeleteAction() {
+        View row = row(adapterFor(PAST_DAY.atTime(9, 0)), 0);
+
+        assertNull(deleteActionOf(row));
+        assertFalse(row.performAccessibilityAction(R.id.action_delete_check_in, null));
+    }
+
+    // A row a list shows is not the row of an earlier adapter that asked
+    @Test
+    public void aRowRecycledByAnAdapterWithNobodyToAskStopsOfferingTheAction() {
+        final List<List<ListedCheckIn>> asked = new ArrayList<>();
+        View recycled = row(new CheckInAdapter(context, byDate(listed(PAST_DAY.atTime(9, 0))), asked::add), 0);
+
+        View row = adapterFor(PAST_DAY.atTime(9, 0)).getView(0, recycled, new FrameLayout(context));
+
+        assertNull(deleteActionOf(row));
+        assertFalse(row.performAccessibilityAction(R.id.action_delete_check_in, null));
+        assertEquals(List.of(), asked);
+    }
+
+    // Every other action is the view's own business, and is not taken for a delete
+    @Test
+    public void anotherActionOfTheRowDeletesNothing() {
+        final List<List<ListedCheckIn>> asked = new ArrayList<>();
+        View row = row(new CheckInAdapter(context, byDate(listed(PAST_DAY.atTime(9, 0))), asked::add), 0);
+
+        row.performAccessibilityAction(AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null);
+        row.performAccessibilityAction(AccessibilityNodeInfo.ACTION_CLICK, null);
+        row.performAccessibilityAction(AccessibilityNodeInfo.ACTION_LONG_CLICK, null);
+
+        assertEquals(List.of(), asked);
+    }
+
     private String spokenTotal(LocalDateTime in, LocalDateTime out) {
         String description = row(adapterFor(in, out), 0).getContentDescription().toString();
         return description.substring(description.indexOf("Total"), description.indexOf(" Times:"));
@@ -234,9 +360,31 @@ public class CheckInAdapterTest {
     }
 
     private CheckInAdapter adapterFor(LocalDateTime... checkIns) {
-        Map<LocalDate, List<LocalDateTime>> byDate = Arrays.stream(checkIns).collect(
-                Collectors.groupingBy(LocalDateTime::toLocalDate, LinkedHashMap::new, Collectors.toList()));
-        return new CheckInAdapter(context, byDate);
+        return new CheckInAdapter(context, byDate(listed(checkIns)));
+    }
+
+    /** The check-ins as rows 1, 2, 3 and so on of the database, in the order given. */
+    private static List<ListedCheckIn> listed(LocalDateTime... checkIns) {
+        final List<ListedCheckIn> listed = new ArrayList<>();
+        for (LocalDateTime checkIn : checkIns) {
+            listed.add(new ListedCheckIn(listed.size() + 1, checkIn));
+        }
+        return listed;
+    }
+
+    private static Map<LocalDate, List<ListedCheckIn>> byDate(List<ListedCheckIn> checkIns) {
+        return checkIns.stream().collect(Collectors.groupingBy(
+                checkIn -> checkIn.getDateTime().toLocalDate(), LinkedHashMap::new, Collectors.toList()));
+    }
+
+    private static AccessibilityNodeInfo.AccessibilityAction deleteActionOf(View row) {
+        final AccessibilityNodeInfo info = row.createAccessibilityNodeInfo();
+        for (AccessibilityNodeInfo.AccessibilityAction action : info.getActionList()) {
+            if (action.getId() == R.id.action_delete_check_in) {
+                return action;
+            }
+        }
+        return null;
     }
 
     private View row(CheckInAdapter adapter, int position) {

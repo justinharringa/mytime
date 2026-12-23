@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+
+    <!-- The action a day's row offers accessibility services (CheckInRow) -->
+    <item name="action_delete_check_in" type="id"/>
+
+</resources>

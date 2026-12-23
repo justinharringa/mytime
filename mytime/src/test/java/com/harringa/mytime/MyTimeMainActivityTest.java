@@ -33,6 +33,7 @@ import com.harringa.mytime.repository.CheckInContentProvider;
 import com.harringa.mytime.testing.Databases;
 import com.harringa.mytime.testing.Documents;
 import com.harringa.mytime.testing.ResetCheckInContentProviderRule;
+import com.harringa.mytime.view.ListedCheckIn;
 
 import org.junit.Before;
 import org.junit.Rule;
@@ -150,8 +151,9 @@ public class MyTimeMainActivityTest {
             waitForListRows(scenario, 2);
             scenario.onActivity(activity -> {
                 ListAdapter adapter = ((ListView) activity.findViewById(R.id.checkInListView)).getAdapter();
-                assertEquals(List.of(nextDay), adapter.getItem(0));
-                assertEquals(List.of(EARLIER_CHECK_IN), adapter.getItem(1));
+                // Each with the row of the database it is in: the first and the second saved
+                assertEquals(List.of(new ListedCheckIn(2, nextDay)), adapter.getItem(0));
+                assertEquals(List.of(new ListedCheckIn(1, EARLIER_CHECK_IN)), adapter.getItem(1));
             });
         }
     }
@@ -724,7 +726,7 @@ public class MyTimeMainActivityTest {
         });
     }
 
-    private static void waitForListRows(ActivityScenario<MyTimeMainActivity> scenario, int rows) {
+    static void waitForListRows(ActivityScenario<MyTimeMainActivity> scenario, int rows) {
         waitUntil("the list to show " + rows + " row(s)", () -> listRowCount(scenario) == rows);
     }
 

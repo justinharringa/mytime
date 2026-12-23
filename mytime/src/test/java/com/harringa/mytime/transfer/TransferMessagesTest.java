@@ -16,6 +16,7 @@ import org.robolectric.RobolectricTestRunner;
 import org.robolectric.annotation.Config;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.LocalTime;
 
 /** What the user is told, word for word: TalkBack reads these out. */
@@ -163,6 +164,25 @@ public class TransferMessagesTest {
                 "The check-in at 07:30 could not be saved.",
                 describe(new TransferOutcome.CheckInNotSaved(LocalTime.of(7, 30))));
         assertEquals("Check In", title(new TransferOutcome.CheckInNotSaved(LocalTime.of(7, 30))));
+    }
+
+    // By its day as well: a check-in of any day can be deleted, and the list has many 09:00s
+    @Test
+    public void aCheckInThatWasNotDeletedIsNamedByItsTimeAndDay() {
+        final TransferOutcome notDeleted = new TransferOutcome.CheckInNotDeleted(LocalDateTime.of(2026, 1, 5, 9, 0));
+
+        assertEquals(
+                "The 09:00 check-in on Monday, January 5, 2026 could not be deleted. It is still saved.",
+                describe(notDeleted));
+        assertEquals("Delete a check-in", title(notDeleted));
+    }
+
+    // As the list shows it, without the seconds an old version of the app saved
+    @Test
+    public void aCheckInThatWasNotDeletedIsNamedByItsMinute() {
+        assertEquals(
+                "The 17:30 check-in on Tuesday, January 6, 2026 could not be deleted. It is still saved.",
+                describe(new TransferOutcome.CheckInNotDeleted(LocalDateTime.of(2026, 1, 6, 17, 30, 59))));
     }
 
     // The file may be the user's only good backup: they must not be told to distrust it
