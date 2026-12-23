@@ -678,6 +678,33 @@ public class MyTimeMainActivityDeleteTest {
         }
     }
 
+    // Nothing opens where the question was, but the screen under it is there: the second tap of
+    // a double tap on Cancel can land on Check In
+    @Test
+    public void aSecondTapOnTheQuestionDoesNotCheckIn() {
+        save(DAY.atTime(9, 0));
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            waitForListRows(scenario, 1);
+            longPress(scenario, 0);
+            final AlertDialog question = showingDialog();
+            readTheDialog();
+
+            scenario.onActivity(activity -> {
+                question.getButton(AlertDialog.BUTTON_NEGATIVE).performClick();
+                shadowOf(Looper.getMainLooper()).idle();
+                assertFalse(question.isShowing());
+                activity.findViewById(R.id.checkIn).performClick();
+            });
+
+            settle();
+            assertEquals(List.of(DAY.atTime(9, 0)), provider.getAll());
+
+            // A tap on Check In that is one is a check-in as ever
+            scenario.onActivity(activity -> activity.findViewById(R.id.checkIn).performClick());
+            waitUntil("the check-in to be saved", () -> provider.getAll().size() == 2);
+        }
+    }
+
     // And the other way round. A long press that began before a message opened ends under it.
     @Test
     public void aLongPressThatEndsUnderAMessageAsksNothing() {

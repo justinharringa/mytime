@@ -434,6 +434,13 @@ class MyTimeMainActivity : ComponentActivity() {
     private fun checkIn(button: View) {
         Log.d(TAG, "Clicked... ")
 
+        // Not a tap that was meant for a question about a delete. The second tap of a double
+        // tap on its Cancel lands here when the question is gone, and the question still
+        // counts as open for that long: see showDeleteDialog.
+        if (deleteDialog != null) {
+            return
+        }
+
         // Prevent rapid button clicks
         button.isEnabled = false
 
