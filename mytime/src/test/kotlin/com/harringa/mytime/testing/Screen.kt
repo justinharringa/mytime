@@ -288,7 +288,7 @@ class Node internal constructor(
 
     /**
      * A press of a key on a keyboard or a D-pad, which goes to whatever has the focus on the
-     * screen this is on: "Down", "Up", "PageDown", "PageUp" or "Tab".
+     * screen this is on: "Down", "Up", "PageDown", "PageUp", "Tab" or "Enter".
      */
     fun press(key: String) {
         val pressed = when (key) {
@@ -297,6 +297,7 @@ class Node internal constructor(
             "PageDown" -> Key.PageDown
             "PageUp" -> Key.PageUp
             "Tab" -> Key.Tab
+            "Enter" -> Key.Enter
             else -> error("no key $key")
         }
         interaction.performKeyInput { pressKey(pressed) }

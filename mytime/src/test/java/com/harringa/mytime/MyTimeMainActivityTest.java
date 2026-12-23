@@ -765,6 +765,80 @@ public class MyTimeMainActivityTest {
         }
     }
 
+    // With a keyboard, Check In is pressed with Enter. The button is disabled for the length
+    // of the save, and what is disabled cannot have the focus: it must have it again
+    // afterwards, or every check-in starts with a search for the button.
+    @Test
+    public void checkInHasTheKeyboardsFocusAgainAfterACheckIn() {
+        screen.isUsedWithAKeyboard();
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            waitForListRows(scenario, 1);
+            scenario.onActivity(activity -> {
+                ((TimePicker) activity.findViewById(R.id.timePicker)).setHour(7);
+                ((TimePicker) activity.findViewById(R.id.timePicker)).setMinute(30);
+            });
+            screen.button("Check In").focus();
+            assertTrue(screen.button("Check In").hasFocus());
+
+            try (Databases.Hold hold = Databases.holdUpSaves(ApplicationProvider.getApplicationContext())) {
+                screen.button("Check In").press("Enter");
+                assertFalse(screen.button("Check In").isEnabled());
+            }
+            waitUntil("the check-in to be saved", () -> screen.button("Check In").isEnabled());
+
+            assertTrue(screen.button("Check In").hasFocus());
+            assertEquals(2, provider.getAll().size());
+            // And Enter is a check-in again
+            scenario.onActivity(activity -> ((TimePicker) activity.findViewById(R.id.timePicker)).setMinute(45));
+            try (Databases.Hold hold = Databases.holdUpSaves(ApplicationProvider.getApplicationContext())) {
+                screen.button("Check In").press("Enter");
+                assertFalse(screen.button("Check In").isEnabled());
+            }
+            waitUntil("the second check-in to be saved", () -> provider.getAll().size() == 3);
+            waitUntil("the button to be enabled again", () -> screen.button("Check In").isEnabled());
+            assertTrue(screen.button("Check In").hasFocus());
+        }
+    }
+
+    // The focus is given back to the button only if the save took it away: not when the user
+    // has gone on to something else with the keyboard, before this check-in or after the last
+    @Test
+    public void checkInDoesNotTakeTheFocusItDidNotHave() {
+        screen.isUsedWithAKeyboard();
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            waitForListRows(scenario, 1);
+            scenario.onActivity(activity -> {
+                ((TimePicker) activity.findViewById(R.id.timePicker)).setHour(7);
+                ((TimePicker) activity.findViewById(R.id.timePicker)).setMinute(30);
+            });
+            // A check-in with Enter, after which the button has the focus again
+            screen.button("Check In").focus();
+            try (Databases.Hold hold = Databases.holdUpSaves(ApplicationProvider.getApplicationContext())) {
+                screen.button("Check In").press("Enter");
+                assertFalse(screen.button("Check In").isEnabled());
+            }
+            waitUntil("the check-in to be saved", () -> provider.getAll().size() == 2);
+            waitUntil("the button to be enabled again", () -> screen.button("Check In").isEnabled());
+            assertTrue(screen.button("Check In").hasFocus());
+            // The user goes on to the list
+            screen.tagged(TestTags.CHECK_IN_LIST).focus();
+            assertTrue(screen.tagged(TestTags.CHECK_IN_LIST).hasFocus());
+            assertFalse(screen.button("Check In").hasFocus());
+
+            // A check-in that is not made with the keyboard: Voice Access, say
+            scenario.onActivity(activity -> ((TimePicker) activity.findViewById(R.id.timePicker)).setMinute(45));
+            try (Databases.Hold hold = Databases.holdUpSaves(ApplicationProvider.getApplicationContext())) {
+                screen.button("Check In").accessibilityClick();
+                assertFalse(screen.button("Check In").isEnabled());
+            }
+            waitUntil("the second check-in to be saved", () -> provider.getAll().size() == 3);
+            waitUntil("the button to be enabled again", () -> screen.button("Check In").isEnabled());
+
+            assertFalse(screen.button("Check In").hasFocus());
+            assertTrue(screen.tagged(TestTags.CHECK_IN_LIST).hasFocus());
+        }
+    }
+
     // The save may fail when the activity that started it has been closed. The user believes
     // they are checked in: the next screen must tell them.
     @Test

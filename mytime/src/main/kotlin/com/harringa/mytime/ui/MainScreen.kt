@@ -49,10 +49,14 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
@@ -293,6 +297,18 @@ private fun CheckInBar(timePicker: TimePicker, enabled: Boolean, onCheckIn: () -
     val narrow = with(LocalDensity.current) {
         LocalWindowInfo.current.containerSize.width.toDp() < NarrowScreen
     }
+    // With a keyboard: the button is disabled while a check-in is saved, and what is disabled
+    // cannot have the focus, which goes elsewhere. The button gets it back with the next
+    // check-in in mind, if the save is what took it away.
+    val enabledNow by rememberUpdatedState(enabled)
+    val buttonFocus = remember { FocusRequester() }
+    var focusTakenByTheSave by remember { mutableStateOf(false) }
+    LaunchedEffect(enabled) {
+        if (enabled && focusTakenByTheSave) {
+            focusTakenByTheSave = false
+            buttonFocus.requestFocus()
+        }
+    }
     // A surface, in the colour of the bar at the top: the list goes on behind this bar, to the
     // edge of the screen, and must not show through it
     Surface(Modifier.fillMaxWidth().testTag(TestTags.CHECK_IN_BAR)) {
@@ -326,7 +342,14 @@ private fun CheckInBar(timePicker: TimePicker, enabled: Boolean, onCheckIn: () -
             Button(
                 onClick = onCheckIn,
                 modifier = Modifier
-                    .padding(end = dimensionResource(R.dimen.activity_horizontal_margin)),
+                    .padding(end = dimensionResource(R.dimen.activity_horizontal_margin))
+                    .focusRequester(buttonFocus)
+                    // Lost while disabled: the user's own Tab leaves an enabled button
+                    .onFocusChanged {
+                        if (!it.isFocused && !enabledNow) {
+                            focusTakenByTheSave = true
+                        }
+                    },
                 enabled = enabled,
                 contentPadding =
                     if (narrow) NarrowScreenButtonPadding else ButtonDefaults.ContentPadding,
