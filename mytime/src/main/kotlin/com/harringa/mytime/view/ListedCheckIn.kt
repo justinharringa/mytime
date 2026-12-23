@@ -16,6 +16,14 @@ data class ListedCheckIn(val id: Long, val dateTime: LocalDateTime) {
         get() = dateTime.listedTime()
 }
 
+/**
+ * Earliest first, as a day's row shows its check-ins. Those at the same time in the order they
+ * were saved (their rows in the database only ever count up), so they are in the same places
+ * every time the list is loaded.
+ */
+fun List<ListedCheckIn>.earliestFirst(): List<ListedCheckIn> =
+    sortedWith(compareBy(ListedCheckIn::dateTime, ListedCheckIn::id))
+
 private val LISTED_TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
 
 /** The time of a check-in as the list shows it, 09:00: by the minute, whatever its seconds. */

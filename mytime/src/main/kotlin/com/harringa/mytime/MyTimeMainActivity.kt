@@ -34,7 +34,6 @@ import com.harringa.mytime.view.listedTime
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
-import java.time.ZoneId
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -42,7 +41,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 private const val TAG = "MyTimeMainActivity"
 
@@ -103,6 +101,12 @@ private class OpenImportDocument : ActivityResultContracts.OpenDocument() {
 class MyTimeMainActivity : ComponentActivity() {
 
     private lateinit var checkInContentProvider: CheckInContentProvider
+
+    // The check-ins the list shows and the delete of one, apart from this screen. Made when
+    // first used, which is after onCreate has what it needs.
+    private val checkInDays by lazy {
+        CheckInDays(checkInContentProvider, transferOutcomes, saveScope, databaseDispatcher)
+    }
     private lateinit var checkInList: ListView
     private lateinit var timePicker: TimePicker
     private var reload: Job? = null
@@ -420,25 +424,9 @@ class MyTimeMainActivity : ComponentActivity() {
         deleteDialog = null
     }
 
-    // Deletes the row the user was shown, whatever else is at the same time: see
-    // CheckInContentProvider.deleteCheckIn. On the database thread like every other read and
-    // write, so in turn: not in the middle of an import, and an export has read the check-ins
-    // either with this one or without it.
+    // Deletes the row the user was shown, and shows the list without it
     private fun delete(checkIn: ListedCheckIn) {
-        // Locals, so the delete does not hold on to the activity
-        val provider = checkInContentProvider
-        val outcomes = transferOutcomes
-        saveScope.launch {
-            try {
-                // False if it was gone already, which is what the user asked for
-                provider.deleteCheckIn(checkIn.id)
-            } catch (e: SQLiteException) {
-                // A full disk, say. The check-in is still there, and the user must hear of it:
-                // also when this activity is gone by now, so through the outcomes.
-                Log.e(TAG, "Could not delete the check-in", e.withoutMessages())
-                outcomes.add(TransferOutcome.CheckInNotDeleted(checkIn.dateTime))
-            }
-        }
+        checkInDays.delete(checkIn)
         // Reads the check-ins on the database thread too, so after the delete above
         updateCheckInList(keepPlace = true)
     }
@@ -504,13 +492,7 @@ class MyTimeMainActivity : ComponentActivity() {
         reload?.cancel()
         reload = lifecycleScope.launch {
             delay(RELOAD_DEBOUNCE_MILLIS)
-            // groupBy keeps the order of the check-ins, so the newest day comes first
-            val checkInsByDate = withContext(databaseDispatcher) {
-                val zone = ZoneId.systemDefault()
-                checkInContentProvider.getAllSaved()
-                    .map { ListedCheckIn(it.id, it.moment.atZone(zone).toLocalDateTime()) }
-                    .groupBy { it.dateTime.toLocalDate() }
-            }
+            val checkInsByDate = checkInDays.load()
             if (!isFinishing) {
                 val shown = checkInList.adapter as? CheckInAdapter
                 if (keepPlace && shown != null) {

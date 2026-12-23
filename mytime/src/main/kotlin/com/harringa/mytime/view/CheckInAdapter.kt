@@ -13,7 +13,7 @@ import android.view.ViewGroup
 import android.widget.BaseAdapter
 import android.widget.TextView
 import com.harringa.mytime.R
-import com.harringa.mytime.math.TimeCalculator
+import com.harringa.mytime.dayTotal
 import java.time.Duration
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -51,12 +51,9 @@ class CheckInAdapter @JvmOverloads constructor(
         notifyDataSetChanged()
     }
 
-    // Each row's check-ins, earliest first. Those at the same time in the order they were saved
-    // (their rows in the database only ever count up), so they are in the same places every
-    // time the list is loaded.
+    // Each row's check-ins, earliest first
     private fun rowsOf(checkInsByDate: Map<LocalDate, List<ListedCheckIn>>): List<List<ListedCheckIn>> =
-        checkInsByDate.values.filter { it.isNotEmpty() }
-            .map { day -> day.sortedWith(compareBy(ListedCheckIn::dateTime, ListedCheckIn::id)) }
+        checkInsByDate.values.filter { it.isNotEmpty() }.map { it.earliestFirst() }
 
     // Holds a row's views, so a recycled row does not look them up again
     private class ViewHolder(row: View) {
@@ -87,17 +84,12 @@ class CheckInAdapter @JvmOverloads constructor(
         holder.checkInDate.text = firstDateTime.format(DATE_FORMATTER)
         holder.checkInTimes.text = dateTimes.joinToString("  ") { it.listedTime() }
 
-        val startOfDay = LocalDate.now().atStartOfDay()
-        val endOfDay = startOfDay.plusDays(1)
-        val missingCheckIn =
-            (firstDateTime.isBefore(startOfDay) || firstDateTime.isAfter(endOfDay)) &&
-                TimeCalculator.hasAnInstantWithoutAPair(dateTimes)
-        if (missingCheckIn) {
+        val totalTime = dayTotal(dateTimes)
+        if (totalTime == null) {
             holder.dateTotal.setTextColor(Color.RED)
             holder.dateTotal.setText(R.string.missingCheckInText)
             row.contentDescription = describeDay(dateTimes, null)
         } else {
-            val totalTime = TimeCalculator.totalTime(dateTimes)
             val totalHours = totalTime.toHours()
             holder.dateTotal.setTextColor(
                 if (totalHours >= 8) context.getColor(R.color.forest_green) else Color.RED,
