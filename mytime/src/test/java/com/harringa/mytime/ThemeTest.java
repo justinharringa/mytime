@@ -510,6 +510,30 @@ public class ThemeTest {
         }
     }
 
+    // The list goes on behind the bar that has the time picker and the button, down to the
+    // edge of the screen. The bar hides it: a row that showed through would be read with the
+    // picker's numbers.
+    @Test
+    public void rowsDoNotShowThroughTheBarWithTheTimePicker() {
+        final CheckInContentProvider provider = CheckInContentProvider.getInstance(application);
+        for (int day = 3; day < 33; day++) {
+            assertTrue(provider.saveCheckIn(PAST_DAY.plusDays(day).atTime(9, 0)));
+        }
+        final int totalOfEveryRow = Themes.ofTheApp(screen).getTotalBelowTarget();
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            waitUntil("the list to show its rows", () -> screen.rowCount() > 3);
+            final Node list = screen.tagged(TestTags.CHECK_IN_LIST);
+            final Node bar = screen.tagged(TestTags.CHECK_IN_BAR);
+            assertTrue(list.hasPixelOf(totalOfEveryRow));
+
+            // A little at a time, so that every part of the bar has had a total behind it
+            for (int step = 0; step < 10; step++) {
+                assertFalse("after " + step + " steps", bar.hasPixelOf(totalOfEveryRow));
+                list.scrollDownBy(17);
+            }
+        }
+    }
+
     @Test
     public void aboutScreenKeepsClearOfTheSystemBars() {
         try (ActivityScenario<AboutActivity> scenario = ActivityScenario.launch(AboutActivity.class)) {

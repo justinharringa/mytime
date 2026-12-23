@@ -9,6 +9,7 @@ object TestTags {
     const val DAY_TOTAL = "dayTotal"
     const val DAY_TIMES = "dayTimes"
     const val TARGET_REACHED = "targetReached"
+    const val CHECK_IN_BAR = "checkInBar"
     const val MESSAGE_TITLE = "messageTitle"
     const val MESSAGE_TEXT = "messageText"
     const val ABOUT_CONTENT = "aboutContent"

@@ -30,6 +30,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ScaffoldDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -241,34 +242,36 @@ private val CheckMarkSize = 18.dp
 // It is a view of the activity's, which sets and reads its time; this only gives it its place.
 @Composable
 private fun CheckInBar(timePicker: TimePicker, enabled: Boolean, onCheckIn: () -> Unit) {
-    Box(
-        Modifier
-            .fillMaxWidth()
+    // A surface, in the colour of the bar at the top: the list goes on behind this bar, to the
+    // edge of the screen, and must not show through it
+    Surface(Modifier.fillMaxWidth().testTag(TestTags.CHECK_IN_BAR)) {
+        Box(
             // What the screen keeps its content clear of: the system bars and a display
             // cutout. Not the keyboard: the window moves up for that.
-            .windowInsetsPadding(
+            Modifier.windowInsetsPadding(
                 ScaffoldDefaults.contentWindowInsets
                     .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom),
             ),
-    ) {
-        AndroidView(
-            factory = {
-                // A view has one parent: the last composition may not have let go of it yet
-                (timePicker.parent as? ViewGroup)?.removeView(timePicker)
-                timePicker
-            },
-            modifier = Modifier.height(120.dp),
-        )
-        // No contentDescription: TalkBack and Voice Access use the label, and "tap Check In"
-        // only works when the spoken name contains the text on the button
-        Button(
-            onClick = onCheckIn,
-            modifier = Modifier
-                .align(Alignment.CenterEnd)
-                .padding(end = dimensionResource(R.dimen.activity_horizontal_margin)),
-            enabled = enabled,
         ) {
-            Text(stringResource(R.string.checkInButton))
+            AndroidView(
+                factory = {
+                    // A view has one parent: the last composition may not have let go of it yet
+                    (timePicker.parent as? ViewGroup)?.removeView(timePicker)
+                    timePicker
+                },
+                modifier = Modifier.height(120.dp),
+            )
+            // No contentDescription: TalkBack and Voice Access use the label, and "tap Check
+            // In" only works when the spoken name contains the text on the button
+            Button(
+                onClick = onCheckIn,
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .padding(end = dimensionResource(R.dimen.activity_horizontal_margin)),
+                enabled = enabled,
+            ) {
+                Text(stringResource(R.string.checkInButton))
+            }
         }
     }
 }
