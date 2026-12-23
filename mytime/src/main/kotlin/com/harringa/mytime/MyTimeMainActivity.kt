@@ -296,7 +296,10 @@ class MyTimeMainActivity : ComponentActivity() {
             return
         }
         closeOutcomeDialog()
-        if (unseen == null || isFinishing) {
+        // Not on top of a question about a delete: the tap on its way to Delete or Cancel
+        // would land on this message's OK, and count as having read it. The message shows
+        // when the question has been answered.
+        if (unseen == null || isFinishing || deleteDialog != null) {
             return
         }
         val dialog = AlertDialog.Builder(this)
@@ -371,12 +374,25 @@ class MyTimeMainActivity : ComponentActivity() {
     // One at a time: the check-in that Delete deletes is the one named on screen
     private fun showDeleteDialog(dialog: AlertDialog) {
         closeDeleteDialog()
+        // However the user closes it. Not when another question took its place: this is
+        // called after closeDeleteDialog() has returned, and by then the other one is there.
+        dialog.setOnDismissListener {
+            if (deleteDialog === dialog) {
+                deleteDialog = null
+                // The message that was held back for it, if there is one
+                show(knownOutcomes.firstOrNull())
+            }
+        }
         dialog.show()
         deleteDialog = dialog
     }
 
+    // Not the user closing it
     private fun closeDeleteDialog() {
-        deleteDialog?.dismiss()
+        deleteDialog?.let {
+            it.setOnDismissListener(null)
+            it.dismiss()
+        }
         deleteDialog = null
     }
 
@@ -462,7 +478,8 @@ class MyTimeMainActivity : ComponentActivity() {
 
     // Reloads the list shortly, once however often it is asked to in the meantime. A new list
     // starts at its top, which is where a new check-in shows. With [keepPlace] it stays where
-    // the user has scrolled it to: after a delete, at the day whose total just changed.
+    // the user has scrolled it to, and TalkBack stays on the day it was reading: after a
+    // delete, that is the day whose total just changed.
     private fun updateCheckInList(keepPlace: Boolean = false) {
         reload?.cancel()
         reload = lifecycleScope.launch {
@@ -475,11 +492,13 @@ class MyTimeMainActivity : ComponentActivity() {
                     .groupBy { it.dateTime.toLocalDate() }
             }
             if (!isFinishing) {
-                val firstRow = checkInList.firstVisiblePosition
-                val firstRowTop = checkInList.getChildAt(0)?.top
-                checkInList.adapter = CheckInAdapter(this@MyTimeMainActivity, checkInsByDate, ::askWhichToDelete)
-                if (keepPlace && firstRowTop != null) {
-                    checkInList.setSelectionFromTop(firstRow, firstRowTop - checkInList.paddingTop)
+                val shown = checkInList.adapter as? CheckInAdapter
+                if (keepPlace && shown != null) {
+                    shown.show(checkInsByDate)
+                } else {
+                    // Takes every row out of the list, and with it TalkBack's place in it
+                    checkInList.adapter =
+                        CheckInAdapter(this@MyTimeMainActivity, checkInsByDate, ::askWhichToDelete)
                 }
             }
         }

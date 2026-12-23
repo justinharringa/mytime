@@ -9,6 +9,7 @@ import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
 import android.content.Context;
+import android.database.DataSetObserver;
 import android.graphics.Color;
 import android.os.Parcel;
 import android.text.Spanned;
@@ -285,6 +286,34 @@ public class CheckInAdapterTest {
 
         assertEquals(List.of(earlier, first, second), adapter.getItem(0));
         assertEquals("08:00  09:00  09:00", text(row(adapter, 0), R.id.checkInTimes));
+    }
+
+    // After a delete the same adapter shows what is left, so that the list stays where it is
+    @Test
+    public void showsOtherCheckInsInPlaceOfTheOnesItHad() {
+        final List<ListedCheckIn> before = listed(PAST_DAY.atTime(9, 0), PAST_DAY.plusDays(1).atTime(10, 0));
+        final List<List<ListedCheckIn>> asked = new ArrayList<>();
+        CheckInAdapter adapter = new CheckInAdapter(context, byDate(before), asked::add);
+        final int[] changes = {0};
+        adapter.registerDataSetObserver(new DataSetObserver() {
+            @Override
+            public void onChanged() {
+                changes[0]++;
+            }
+        });
+
+        final ListedCheckIn second = new ListedCheckIn(7, PAST_DAY.atTime(17, 30));
+        final ListedCheckIn first = new ListedCheckIn(3, PAST_DAY.atTime(9, 0));
+        adapter.show(byDate(List.of(second, first)));
+
+        // The list is told, and the rows are the new ones, each day sorted as ever
+        assertEquals(1, changes[0]);
+        assertEquals(1, adapter.getCount());
+        assertEquals(List.of(first, second), adapter.getItem(0));
+        View row = row(adapter, 0);
+        assertEquals("09:00  17:30", text(row, R.id.checkInTimes));
+        assertTrue(row.performAccessibilityAction(R.id.action_delete_check_in, null));
+        assertEquals(List.of(List.of(first, second)), asked);
     }
 
     @Test

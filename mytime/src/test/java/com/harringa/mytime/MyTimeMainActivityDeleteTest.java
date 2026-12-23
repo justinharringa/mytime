@@ -7,11 +7,14 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNotSame;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 import static org.robolectric.Shadows.shadowOf;
 
 import android.app.AlertDialog;
+import android.app.Application;
 import android.content.Context;
+import android.os.Looper;
 import android.view.View;
 import android.view.accessibility.AccessibilityManager;
 import android.view.accessibility.AccessibilityNodeInfo;
@@ -27,6 +30,8 @@ import com.harringa.mytime.repository.SavedCheckIn;
 import com.harringa.mytime.testing.Databases;
 import com.harringa.mytime.testing.ResetCheckInContentProviderRule;
 import com.harringa.mytime.testing.TimeZoneRule;
+import com.harringa.mytime.transfer.TransferOutcome;
+import com.harringa.mytime.transfer.TransferOutcomes;
 
 import org.junit.Before;
 import org.junit.Rule;
@@ -60,6 +65,9 @@ public class MyTimeMainActivityDeleteTest {
     private static final String TITLE = "Delete a check-in";
     private static final String NINE_ON_MONDAY =
             "Delete the 09:00 check-in on Monday, January 5, 2026? This cannot be undone.";
+
+    private static final String EXPORT_FAILED = "The check-ins could not be written to the file. The file may be"
+            + " empty or incomplete, so do not rely on it. Export again.";
 
     @Rule
     public final ResetCheckInContentProviderRule resetProvider = new ResetCheckInContentProviderRule();
@@ -293,7 +301,7 @@ public class MyTimeMainActivityDeleteTest {
     // that.
     @Test
     public void withTalkBackOnARowHasTheListsLongPressAndTheDeleteAction() {
-        shadowOf((AccessibilityManager) context.getSystemService(Context.ACCESSIBILITY_SERVICE)).setEnabled(true);
+        turnOnTalkBack();
         save(DAY.atTime(9, 0));
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
             waitForListRows(scenario, 1);
@@ -417,6 +425,45 @@ public class MyTimeMainActivityDeleteTest {
         }
     }
 
+    // With TalkBack, the place in the list is the row it reads, and TalkBack goes back to that
+    // row when the question closes. A list that is then loaded anew takes the row away under
+    // it, and the user has to find the day again to hear its new total, or to delete a second
+    // check-in from it. So after a delete the list keeps its rows and gives them new contents.
+    // (That the views stay is as far as a test can see: there is no TalkBack here.)
+    @Test
+    public void theRowsOfTheListStayTheViewsTheyWereAfterADelete() {
+        final List<LocalDateTime> days = new ArrayList<>();
+        for (int day = 0; day < 60; day++) {
+            days.add(DAY.plusDays(day).atTime(9, 0));
+            days.add(DAY.plusDays(day).atTime(17, 0));
+        }
+        save(days.toArray(new LocalDateTime[0]));
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            waitForListRows(scenario, 60);
+            scenario.onActivity(activity ->
+                    ((ListView) activity.findViewById(R.id.checkInListView)).setSelectionFromTop(40, -7));
+            settle();
+            final AtomicReference<View> rowBefore = new AtomicReference<>();
+            scenario.onActivity(activity -> {
+                rowBefore.set(((ListView) activity.findViewById(R.id.checkInListView)).getChildAt(1));
+                assertTrue(rowBefore.get().performAccessibilityAction(R.id.action_delete_check_in, null));
+            });
+            pick(showingDialog(), 0);
+            answer(AlertDialog.BUTTON_POSITIVE);
+
+            waitUntil("the day to show one check-in less", () -> "17:00".equals(shownTimes(scenario, 41)));
+            settle();
+            scenario.onActivity(activity -> {
+                final ListView list = activity.findViewById(R.id.checkInListView);
+                assertEquals(40, list.getFirstVisiblePosition());
+                final View row = list.getChildAt(1);
+                assertSame(rowBefore.get(), row);
+                assertEquals("17:00", ((TextView) row.findViewById(R.id.checkInTimes)).getText().toString());
+                assertEquals("Delete a check-in", labelOfAction(row, R.id.action_delete_check_in));
+            });
+        }
+    }
+
     // Only then. Every other reload still starts at the top, where a new check-in shows
     @Test
     public void theListStillGoesBackToItsTopWhenTheUserComesBack() {
@@ -439,6 +486,80 @@ public class MyTimeMainActivityDeleteTest {
             waitUntil("the list to be loaded again", () -> shownList(scenario) != loadedBefore);
             settle();
             assertEquals(0, firstShownRow(scenario));
+        }
+    }
+
+    // ---- Together with the messages about exports and imports ----
+
+    // An export or import ends when it ends, and its message opens over whatever is on screen.
+    // Over a question about a delete, the tap on its way to Delete or Cancel would land on the
+    // message's OK, and the message would count as read.
+    @Test
+    public void aMessageWaitsWhileAQuestionAboutADeleteIsOpen() {
+        save(DAY.atTime(9, 0));
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            waitForListRows(scenario, 1);
+            longPress(scenario, 0);
+            final AlertDialog question = showingDialog();
+
+            anExportFails();
+
+            settle();
+            assertEquals(question, showingDialog());
+            assertEquals(1, outcomes().getUnseen().getValue().size());
+
+            answer(AlertDialog.BUTTON_NEGATIVE);
+
+            assertEquals(EXPORT_FAILED, shadowOf(waitForDialogAfter(question)).getMessage().toString());
+            assertEquals(1, outcomes().getUnseen().getValue().size());
+            assertEquals(List.of(DAY.atTime(9, 0)), provider.getAll());
+        }
+    }
+
+    // From the list of a day's check-ins to the question about one of them, no message gets
+    // in between
+    @Test
+    public void aMessageWaitsThroughBothQuestionsOfADelete() {
+        save(DAY.atTime(9, 0), DAY.atTime(17, 30));
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            waitForListRows(scenario, 1);
+            longPress(scenario, 0);
+            final AlertDialog which = showingDialog();
+            anExportFails();
+            settle();
+            assertEquals(which, showingDialog());
+
+            pick(which, 0);
+
+            final AlertDialog question = showingDialog();
+            settle();
+            assertEquals(question, showingDialog());
+            assertEquals(NINE_ON_MONDAY, shadowOf(question).getMessage().toString());
+
+            answer(AlertDialog.BUTTON_POSITIVE);
+
+            assertEquals(EXPORT_FAILED, shadowOf(waitForDialogAfter(question)).getMessage().toString());
+            waitUntil("the list to show the day without 09:00", () -> "17:30".equals(shownTimes(scenario, 0)));
+            assertEquals(List.of(DAY.atTime(17, 30)), provider.getAll());
+        }
+    }
+
+    // The question is gone with its screen, and the message is the next screen's to show
+    @Test
+    public void aMessageThatWaitedForAQuestionShowsOnTheNextScreen() {
+        save(DAY.atTime(9, 0));
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            waitForListRows(scenario, 1);
+            longPress(scenario, 0);
+            final AlertDialog question = showingDialog();
+            anExportFails();
+            settle();
+
+            scenario.recreate();
+
+            assertFalse(question.isShowing());
+            assertEquals(EXPORT_FAILED, shadowOf(waitForDialogAfter(question)).getMessage().toString());
+            assertEquals(List.of(DAY.atTime(9, 0)), provider.getAll());
         }
     }
 
@@ -507,7 +628,7 @@ public class MyTimeMainActivityDeleteTest {
             question = showingDialog();
             scenario.onActivity(activity -> {
                 question.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
-                shadowOf(android.os.Looper.getMainLooper()).idle();
+                shadowOf(Looper.getMainLooper()).idle();
                 activity.finish();
             });
         }
@@ -525,6 +646,22 @@ public class MyTimeMainActivityDeleteTest {
         for (LocalDateTime checkIn : checkIns) {
             assertTrue(provider.saveCheckIn(checkIn));
         }
+    }
+
+    private TransferOutcomes outcomes() {
+        return TransferOutcomes.of((Application) context);
+    }
+
+    /** As when an export that was running ends badly: its message is the next to show. */
+    private void anExportFails() {
+        outcomes().add(TransferOutcome.ExportFailed.INSTANCE);
+    }
+
+    private void turnOnTalkBack() {
+        final AccessibilityManager manager =
+                (AccessibilityManager) context.getSystemService(Context.ACCESSIBILITY_SERVICE);
+        shadowOf(manager).setEnabled(true);
+        shadowOf(manager).setTouchExplorationEnabled(true);
     }
 
     private static Instant moment(LocalDateTime localTime) {

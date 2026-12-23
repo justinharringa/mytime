@@ -40,11 +40,23 @@ class CheckInAdapter @JvmOverloads constructor(
         fun from(day: List<ListedCheckIn>)
     }
 
+    private var days: List<List<ListedCheckIn>> = rowsOf(checkInsByDate)
+
+    /**
+     * Shows [checkInsByDate] in place of what the rows showed. Unlike a new adapter, this
+     * leaves the list scrolled to where it is, and TalkBack on the row it was reading.
+     */
+    fun show(checkInsByDate: Map<LocalDate, List<ListedCheckIn>>) {
+        days = rowsOf(checkInsByDate)
+        notifyDataSetChanged()
+    }
+
     // Each row's check-ins, earliest first. Those at the same time in the order they were saved
     // (their rows in the database only ever count up), so they are in the same places every
     // time the list is loaded.
-    private val days: List<List<ListedCheckIn>> = checkInsByDate.values.filter { it.isNotEmpty() }
-        .map { day -> day.sortedWith(compareBy(ListedCheckIn::dateTime, ListedCheckIn::id)) }
+    private fun rowsOf(checkInsByDate: Map<LocalDate, List<ListedCheckIn>>): List<List<ListedCheckIn>> =
+        checkInsByDate.values.filter { it.isNotEmpty() }
+            .map { day -> day.sortedWith(compareBy(ListedCheckIn::dateTime, ListedCheckIn::id)) }
 
     // Holds a row's views, so a recycled row does not look them up again
     private class ViewHolder(row: View) {
