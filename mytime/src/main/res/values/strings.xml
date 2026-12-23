@@ -53,16 +53,22 @@
     <string name="exportStillRunning">The export is still running. Do not rely on the file until My Time tells you that it is done.</string>
     <string name="importStillRunning">The import is still running. Do not rely on it until My Time tells you that it is done.</string>
     <string name="exportFailed">The check-ins could not be written to the file. The file may be empty or incomplete, so do not rely on it. Export again.</string>
-    <!-- %1$s is importedCheckIns and %2$s skippedDuplicates: "Imported 42 check-ins, skipped 3
-         duplicates" -->
-    <string name="importedAndSkipped">%1$s, %2$s</string>
+    <!-- %1$s is importedCheckIns and %2$s skippedSavedAlready: "Imported 42 check-ins and
+         skipped 3 that were saved already" -->
+    <string name="importedAndSkipped">%1$s and %2$s</string>
     <plurals name="importedCheckIns">
         <item quantity="one">Imported %,d check-in</item>
         <item quantity="other">Imported %,d check-ins</item>
     </plurals>
-    <plurals name="skippedDuplicates">
-        <item quantity="one">skipped %,d duplicate</item>
-        <item quantity="other">skipped %,d duplicates</item>
+    <!-- A check-in in a minute that had one saved before the import -->
+    <plurals name="skippedSavedAlready">
+        <item quantity="one">skipped %,d that was saved already</item>
+        <item quantity="other">skipped %,d that were saved already</item>
+    </plurals>
+    <!-- Every check-in in the file was skipped: importing the same export twice, for example -->
+    <plurals name="importedAllSavedAlready">
+        <item quantity="one">The file\'s only check-in is saved already, so nothing was added.</item>
+        <item quantity="other">All %,d check-ins in the file are saved already, so nothing was added.</item>
     </plurals>
     <string name="importedNoCheckIns">The file has no check-ins in it, so there was nothing to import.</string>
     <!-- %1$s is one of the sentences below, which says what is wrong with the file -->

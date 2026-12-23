@@ -39,10 +39,29 @@ public class TransferMessagesTest {
 
     @Test
     public void anImportSaysHowManyCheckInsItAddedAndSkipped() {
-        assertEquals("Imported 42 check-ins, skipped 3 duplicates", describe(new TransferOutcome.Imported(42, 3)));
-        assertEquals("Imported 1 check-in, skipped 1 duplicate", describe(new TransferOutcome.Imported(1, 1)));
-        assertEquals("Imported 0 check-ins, skipped 7 duplicates", describe(new TransferOutcome.Imported(0, 7)));
-        assertEquals("Imported 7 check-ins, skipped 0 duplicates", describe(new TransferOutcome.Imported(7, 0)));
+        assertEquals(
+                "Imported 42 check-ins and skipped 3 that were saved already",
+                describe(new TransferOutcome.Imported(42, 3)));
+        assertEquals(
+                "Imported 1 check-in and skipped 1 that was saved already",
+                describe(new TransferOutcome.Imported(1, 1)));
+        // Nothing skipped is not worth a word
+        assertEquals("Imported 7 check-ins", describe(new TransferOutcome.Imported(7, 0)));
+        assertEquals("Imported 1 check-in", describe(new TransferOutcome.Imported(1, 0)));
+    }
+
+    // Importing the same export twice, for example: not "Imported 0 check-ins, skipped 5"
+    @Test
+    public void anImportThatAddsNothingBecauseAllIsSavedAlreadySaysSo() {
+        assertEquals(
+                "All 5 check-ins in the file are saved already, so nothing was added.",
+                describe(new TransferOutcome.Imported(0, 5)));
+        assertEquals(
+                "The file's only check-in is saved already, so nothing was added.",
+                describe(new TransferOutcome.Imported(0, 1)));
+        assertEquals(
+                "All 12,345 check-ins in the file are saved already, so nothing was added.",
+                describe(new TransferOutcome.Imported(0, 12_345)));
     }
 
     // As the limits in the other messages are: 100,000, not 100000
@@ -50,9 +69,9 @@ public class TransferMessagesTest {
     public void aLargeCountIsWrittenWithItsDigitsGrouped() {
         assertEquals("Exported 100,000 check-ins", describe(new TransferOutcome.Exported(100_000)));
         assertEquals(
-                "Imported 100,000 check-ins, skipped 0 duplicates", describe(new TransferOutcome.Imported(100_000, 0)));
+                "Imported 100,000 check-ins", describe(new TransferOutcome.Imported(100_000, 0)));
         assertEquals(
-                "Imported 1 check-in, skipped 12,345 duplicates", describe(new TransferOutcome.Imported(1, 12_345)));
+                "Imported 1 check-in and skipped 12,345 that were saved already", describe(new TransferOutcome.Imported(1, 12_345)));
         assertEquals(
                 "Exported 1,000 check-ins, but the file could not be read back to check that it can be imported"
                         + " again.",
@@ -74,7 +93,7 @@ public class TransferMessagesTest {
     public void aLargeCountIsGroupedAsThePhonesLanguageGroupsIt() {
         assertEquals("Exported 100.000 check-ins", describe(new TransferOutcome.Exported(100_000)));
         assertEquals(
-                "Imported 100.000 check-ins, skipped 0 duplicates", describe(new TransferOutcome.Imported(100_000, 0)));
+                "Imported 100.000 check-ins", describe(new TransferOutcome.Imported(100_000, 0)));
         assertEquals(
                 "The file has more than 100.000 check-ins." + NOTHING_IMPORTED,
                 describe(new TransferOutcome.ImportRejected(CsvProblem.TooManyCheckIns.INSTANCE)));

@@ -282,12 +282,31 @@ public class MyTimeMainActivityTransferTest {
 
             final AlertDialog message = waitForMessage();
             assertEquals("Import check-ins", shadowOf(message).getTitle().toString());
-            assertEquals("Imported 2 check-ins, skipped 1 duplicate", shadowOf(message).getMessage().toString());
+            assertEquals("Imported 2 check-ins and skipped 1 that was saved already", shadowOf(message).getMessage().toString());
             assertEquals(
                     Arrays.asList(NINE_AM.plusDays(2), NINE_AM.plusDays(1), FIVE_PM, NINE_AM),
                     provider.getAll());
             // The list shows the two new days without the user having to do anything
             waitForListRows(scenario, 3);
+        }
+    }
+
+    // The two saved check-ins exported before, imported back: the user is told that nothing
+    // was missing, not "Imported 0 check-ins"
+    @Test
+    public void importOfCheckInsThatAreAllSavedSaysNothingWasAdded() {
+        registerFile(export("2026-01-05T09:00-05:00", "2026-01-05T17:00-05:00"));
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            waitForListRows(scenario, 1);
+
+            returnFromPicker(scenario, choose(scenario, R.id.action_import), DOCUMENT);
+
+            final AlertDialog message = waitForMessage();
+            assertEquals("Import check-ins", shadowOf(message).getTitle().toString());
+            assertEquals(
+                    "All 2 check-ins in the file are saved already, so nothing was added.",
+                    shadowOf(message).getMessage().toString());
+            assertEquals(Arrays.asList(FIVE_PM, NINE_AM), provider.getAll());
         }
     }
 
@@ -331,7 +350,7 @@ public class MyTimeMainActivityTransferTest {
             // And the import still goes in when its file arrives
             fileIsThere.countDown();
             assertEquals(
-                    "Imported 1 check-in, skipped 0 duplicates",
+                    "Imported 1 check-in",
                     shadowOf(waitForMessage()).getMessage().toString());
             assertEquals(4, provider.getAll().size());
         } finally {
@@ -440,7 +459,7 @@ public class MyTimeMainActivityTransferTest {
             scenario.moveToState(Lifecycle.State.RESUMED);
 
             assertEquals(
-                    "Imported 1 check-in, skipped 0 duplicates",
+                    "Imported 1 check-in",
                     shadowOf(waitForMessage()).getMessage().toString());
         }
     }
@@ -506,7 +525,7 @@ public class MyTimeMainActivityTransferTest {
             assertNotSame(message, shownAgain);
             assertTrue(shownAgain.isShowing());
             assertEquals("Import check-ins", shadowOf(shownAgain).getTitle().toString());
-            assertEquals("Imported 1 check-in, skipped 0 duplicates", shadowOf(shownAgain).getMessage().toString());
+            assertEquals("Imported 1 check-in", shadowOf(shownAgain).getMessage().toString());
 
             // However often
             scenario.recreate();
@@ -564,7 +583,7 @@ public class MyTimeMainActivityTransferTest {
             assertFalse(firstAgain.isShowing());
             assertTrue(second.isShowing());
             assertEquals("Import check-ins", shadowOf(second).getTitle().toString());
-            assertEquals("Imported 1 check-in, skipped 0 duplicates", shadowOf(second).getMessage().toString());
+            assertEquals("Imported 1 check-in", shadowOf(second).getMessage().toString());
 
             // And after that one, nothing is left
             scenario.onActivity(activity -> second.getButton(AlertDialog.BUTTON_POSITIVE).performClick());
@@ -623,7 +642,7 @@ public class MyTimeMainActivityTransferTest {
 
             final AlertDialog shown = ShadowAlertDialog.getLatestAlertDialog();
             assertTrue(shown.isShowing());
-            assertEquals("Imported 5 check-ins, skipped 0 duplicates", shadowOf(shown).getMessage().toString());
+            assertEquals("Imported 5 check-ins", shadowOf(shown).getMessage().toString());
             assertEquals(1, outcomes.getUnseen().getValue().size());
         }
     }
@@ -643,7 +662,7 @@ public class MyTimeMainActivityTransferTest {
             scenario.moveToState(Lifecycle.State.RESUMED);
 
             assertEquals(
-                    "Imported 1 check-in, skipped 0 duplicates",
+                    "Imported 1 check-in",
                     shadowOf(waitForMessage()).getMessage().toString());
             assertEquals(Arrays.asList(NINE_AM.plusDays(1), FIVE_PM, NINE_AM), provider.getAll());
         }
@@ -663,7 +682,7 @@ public class MyTimeMainActivityTransferTest {
             fileIsThere.countDown();
 
             final AlertDialog message = waitForMessage();
-            assertEquals("Imported 1 check-in, skipped 0 duplicates", shadowOf(message).getMessage().toString());
+            assertEquals("Imported 1 check-in", shadowOf(message).getMessage().toString());
             scenario.onActivity(activity -> assertNotSame(first.get(), activity));
             assertTrue(first.get().isDestroyed());
             waitForListRows(scenario, 2);
@@ -717,7 +736,7 @@ public class MyTimeMainActivityTransferTest {
 
         try (ActivityScenario<MyTimeMainActivity> reopened = ActivityScenario.launch(MyTimeMainActivity.class)) {
             assertEquals(
-                    "Imported 1 check-in, skipped 0 duplicates",
+                    "Imported 1 check-in",
                     shadowOf(waitForMessage()).getMessage().toString());
         }
     }
@@ -743,7 +762,7 @@ public class MyTimeMainActivityTransferTest {
                 final AlertDialog message = waitForMessage();
                 assertEquals("Import check-ins", shadowOf(message).getTitle().toString());
                 assertEquals(
-                        "Imported 1 check-in, skipped 0 duplicates", shadowOf(message).getMessage().toString());
+                        "Imported 1 check-in", shadowOf(message).getMessage().toString());
                 waitForListRows(reopened, 2);
             }
         } finally {
@@ -845,7 +864,7 @@ public class MyTimeMainActivityTransferTest {
             waitUntil("the outcome", () -> ShadowAlertDialog.getLatestAlertDialog() != stillRunning);
             assertFalse(stillRunning.isShowing());
             assertEquals(
-                    "Imported 1 check-in, skipped 0 duplicates",
+                    "Imported 1 check-in",
                     shadowOf(waitForMessage()).getMessage().toString());
         } finally {
             fileIsThere.countDown();
