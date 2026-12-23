@@ -13,6 +13,7 @@ import org.junit.Rule;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
+import org.robolectric.annotation.Config;
 
 import java.time.LocalDate;
 import java.time.LocalTime;
@@ -42,6 +43,41 @@ public class TransferMessagesTest {
         assertEquals("Imported 1 check-in, skipped 1 duplicate", describe(new TransferOutcome.Imported(1, 1)));
         assertEquals("Imported 0 check-ins, skipped 7 duplicates", describe(new TransferOutcome.Imported(0, 7)));
         assertEquals("Imported 7 check-ins, skipped 0 duplicates", describe(new TransferOutcome.Imported(7, 0)));
+    }
+
+    // As the limits in the other messages are: 100,000, not 100000
+    @Test
+    public void aLargeCountIsWrittenWithItsDigitsGrouped() {
+        assertEquals("Exported 100,000 check-ins", describe(new TransferOutcome.Exported(100_000)));
+        assertEquals(
+                "Imported 100,000 check-ins, skipped 0 duplicates", describe(new TransferOutcome.Imported(100_000, 0)));
+        assertEquals(
+                "Imported 1 check-in, skipped 12,345 duplicates", describe(new TransferOutcome.Imported(1, 12_345)));
+        assertEquals(
+                "Exported 1,000 check-ins, but the file could not be read back to check that it can be imported"
+                        + " again.",
+                describe(new TransferOutcome.ExportUnchecked(1000)));
+        assertEquals(
+                "Exported 1,000 check-ins, but read back just now, the file did not hold them all yet. If the file is"
+                        + " on a cloud drive, it may still be uploading. If it is not, do not rely on it.",
+                describe(new TransferOutcome.ExportNotThereYet(1000)));
+        // A line number is not a count: it is written as a text editor shows it, to find the line by
+        assertEquals(
+                "Line 100002 says the file holds 100,000 check-ins, but it holds 99,999. The file is not as it was"
+                        + " exported." + NOTHING_IMPORTED,
+                describe(new TransferOutcome.ImportRejected(new CsvProblem.WrongCount(100_002, 100_000, 99_999))));
+    }
+
+    // The digits are grouped as the phone's language groups them, as the limits already are
+    @Test
+    @Config(qualifiers = "de")
+    public void aLargeCountIsGroupedAsThePhonesLanguageGroupsIt() {
+        assertEquals("Exported 100.000 check-ins", describe(new TransferOutcome.Exported(100_000)));
+        assertEquals(
+                "Imported 100.000 check-ins, skipped 0 duplicates", describe(new TransferOutcome.Imported(100_000, 0)));
+        assertEquals(
+                "The file has more than 100.000 check-ins." + NOTHING_IMPORTED,
+                describe(new TransferOutcome.ImportRejected(CsvProblem.TooManyCheckIns.INSTANCE)));
     }
 
     @Test
@@ -185,6 +221,10 @@ public class TransferMessagesTest {
                 "Line 44 says the file holds 42 check-ins, but it holds 40. The file is not as it was exported."
                         + NOTHING_IMPORTED,
                 describe(new TransferOutcome.ImportRejected(new CsvProblem.WrongCount(44, 42, 40))));
+        assertEquals(
+                "Line 3 says the file holds 1 check-in, but it holds 0. The file is not as it was exported."
+                        + NOTHING_IMPORTED,
+                describe(new TransferOutcome.ImportRejected(new CsvProblem.WrongCount(3, 1, 0))));
         assertEquals(
                 "Line 45 comes after the last line of the export. A file can hold one export only."
                         + NOTHING_IMPORTED,

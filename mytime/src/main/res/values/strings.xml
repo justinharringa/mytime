@@ -32,19 +32,19 @@
     <string name="exportTitle">Export check-ins</string>
     <string name="importTitle">Import check-ins</string>
     <plurals name="exportedCheckIns">
-        <item quantity="one">Exported %d check-in</item>
-        <item quantity="other">Exported %d check-ins</item>
+        <item quantity="one">Exported %,d check-in</item>
+        <item quantity="other">Exported %,d check-ins</item>
     </plurals>
     <!-- After an export, the app reads the file back as an import would. %1$s is one of the
          sentences an import gives for a file it does not take. -->
     <string name="exportNotImportable">The check-ins were written to the file, but My Time could not import that file again, so do not rely on it. %1$s</string>
     <plurals name="exportedUnchecked">
-        <item quantity="one">Exported %d check-in, but the file could not be read back to check that it can be imported again.</item>
-        <item quantity="other">Exported %d check-ins, but the file could not be read back to check that it can be imported again.</item>
+        <item quantity="one">Exported %,d check-in, but the file could not be read back to check that it can be imported again.</item>
+        <item quantity="other">Exported %,d check-ins, but the file could not be read back to check that it can be imported again.</item>
     </plurals>
     <plurals name="exportedNotThereYet">
-        <item quantity="one">Exported %d check-in, but read back just now, the file did not hold it yet. If the file is on a cloud drive, it may still be uploading. If it is not, do not rely on it.</item>
-        <item quantity="other">Exported %d check-ins, but read back just now, the file did not hold them all yet. If the file is on a cloud drive, it may still be uploading. If it is not, do not rely on it.</item>
+        <item quantity="one">Exported %,d check-in, but read back just now, the file did not hold it yet. If the file is on a cloud drive, it may still be uploading. If it is not, do not rely on it.</item>
+        <item quantity="other">Exported %,d check-ins, but read back just now, the file did not hold them all yet. If the file is on a cloud drive, it may still be uploading. If it is not, do not rely on it.</item>
     </plurals>
     <string name="exportInterrupted">Your last export may not have worked: My Time was stopped before you had closed its message. The file may be empty or incomplete, so do not rely on it. Export again.</string>
     <string name="exportNotStarted">The check-ins could not be exported, and nothing was written to the file. If you chose a file that was there before, it is unchanged.</string>
@@ -57,12 +57,12 @@
          duplicates" -->
     <string name="importedAndSkipped">%1$s, %2$s</string>
     <plurals name="importedCheckIns">
-        <item quantity="one">Imported %d check-in</item>
-        <item quantity="other">Imported %d check-ins</item>
+        <item quantity="one">Imported %,d check-in</item>
+        <item quantity="other">Imported %,d check-ins</item>
     </plurals>
     <plurals name="skippedDuplicates">
-        <item quantity="one">skipped %d duplicate</item>
-        <item quantity="other">skipped %d duplicates</item>
+        <item quantity="one">skipped %,d duplicate</item>
+        <item quantity="other">skipped %,d duplicates</item>
     </plurals>
     <string name="importedNoCheckIns">The file has no check-ins in it, so there was nothing to import.</string>
     <!-- %1$s is one of the sentences below, which says what is wrong with the file -->
@@ -99,8 +99,12 @@
     </plurals>
     <!-- %1$s is a line number -->
     <string name="importCutShort">The file stops after line %1$s, before the last line of an export, so part of it is missing.</string>
-    <!-- %1$s is a line number, and %2$s and %3$s are numbers of check-ins -->
-    <string name="importWrongCount">Line %1$s says the file holds %2$s check-ins, but it holds %3$s. The file is not as it was exported.</string>
+    <!-- %1$s is a line number, %2$,d the number of check-ins that line says the file holds,
+         which chooses the plural, and %3$,d the number it holds -->
+    <plurals name="importWrongCount">
+        <item quantity="one">Line %1$s says the file holds %2$,d check-in, but it holds %3$,d. The file is not as it was exported.</item>
+        <item quantity="other">Line %1$s says the file holds %2$,d check-ins, but it holds %3$,d. The file is not as it was exported.</item>
+    </plurals>
     <string name="importAfterTheEnd">Line %1$s comes after the last line of the export. A file can hold one export only.</string>
     <string name="importUnreadable">The file could not be read.</string>
     <string name="importNotSaved">The check-ins could not be saved.</string>

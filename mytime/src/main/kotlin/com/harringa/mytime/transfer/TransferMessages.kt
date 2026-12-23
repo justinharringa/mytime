@@ -91,6 +91,9 @@ fun TransferOutcome.describe(resources: Resources): String = when (this) {
 private fun Resources.nothingImported(why: String): String =
     getString(R.string.importNothingImported, why)
 
+// A count of check-ins is written as the phone writes numbers, 100,000 in English (%,d in the
+// strings). A line number is not: it is passed as a string, 100002, as a text editor shows it,
+// so that the user can find that line.
 private fun CsvProblem.describe(resources: Resources): String = when (this) {
     CsvProblem.Empty -> resources.getString(R.string.importEmptyFile)
     is CsvProblem.NotAnExport ->
@@ -110,8 +113,8 @@ private fun CsvProblem.describe(resources: Resources): String = when (this) {
         day.toString(),
     )
     is CsvProblem.CutShort -> resources.getString(R.string.importCutShort, line.toString())
-    is CsvProblem.WrongCount -> resources.getString(
-        R.string.importWrongCount, line.toString(), said.toString(), found.toString(),
+    is CsvProblem.WrongCount -> resources.getQuantityString(
+        R.plurals.importWrongCount, said, line.toString(), said, found,
     )
     is CsvProblem.AfterTheEnd -> resources.getString(R.string.importAfterTheEnd, line.toString())
 }
