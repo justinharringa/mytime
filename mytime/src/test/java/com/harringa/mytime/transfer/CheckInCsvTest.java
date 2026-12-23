@@ -804,8 +804,8 @@ public class CheckInCsvTest {
 
     // ---- Too many on one day ----
 
-    // The list shows a day in one row, and the app cannot delete a check-in: a day too long
-    // to show must not get in. Days are the reading phone's days.
+    // The list shows a day in one row, and check-ins are deleted from that row, one at a
+    // time: a day too long to show must not get in. Days are the reading phone's days.
     @Test
     public void aDayHoldsNoMoreCheckInsThanTheListCanShow() throws IOException {
         // One every ten seconds from 10:00 in New York, which is 15:00 UTC: until 23:53 there,

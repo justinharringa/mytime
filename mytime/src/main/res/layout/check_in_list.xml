@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<!-- CheckInRow is a LinearLayout that offers TalkBack an action to delete a check-in -->
+<com.harringa.mytime.view.CheckInRow xmlns:android="http://schemas.android.com/apk/res/android"
               android:layout_width="match_parent"
               android:layout_height="wrap_content"
               android:orientation="vertical"
@@ -46,4 +47,4 @@
             android:text="@string/defaultCheckInTimeText"
             android:importantForAccessibility="no"/>
 
-</LinearLayout>
+</com.harringa.mytime.view.CheckInRow>

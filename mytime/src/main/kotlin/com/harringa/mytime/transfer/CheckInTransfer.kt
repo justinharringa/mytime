@@ -17,6 +17,7 @@ import java.io.InputStream
 import java.io.OutputStream
 import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.ZoneId
 import java.util.concurrent.ConcurrentHashMap
@@ -288,6 +289,12 @@ sealed interface TransferOutcome {
      * user made at [time].
      */
     data class CheckInNotSaved(val time: LocalTime) : TransferOutcome
+
+    /**
+     * Not a transfer either: the database did not delete the check-in that the list showed at
+     * [checkIn], on the phone's clock. It is still saved.
+     */
+    data class CheckInNotDeleted(val checkIn: LocalDateTime) : TransferOutcome
 
     /** The transfer is taking long. How it ended is still to come. */
     data class StillRunning(val export: Boolean) : TransferOutcome

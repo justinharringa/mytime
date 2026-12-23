@@ -25,10 +25,13 @@ import com.harringa.mytime.transfer.TransferOutcomes
 import com.harringa.mytime.transfer.describe
 import com.harringa.mytime.transfer.title
 import com.harringa.mytime.view.CheckInAdapter
+import com.harringa.mytime.view.ListedCheckIn
+import com.harringa.mytime.view.fullDate
+import com.harringa.mytime.view.listedTime
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
-import java.time.format.DateTimeFormatter
+import java.time.ZoneId
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -44,9 +47,6 @@ private const val RELOAD_DEBOUNCE_MILLIS = 100L
 
 private const val STATE_PICKED_TIME = "pickedTime"
 private const val STATE_PICKED_IN_SESSION = "pickedInSession"
-
-// Same format as the check-in times in the list
-private val CHECK_IN_TIME_FORMATTER = DateTimeFormatter.ofPattern("HH:mm")
 
 private const val EXPORT_MIME_TYPE = "text/csv"
 
@@ -70,9 +70,10 @@ private val IMPORT_MIME_TYPES = arrayOf("*/*")
 // reloads the list)
 private val databaseDispatcher = Dispatchers.IO.limitedParallelism(1)
 
-// For saves, and for exports and imports. A save belongs to the process, not to the activity
-// that started it: it still happens if the activity is destroyed first, and a failure the code
-// does not expect reaches the uncaught exception handler (and crash reporting) even then.
+// For saves and deletes, and for exports and imports. A save belongs to the process, not to the
+// activity that started it: it still happens if the activity is destroyed first, and a failure
+// the code does not expect reaches the uncaught exception handler (and crash reporting) even
+// then. So does a delete the user has confirmed.
 private val saveScope = CoroutineScope(SupervisorJob() + databaseDispatcher)
 
 // For reading and writing the documents of an export or import, which may be on a network
@@ -145,6 +146,9 @@ class MyTimeMainActivity : ComponentActivity() {
     private var shownOutcome: TransferOutcomes.Unseen? = null
     private var outcomeDialog: AlertDialog? = null
 
+    // The dialog that asks which check-in of a day to delete, or whether to delete one
+    private var deleteDialog: AlertDialog? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
@@ -156,6 +160,14 @@ class MyTimeMainActivity : ComponentActivity() {
 
         findViewById<Button>(R.id.checkIn).setOnClickListener(::checkIn)
         checkInList = findViewById(R.id.checkInListView)
+        // A long press on a day starts the delete of one of its check-ins. The list tells
+        // TalkBack that its rows take one, and each row offers the same as an action of its
+        // own (CheckInRow), for those who cannot press and hold or do not think to.
+        checkInList.setOnItemLongClickListener { _, _, position, _ ->
+            // A row to press is one of a CheckInAdapter: updateCheckInList sets no other
+            askWhichToDelete((checkInList.adapter as CheckInAdapter).getItem(position))
+            true
+        }
         timePicker = findViewById(R.id.timePicker)
         // Also called, before they return, by the calls in onResume that set the picker
         timePicker.setOnTimeChangedListener { _, hour, minute ->
@@ -184,6 +196,9 @@ class MyTimeMainActivity : ComponentActivity() {
     override fun onDestroy() {
         // A dialog must not outlive its activity
         closeOutcomeDialog()
+        // Unanswered, so nothing is deleted. The new activity does not ask again: a question
+        // about deleting is one the user repeats if they still mean it.
+        closeDeleteDialog()
         super.onDestroy()
     }
 
@@ -313,6 +328,85 @@ class MyTimeMainActivity : ComponentActivity() {
         shownOutcome = null
     }
 
+    // The list shows a day in one row, so the first question is which of the day's check-ins,
+    // unless it has only one. [day] is earliest first, as the row shows it, and two check-ins
+    // at the same time are two entries: each is its own row in the database.
+    private fun askWhichToDelete(day: List<ListedCheckIn>) {
+        if (day.size == 1) {
+            askWhetherToDelete(day.single())
+            return
+        }
+        showDeleteDialog(
+            AlertDialog.Builder(this)
+                .setTitle(R.string.deleteCheckInTitle)
+                .setItems(day.map { it.time }.toTypedArray()) { _, picked ->
+                    askWhetherToDelete(day[picked])
+                }
+                .setNegativeButton(android.R.string.cancel, null)
+                .create(),
+        )
+    }
+
+    // Nothing is deleted before the user has seen exactly which check-in and said yes. A
+    // question first, rather than a delete at once with an Undo after it: Check In only ever
+    // saves a time of today, so a deleted check-in of an earlier day cannot be made again by
+    // hand, and an Undo that shows for a few seconds is easy to miss, with TalkBack more so.
+    private fun askWhetherToDelete(checkIn: ListedCheckIn) {
+        showDeleteDialog(
+            AlertDialog.Builder(this)
+                .setTitle(R.string.deleteCheckInTitle)
+                .setMessage(
+                    getString(
+                        R.string.deleteCheckInQuestion,
+                        checkIn.time,
+                        checkIn.dateTime.fullDate(resources),
+                    ),
+                )
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(R.string.deleteCheckInButton) { _, _ -> delete(checkIn) }
+                .create(),
+        )
+    }
+
+    // One at a time: the check-in that Delete deletes is the one named on screen
+    private fun showDeleteDialog(dialog: AlertDialog) {
+        closeDeleteDialog()
+        dialog.show()
+        deleteDialog = dialog
+    }
+
+    private fun closeDeleteDialog() {
+        deleteDialog?.dismiss()
+        deleteDialog = null
+    }
+
+    // Deletes the row the user was shown, whatever else is at the same time: see
+    // CheckInContentProvider.deleteCheckIn. On the database thread like every other read and
+    // write, so in turn: not in the middle of an import, and an export has read the check-ins
+    // either with this one or without it.
+    private fun delete(checkIn: ListedCheckIn) {
+        // Locals, so the delete does not hold on to the activity
+        val provider = checkInContentProvider
+        val outcomes = transferOutcomes
+        val deleting = saveScope.launch {
+            try {
+                // False if it was gone already, which is what the user asked for
+                provider.deleteCheckIn(checkIn.id)
+            } catch (e: SQLiteException) {
+                // A full disk, say. The check-in is still there, and the user must hear of it:
+                // also when this activity is gone by now, so not from the code below.
+                Log.e(TAG, "Could not delete the check-in", e.withoutMessages())
+                outcomes.add(TransferOutcome.CheckInNotDeleted(checkIn.dateTime))
+            }
+        }
+
+        // Cancelled with the activity, so nothing below touches a destroyed activity
+        lifecycleScope.launch {
+            deleting.join()
+            updateCheckInList(keepPlace = true)
+        }
+    }
+
     private fun checkIn(button: View) {
         Log.d(TAG, "Clicked... ")
 
@@ -355,7 +449,7 @@ class MyTimeMainActivity : ComponentActivity() {
                     this@MyTimeMainActivity,
                     getString(
                         R.string.duplicateCheckInMessage,
-                        newTime.format(CHECK_IN_TIME_FORMATTER),
+                        newTime.listedTime(),
                     ),
                     Toast.LENGTH_SHORT,
                 ).show()
@@ -366,17 +460,27 @@ class MyTimeMainActivity : ComponentActivity() {
         }
     }
 
-    // Reloads the list shortly, once however often it is asked to in the meantime
-    private fun updateCheckInList() {
+    // Reloads the list shortly, once however often it is asked to in the meantime. A new list
+    // starts at its top, which is where a new check-in shows. With [keepPlace] it stays where
+    // the user has scrolled it to: after a delete, at the day whose total just changed.
+    private fun updateCheckInList(keepPlace: Boolean = false) {
         reload?.cancel()
         reload = lifecycleScope.launch {
             delay(RELOAD_DEBOUNCE_MILLIS)
             // groupBy keeps the order of the check-ins, so the newest day comes first
             val checkInsByDate = withContext(databaseDispatcher) {
-                checkInContentProvider.getAll().groupBy { it.toLocalDate() }
+                val zone = ZoneId.systemDefault()
+                checkInContentProvider.getAllSaved()
+                    .map { ListedCheckIn(it.id, it.moment.atZone(zone).toLocalDateTime()) }
+                    .groupBy { it.dateTime.toLocalDate() }
             }
             if (!isFinishing) {
-                checkInList.adapter = CheckInAdapter(this@MyTimeMainActivity, checkInsByDate)
+                val firstRow = checkInList.firstVisiblePosition
+                val firstRowTop = checkInList.getChildAt(0)?.top
+                checkInList.adapter = CheckInAdapter(this@MyTimeMainActivity, checkInsByDate, ::askWhichToDelete)
+                if (keepPlace && firstRowTop != null) {
+                    checkInList.setSelectionFromTop(firstRow, firstRowTop - checkInList.paddingTop)
+                }
             }
         }
     }

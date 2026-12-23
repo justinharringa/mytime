@@ -26,6 +26,12 @@ public final class Databases {
         addTrigger(context, "");
     }
 
+    /** Makes the database fail to delete any check-in from now on. The database must exist already. */
+    public static void refuseToDelete(Context context) {
+        execute(context, "CREATE TRIGGER refuseDelete BEFORE DELETE ON " + DatabaseHelper.CHECKIN_TABLE
+                + " BEGIN SELECT RAISE(ABORT, 'refused by the test'); END");
+    }
+
     /** Makes every read and write of the check-ins fail from now on. The database must exist already. */
     public static void loseTheCheckIns(Context context) {
         execute(context, "DROP TABLE " + DatabaseHelper.CHECKIN_TABLE);

@@ -33,7 +33,8 @@ class CheckInContentProvider private constructor(context: Context) {
      * Saves each of [checkIns] that is not a duplicate, and returns how many it saved. Only
      * ever adds: no saved check-in is changed or removed.
      *
-     * A duplicate is a check-in in a minute that had one saved before this call. The
+     * A duplicate is a check-in in a minute that had one saved before this call, and has it
+     * still: the minute of a check-in that was deleted since is free again. The
      * check-ins of the list are not held against each other: a list is an exported file,
      * and what was in the database it came from is to come back as it was. Before the app had
      * this rule, a second tap in the same minute was saved too, as the very same moment.
@@ -127,6 +128,26 @@ class CheckInContentProvider private constructor(context: Context) {
         millis
     }
 
+    /**
+     * Deletes the one check-in in the row [id], and returns whether there was one.
+     *
+     * By its row, never by its time: two check-ins can be saved at the very same moment (see
+     * [saveCheckIns]), and deleting one of them must leave the other. A row that is gone stays
+     * gone: the table's AUTOINCREMENT keeps its id from being given to a later check-in, so a
+     * second delete of the same row, from a question that was still on screen, deletes nothing.
+     *
+     * One statement, so it is done in full or, if it throws, not at all.
+     */
+    fun deleteCheckIn(id: Long): Boolean {
+        Log.d(TAG, "deleteCheckIn()")
+        val deleted = database.delete(
+            DatabaseHelper.CHECKIN_TABLE,
+            "${DatabaseHelper.CHECKIN_ID} = ?",
+            arrayOf(id.toString()),
+        )
+        return deleted > 0
+    }
+
     /** Every check-in, newest first, as the local time it is in the phone's time zone now. */
     fun getAll(): List<LocalDateTime> {
         val zone = ZoneId.systemDefault()
@@ -134,8 +155,14 @@ class CheckInContentProvider private constructor(context: Context) {
     }
 
     /** Every check-in, newest first, as the moment that is saved. */
-    fun getAllInstants(): List<Instant> {
-        Log.d(TAG, "getAllInstants()")
+    fun getAllInstants(): List<Instant> = getAllSaved().map { it.moment }
+
+    /**
+     * Every check-in with the row it is saved in, newest first. Of two saved at the same
+     * moment, the one saved later comes first, every time.
+     */
+    fun getAllSaved(): List<SavedCheckIn> {
+        Log.d(TAG, "getAllSaved()")
         return database.query(
             DatabaseHelper.CHECKIN_TABLE,
             arrayOf(DatabaseHelper.CHECKIN_ID, DatabaseHelper.CHECKIN_DATETIME),
@@ -143,14 +170,15 @@ class CheckInContentProvider private constructor(context: Context) {
             null,
             null,
             null,
-            "${DatabaseHelper.CHECKIN_DATETIME} DESC",
+            "${DatabaseHelper.CHECKIN_DATETIME} DESC, ${DatabaseHelper.CHECKIN_ID} DESC",
         ).use { cursor ->
-            val columnIndex = cursor.getColumnIndexOrThrow(DatabaseHelper.CHECKIN_DATETIME)
-            val instants = ArrayList<Instant>(cursor.count)
+            val id = cursor.getColumnIndexOrThrow(DatabaseHelper.CHECKIN_ID)
+            val dateTime = cursor.getColumnIndexOrThrow(DatabaseHelper.CHECKIN_DATETIME)
+            val saved = ArrayList<SavedCheckIn>(cursor.count)
             while (cursor.moveToNext()) {
-                instants.add(Instant.ofEpochMilli(cursor.getLong(columnIndex)))
+                saved.add(SavedCheckIn(cursor.getLong(id), Instant.ofEpochMilli(cursor.getLong(dateTime))))
             }
-            instants
+            saved
         }
     }
 
@@ -170,6 +198,12 @@ class CheckInContentProvider private constructor(context: Context) {
             }
     }
 }
+
+/**
+ * A saved check-in: the [id] of its row, which is its alone for good, and the [moment] it was
+ * made. Two check-ins can have the same moment, but never the same row.
+ */
+data class SavedCheckIn(val id: Long, val moment: Instant)
 
 /**
  * The most check-ins an import may leave saved: [inAll], and [onOneDay] for any one day as the

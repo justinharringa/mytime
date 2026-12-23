@@ -1,0 +1,673 @@
+package com.harringa.mytime;
+
+import static com.harringa.mytime.MyTimeMainActivityTest.waitForListRows;
+import static com.harringa.mytime.testing.Waits.waitUntil;
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNotSame;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
+import static org.robolectric.Shadows.shadowOf;
+
+import android.app.AlertDialog;
+import android.content.Context;
+import android.view.View;
+import android.view.accessibility.AccessibilityManager;
+import android.view.accessibility.AccessibilityNodeInfo;
+import android.widget.ListView;
+import android.widget.TextView;
+
+import androidx.lifecycle.Lifecycle;
+import androidx.test.core.app.ActivityScenario;
+import androidx.test.core.app.ApplicationProvider;
+
+import com.harringa.mytime.repository.CheckInContentProvider;
+import com.harringa.mytime.repository.SavedCheckIn;
+import com.harringa.mytime.testing.Databases;
+import com.harringa.mytime.testing.ResetCheckInContentProviderRule;
+import com.harringa.mytime.testing.TimeZoneRule;
+
+import org.junit.Before;
+import org.junit.Rule;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.shadows.ShadowAlertDialog;
+
+import java.lang.reflect.Field;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.atomic.AtomicReference;
+
+import kotlin.coroutines.EmptyCoroutineContext;
+import kotlinx.coroutines.CoroutineDispatcher;
+
+/** Deleting one check-in from the list. */
+@RunWith(RobolectricTestRunner.class)
+public class MyTimeMainActivityDeleteTest {
+
+    // A Monday
+    private static final LocalDate DAY = LocalDate.of(2026, 1, 5);
+
+    private static final String TITLE = "Delete a check-in";
+    private static final String NINE_ON_MONDAY =
+            "Delete the 09:00 check-in on Monday, January 5, 2026? This cannot be undone.";
+
+    @Rule
+    public final ResetCheckInContentProviderRule resetProvider = new ResetCheckInContentProviderRule();
+
+    @Rule
+    public final TimeZoneRule timeZone = new TimeZoneRule("America/New_York");
+
+    private final Context context = ApplicationProvider.getApplicationContext();
+    private CheckInContentProvider provider;
+
+    @Before
+    public void setUp() {
+        provider = CheckInContentProvider.getInstance(context);
+    }
+
+    // ---- The question ----
+
+    @Test
+    public void aLongPressOnADayWithOneCheckInAsksBeforeItDeletesAnything() {
+        save(DAY.atTime(9, 0));
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            waitForListRows(scenario, 1);
+
+            longPress(scenario, 0);
+
+            // TalkBack reads the title and the text when the dialog opens
+            final AlertDialog question = showingDialog();
+            assertEquals(TITLE, shadowOf(question).getTitle().toString());
+            assertEquals(NINE_ON_MONDAY, shadowOf(question).getMessage().toString());
+            assertEquals("Delete", question.getButton(AlertDialog.BUTTON_POSITIVE).getText().toString());
+            assertEquals("Cancel", question.getButton(AlertDialog.BUTTON_NEGATIVE).getText().toString());
+            assertEquals(View.GONE, question.getButton(AlertDialog.BUTTON_NEUTRAL).getVisibility());
+            settle();
+            assertEquals(List.of(DAY.atTime(9, 0)), provider.getAll());
+        }
+    }
+
+    @Test
+    public void deleteDeletesTheCheckInTheQuestionNamedAndTheListFollows() {
+        save(DAY.atTime(9, 0), DAY.plusDays(1).atTime(10, 0));
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            waitForListRows(scenario, 2);
+
+            // The newest day comes first
+            longPress(scenario, 1);
+            assertEquals(NINE_ON_MONDAY, shadowOf(showingDialog()).getMessage().toString());
+            answer(AlertDialog.BUTTON_POSITIVE);
+
+            waitForListRows(scenario, 1);
+            assertEquals(List.of(DAY.plusDays(1).atTime(10, 0)), provider.getAll());
+            assertEquals(List.of("01/06/26"), shownDates(scenario));
+            assertNoDialog();
+        }
+    }
+
+    @Test
+    public void cancelDeletesNothing() {
+        save(DAY.atTime(9, 0));
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            waitForListRows(scenario, 1);
+            longPress(scenario, 0);
+
+            answer(AlertDialog.BUTTON_NEGATIVE);
+
+            settle();
+            assertNoDialog();
+            assertEquals(List.of(DAY.atTime(9, 0)), provider.getAll());
+            waitForListRows(scenario, 1);
+        }
+    }
+
+    // Back, or a tap beside the dialog
+    @Test
+    public void closingTheQuestionWithoutAnAnswerDeletesNothing() {
+        save(DAY.atTime(9, 0));
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            waitForListRows(scenario, 1);
+            longPress(scenario, 0);
+
+            scenario.onActivity(activity -> showingDialog().cancel());
+
+            settle();
+            assertNoDialog();
+            assertEquals(List.of(DAY.atTime(9, 0)), provider.getAll());
+        }
+    }
+
+    // The list shows a check-in by its minute, and so does the question, also for one that an
+    // old version of the app saved with its seconds
+    @Test
+    public void theQuestionNamesACheckInAsTheListShowsIt() {
+        assertEquals(1, provider.saveCheckIns(List.of(moment(DAY.atTime(9, 0, 30)))));
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            waitForListRows(scenario, 1);
+
+            longPress(scenario, 0);
+
+            assertEquals(NINE_ON_MONDAY, shadowOf(showingDialog()).getMessage().toString());
+        }
+    }
+
+    // ---- A day with more than one ----
+
+    @Test
+    public void aLongPressOnADayWithSeveralCheckInsAsksWhichOne() {
+        save(DAY.atTime(17, 30), DAY.atTime(9, 0), DAY.atTime(12, 0));
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            waitForListRows(scenario, 1);
+
+            longPress(scenario, 0);
+
+            final AlertDialog which = showingDialog();
+            assertEquals(TITLE, shadowOf(which).getTitle().toString());
+            // As the row shows them
+            assertEquals(List.of("09:00", "12:00", "17:30"), itemsOf(which));
+            assertEquals("Cancel", which.getButton(AlertDialog.BUTTON_NEGATIVE).getText().toString());
+            assertEquals(View.GONE, which.getButton(AlertDialog.BUTTON_POSITIVE).getVisibility());
+            settle();
+            assertEquals(3, provider.getAll().size());
+        }
+    }
+
+    @Test
+    public void pickingOneAsksAboutThatOneAndDeletesOnlyIt() {
+        save(DAY.atTime(17, 30), DAY.atTime(9, 0), DAY.atTime(12, 0));
+        final List<SavedCheckIn> before = provider.getAllSaved();
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            waitForListRows(scenario, 1);
+            // Three on a past day: one of them has no partner
+            assertEquals("Missing Check In", shownTotal(scenario, 0));
+            longPress(scenario, 0);
+            final AlertDialog which = showingDialog();
+
+            // The last of the three, so that neither the first nor the one in the middle is it
+            pick(which, 2);
+
+            // Picking is not deleting yet
+            final AlertDialog question = showingDialog();
+            assertNotSame(which, question);
+            assertFalse(which.isShowing());
+            assertEquals(
+                    "Delete the 17:30 check-in on Monday, January 5, 2026? This cannot be undone.",
+                    shadowOf(question).getMessage().toString());
+            settle();
+            assertEquals(before, provider.getAllSaved());
+
+            answer(AlertDialog.BUTTON_POSITIVE);
+
+            // The day's times and its total follow
+            waitUntil("the list to show the day without 17:30", () -> "09:00  12:00".equals(shownTimes(scenario, 0)));
+            assertEquals("03h 00m", shownTotal(scenario, 0));
+            // Newest first: 12:00 and 09:00, each still in its row of the database
+            assertEquals(Arrays.asList(before.get(1), before.get(2)), provider.getAllSaved());
+        }
+    }
+
+    @Test
+    public void cancelWhereTheCheckInsAreListedDeletesNothing() {
+        save(DAY.atTime(9, 0), DAY.atTime(17, 30));
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            waitForListRows(scenario, 1);
+            longPress(scenario, 0);
+
+            answer(AlertDialog.BUTTON_NEGATIVE);
+
+            settle();
+            assertNoDialog();
+            assertEquals(2, provider.getAll().size());
+        }
+    }
+
+    // A database from before the same-minute rule has such pairs, and an import brings them
+    // back. One of the two is one too many: the other must stay.
+    @Test
+    public void ofTwoCheckInsAtTheSameTimeTheFirstCanBeDeletedAlone() {
+        deletesOnlyThePickedOneOfTwoAtTheSameTime(0);
+    }
+
+    @Test
+    public void ofTwoCheckInsAtTheSameTimeTheSecondCanBeDeletedAlone() {
+        deletesOnlyThePickedOneOfTwoAtTheSameTime(1);
+    }
+
+    private void deletesOnlyThePickedOneOfTwoAtTheSameTime(int picked) {
+        final Instant nine = moment(DAY.atTime(9, 0));
+        assertEquals(3, provider.saveCheckIns(List.of(nine, nine, moment(DAY.atTime(17, 0)))));
+        // Newest first, and of the two at 09:00 the one saved later first
+        final List<SavedCheckIn> before = provider.getAllSaved();
+        final SavedCheckIn firstNine = before.get(2);
+        final SavedCheckIn secondNine = before.get(1);
+        assertTrue(firstNine.getId() < secondNine.getId());
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            waitForListRows(scenario, 1);
+            longPress(scenario, 0);
+            assertEquals(List.of("09:00", "09:00", "17:00"), itemsOf(showingDialog()));
+
+            pick(showingDialog(), picked);
+            assertEquals(NINE_ON_MONDAY, shadowOf(showingDialog()).getMessage().toString());
+            answer(AlertDialog.BUTTON_POSITIVE);
+
+            waitUntil("the list to show one 09:00", () -> "09:00  17:00".equals(shownTimes(scenario, 0)));
+            assertEquals(
+                    Arrays.asList(before.get(0), picked == 0 ? secondNine : firstNine), provider.getAllSaved());
+        }
+    }
+
+    // ---- Without a long press ----
+
+    // What TalkBack's actions menu offers for a row
+    @Test
+    public void theDeleteActionOfARowAsksTheSameQuestion() {
+        save(DAY.atTime(9, 0), DAY.plusDays(1).atTime(10, 0));
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            waitForListRows(scenario, 2);
+
+            scenario.onActivity(activity -> {
+                final View row = shownRow(activity, 1);
+                assertEquals("Delete a check-in", labelOfAction(row, R.id.action_delete_check_in));
+                assertTrue(row.performAccessibilityAction(R.id.action_delete_check_in, null));
+            });
+
+            assertEquals(NINE_ON_MONDAY, shadowOf(showingDialog()).getMessage().toString());
+            answer(AlertDialog.BUTTON_POSITIVE);
+            waitForListRows(scenario, 1);
+            assertEquals(List.of(DAY.plusDays(1).atTime(10, 0)), provider.getAll());
+        }
+    }
+
+    // The list gives each row what TalkBack needs to know of a list item, the long press among
+    // it, unless the row brings a delegate of its own. The delete action must not cost the row
+    // that.
+    @Test
+    public void withTalkBackOnARowHasTheListsLongPressAndTheDeleteAction() {
+        shadowOf((AccessibilityManager) context.getSystemService(Context.ACCESSIBILITY_SERVICE)).setEnabled(true);
+        save(DAY.atTime(9, 0));
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            waitForListRows(scenario, 1);
+
+            scenario.onActivity(activity -> {
+                final View row = shownRow(activity, 0);
+                assertEquals("Delete a check-in", labelOfAction(row, R.id.action_delete_check_in));
+                final AccessibilityNodeInfo info = row.createAccessibilityNodeInfo();
+                assertTrue(info.isLongClickable());
+                assertTrue(info.getActionList().contains(AccessibilityNodeInfo.AccessibilityAction.ACTION_LONG_CLICK));
+                assertNotNull("not a list item", info.getCollectionItemInfo());
+
+                assertTrue(row.performAccessibilityAction(AccessibilityNodeInfo.ACTION_LONG_CLICK, null));
+            });
+
+            assertEquals(NINE_ON_MONDAY, shadowOf(showingDialog()).getMessage().toString());
+        }
+    }
+
+    // ---- When it is done ----
+
+    // A delete belongs to the process, as a check-in does: it is not lost with its screen
+    @Test
+    public void aDeleteConfirmedJustBeforeRecreationHappensAndTheListShowsIt() {
+        save(DAY.atTime(9, 0), DAY.plusDays(1).atTime(10, 0));
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            waitForListRows(scenario, 2);
+            longPress(scenario, 1);
+
+            scenario.onActivity(activity -> showingDialog().getButton(AlertDialog.BUTTON_POSITIVE).performClick());
+            scenario.recreate();
+
+            waitForListRows(scenario, 1);
+            assertEquals(List.of(DAY.plusDays(1).atTime(10, 0)), provider.getAll());
+        }
+    }
+
+    // A question that nobody answered deletes nothing, and a dialog must not outlive its screen
+    @Test
+    public void aQuestionGoesAwayWithItsScreenAndDeletesNothing() {
+        save(DAY.atTime(9, 0));
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            waitForListRows(scenario, 1);
+            longPress(scenario, 0);
+            final AlertDialog question = showingDialog();
+
+            scenario.recreate();
+
+            assertFalse(question.isShowing());
+            waitForListRows(scenario, 1);
+            assertNoDialog();
+            assertEquals(List.of(DAY.atTime(9, 0)), provider.getAll());
+        }
+    }
+
+    @Test
+    public void theListOfADaysCheckInsGoesAwayWithItsScreenToo() {
+        save(DAY.atTime(9, 0), DAY.atTime(17, 30));
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            waitForListRows(scenario, 1);
+            longPress(scenario, 0);
+            final AlertDialog which = showingDialog();
+
+            scenario.recreate();
+
+            assertFalse(which.isShowing());
+            assertEquals(2, provider.getAll().size());
+        }
+    }
+
+    // A second question takes the place of the first: only the check-in the user sees named
+    // is deleted
+    @Test
+    public void aSecondQuestionReplacesTheFirst() {
+        save(DAY.atTime(9, 0), DAY.plusDays(1).atTime(10, 0));
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            waitForListRows(scenario, 2);
+            longPress(scenario, 0);
+            final AlertDialog first = showingDialog();
+
+            longPress(scenario, 1);
+
+            assertFalse(first.isShowing());
+            assertEquals(NINE_ON_MONDAY, shadowOf(showingDialog()).getMessage().toString());
+            answer(AlertDialog.BUTTON_POSITIVE);
+            waitForListRows(scenario, 1);
+            assertEquals(List.of(DAY.plusDays(1).atTime(10, 0)), provider.getAll());
+        }
+    }
+
+    // The day whose total just changed is the one the user is looking at: the list must not
+    // jump back to its top, as it does to show a new check-in
+    @Test
+    public void theListStaysWhereItIsAfterADelete() {
+        final List<LocalDateTime> month = new ArrayList<>();
+        for (int day = 0; day < 60; day++) {
+            month.add(DAY.plusDays(day).atTime(9, 0));
+            month.add(DAY.plusDays(day).atTime(17, 0));
+        }
+        save(month.toArray(new LocalDateTime[0]));
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            waitForListRows(scenario, 60);
+            scenario.onActivity(activity -> {
+                final ListView list = activity.findViewById(R.id.checkInListView);
+                list.setSelectionFromTop(40, -7);
+            });
+            settle();
+            assertEquals(40, firstShownRow(scenario));
+
+            longPress(scenario, 41);
+            pick(showingDialog(), 0);
+            answer(AlertDialog.BUTTON_POSITIVE);
+
+            waitUntil("the day to show one check-in less", () -> "17:00".equals(shownTimes(scenario, 41)));
+            settle();
+            assertEquals(40, firstShownRow(scenario));
+            final AtomicReference<Integer> top = new AtomicReference<>();
+            scenario.onActivity(activity ->
+                    top.set(((ListView) activity.findViewById(R.id.checkInListView)).getChildAt(0).getTop()));
+            assertEquals(Integer.valueOf(-7), top.get());
+        }
+    }
+
+    // Only then. Every other reload still starts at the top, where a new check-in shows
+    @Test
+    public void theListStillGoesBackToItsTopWhenTheUserComesBack() {
+        final List<LocalDateTime> days = new ArrayList<>();
+        for (int day = 0; day < 60; day++) {
+            days.add(DAY.plusDays(day).atTime(9, 0));
+        }
+        save(days.toArray(new LocalDateTime[0]));
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            waitForListRows(scenario, 60);
+            scenario.onActivity(activity ->
+                    ((ListView) activity.findViewById(R.id.checkInListView)).setSelectionFromTop(40, -7));
+            settle();
+            assertEquals(40, firstShownRow(scenario));
+
+            final Object loadedBefore = shownList(scenario);
+            scenario.moveToState(Lifecycle.State.CREATED);
+            scenario.moveToState(Lifecycle.State.RESUMED);
+
+            waitUntil("the list to be loaded again", () -> shownList(scenario) != loadedBefore);
+            settle();
+            assertEquals(0, firstShownRow(scenario));
+        }
+    }
+
+    // ---- Together with everything else that uses the database ----
+
+    // All database work runs on one thread, one piece after the other. So a delete cannot land
+    // in the middle of an import's transaction, and an export reads the check-ins either with
+    // the deleted one or without it.
+    @Test
+    public void aDeleteWaitsForItsTurnOnTheDatabaseThread() throws Exception {
+        save(DAY.atTime(9, 0));
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            waitForListRows(scenario, 1);
+            final CountDownLatch otherWork = occupyTheDatabaseThread();
+            try {
+                longPress(scenario, 0);
+                answer(AlertDialog.BUTTON_POSITIVE);
+
+                settle();
+                Thread.sleep(300);
+                settle();
+                // Read on this thread, which waits for nothing
+                assertEquals(List.of(DAY.atTime(9, 0)), provider.getAll());
+            } finally {
+                otherWork.countDown();
+            }
+
+            waitForListRows(scenario, 0);
+            assertEquals(Collections.emptyList(), provider.getAll());
+        }
+    }
+
+    // ---- When the database refuses ----
+
+    // A full disk, say
+    @Test
+    public void aDeleteTheDatabaseRefusesIsReportedAndTheCheckInStays() {
+        save(DAY.atTime(9, 0));
+        Databases.refuseToDelete(context);
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            waitForListRows(scenario, 1);
+            longPress(scenario, 0);
+            final AlertDialog question = showingDialog();
+
+            answer(AlertDialog.BUTTON_POSITIVE);
+
+            final AlertDialog message = waitForDialogAfter(question);
+            assertEquals(TITLE, shadowOf(message).getTitle().toString());
+            assertEquals(
+                    "The 09:00 check-in on Monday, January 5, 2026 could not be deleted. It is still saved.",
+                    shadowOf(message).getMessage().toString());
+            assertEquals(List.of(DAY.atTime(9, 0)), provider.getAll());
+            waitForListRows(scenario, 1);
+        }
+    }
+
+    // The user believes the check-in is gone: the next screen must tell them that it is not
+    @Test
+    public void aDeleteTheDatabaseRefusesIsReportedAlsoAfterTheActivityIsClosed() {
+        save(DAY.atTime(9, 0));
+        Databases.refuseToDelete(context);
+        final AlertDialog question;
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            waitForListRows(scenario, 1);
+            longPress(scenario, 0);
+            question = showingDialog();
+            scenario.onActivity(activity -> {
+                question.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+                shadowOf(android.os.Looper.getMainLooper()).idle();
+                activity.finish();
+            });
+        }
+
+        try (ActivityScenario<MyTimeMainActivity> reopened = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            assertEquals(
+                    "The 09:00 check-in on Monday, January 5, 2026 could not be deleted. It is still saved.",
+                    shadowOf(waitForDialogAfter(question)).getMessage().toString());
+        }
+    }
+
+    // ---- Helpers ----
+
+    private void save(LocalDateTime... checkIns) {
+        for (LocalDateTime checkIn : checkIns) {
+            assertTrue(provider.saveCheckIn(checkIn));
+        }
+    }
+
+    private static Instant moment(LocalDateTime localTime) {
+        return localTime.atZone(ZoneId.systemDefault()).toInstant();
+    }
+
+    /** A long press on the row at {@code position} of the list, as the list reports one. */
+    private static void longPress(ActivityScenario<MyTimeMainActivity> scenario, int position) {
+        scenario.onActivity(activity -> {
+            final ListView list = activity.findViewById(R.id.checkInListView);
+            assertTrue(list.isLongClickable());
+            assertTrue(list.getOnItemLongClickListener().onItemLongClick(
+                    list, shownRow(activity, position), position, list.getItemIdAtPosition(position)));
+        });
+    }
+
+    /** The row at {@code position}: the one on screen, or one made as the list would make it. */
+    private static View shownRow(MyTimeMainActivity activity, int position) {
+        final ListView list = activity.findViewById(R.id.checkInListView);
+        final View onScreen = list.getChildAt(position - list.getFirstVisiblePosition());
+        return onScreen != null ? onScreen : list.getAdapter().getView(position, null, list);
+    }
+
+    private static String labelOfAction(View row, int id) {
+        for (AccessibilityNodeInfo.AccessibilityAction action : row.createAccessibilityNodeInfo().getActionList()) {
+            if (action.getId() == id) {
+                return String.valueOf(action.getLabel());
+            }
+        }
+        return null;
+    }
+
+    private static AlertDialog showingDialog() {
+        final AlertDialog dialog = ShadowAlertDialog.getLatestAlertDialog();
+        assertNotNull("no dialog was shown", dialog);
+        assertTrue("the dialog is not showing", dialog.isShowing());
+        return dialog;
+    }
+
+    private static void assertNoDialog() {
+        final AlertDialog dialog = ShadowAlertDialog.getLatestAlertDialog();
+        assertTrue("a dialog is showing", dialog == null || !dialog.isShowing());
+    }
+
+    private static AlertDialog waitForDialogAfter(AlertDialog earlier) {
+        waitUntil("the next message", () -> {
+            final AlertDialog dialog = ShadowAlertDialog.getLatestAlertDialog();
+            return dialog != earlier && dialog.isShowing();
+        });
+        return ShadowAlertDialog.getLatestAlertDialog();
+    }
+
+    private static List<String> itemsOf(AlertDialog dialog) {
+        final List<String> items = new ArrayList<>();
+        for (CharSequence item : shadowOf(dialog).getItems()) {
+            items.add(item.toString());
+        }
+        return items;
+    }
+
+    private static void pick(AlertDialog dialog, int item) {
+        shadowOf(dialog).clickOnItem(item);
+    }
+
+    /** Taps a button of the dialog that is showing, and lets the tap arrive. */
+    private static void answer(int button) {
+        final AlertDialog dialog = showingDialog();
+        dialog.getButton(button).performClick();
+        waitUntil("the dialog to close", () -> !dialog.isShowing());
+    }
+
+    /** Lets everything that is due on the main thread and the database thread happen. */
+    private static void settle() {
+        final long[] rounds = {0};
+        waitUntil("three rounds", () -> ++rounds[0] > 3);
+    }
+
+    private static String shownTimes(ActivityScenario<MyTimeMainActivity> scenario, int position) {
+        return shownText(scenario, position, R.id.checkInTimes);
+    }
+
+    private static String shownTotal(ActivityScenario<MyTimeMainActivity> scenario, int position) {
+        return shownText(scenario, position, R.id.dateTotal);
+    }
+
+    private static String shownText(ActivityScenario<MyTimeMainActivity> scenario, int position, int id) {
+        final AtomicReference<String> text = new AtomicReference<>();
+        scenario.onActivity(activity -> {
+            final ListView list = activity.findViewById(R.id.checkInListView);
+            if (list.getAdapter() != null && position < list.getAdapter().getCount()) {
+                final View row = list.getAdapter().getView(position, null, list);
+                text.set(((TextView) row.findViewById(id)).getText().toString());
+            }
+        });
+        return text.get();
+    }
+
+    private static List<String> shownDates(ActivityScenario<MyTimeMainActivity> scenario) {
+        final List<String> dates = new ArrayList<>();
+        scenario.onActivity(activity -> {
+            final ListView list = activity.findViewById(R.id.checkInListView);
+            for (int position = 0; position < list.getAdapter().getCount(); position++) {
+                dates.add(shownText(scenario, position, R.id.checkInDate));
+            }
+        });
+        return dates;
+    }
+
+    /** What the list shows: another one each time the list is loaded. */
+    private static Object shownList(ActivityScenario<MyTimeMainActivity> scenario) {
+        final AtomicReference<Object> adapter = new AtomicReference<>();
+        scenario.onActivity(activity ->
+                adapter.set(((ListView) activity.findViewById(R.id.checkInListView)).getAdapter()));
+        return adapter.get();
+    }
+
+    private static int firstShownRow(ActivityScenario<MyTimeMainActivity> scenario) {
+        final AtomicReference<Integer> first = new AtomicReference<>();
+        scenario.onActivity(activity ->
+                first.set(((ListView) activity.findViewById(R.id.checkInListView)).getFirstVisiblePosition()));
+        return first.get();
+    }
+
+    /**
+     * Gives the app's one database thread something to do that does not end until the latch
+     * this returns is counted down. The dispatcher is found by its name in MyTimeMainActivity.kt.
+     */
+    private static CountDownLatch occupyTheDatabaseThread() throws Exception {
+        final Field field = Class.forName("com.harringa.mytime.MyTimeMainActivityKt")
+                .getDeclaredField("databaseDispatcher");
+        field.setAccessible(true);
+        final CoroutineDispatcher databaseDispatcher = (CoroutineDispatcher) field.get(null);
+        final CountDownLatch occupied = new CountDownLatch(1);
+        final CountDownLatch release = new CountDownLatch(1);
+        databaseDispatcher.dispatch(EmptyCoroutineContext.INSTANCE, () -> {
+            occupied.countDown();
+            try {
+                release.await();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        });
+        occupied.await();
+        return release;
+    }
+}

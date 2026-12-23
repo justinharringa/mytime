@@ -11,6 +11,15 @@
     <string name="duplicateCheckInMessage">Already checked in at %1$s</string>
     <string name="checkInNotSavedMessage">The check-in at %1$s could not be saved.</string>
     <string name="checkInListDescription">List of check-in times grouped by date</string>
+
+    <!-- Deleting a check-in, which a long press on its day in the list starts. The title of
+         the dialogs, and what TalkBack calls the action it offers for a day. -->
+    <string name="deleteCheckInTitle">Delete a check-in</string>
+    <!-- %1$s is the check-in's time as the list shows it, 09:00, and %2$s its day in full:
+         Monday, January 5, 2026 -->
+    <string name="deleteCheckInQuestion">Delete the %1$s check-in on %2$s? This cannot be undone.</string>
+    <string name="deleteCheckInButton">Delete</string>
+    <string name="checkInNotDeletedMessage">The %1$s check-in on %2$s could not be deleted. It is still saved.</string>
     <string name="timePickerDescription">Select check-in time</string>
 
     <!-- What TalkBack reads for one day in the list. ^1 is the date, ^2 the total, ^3 the
