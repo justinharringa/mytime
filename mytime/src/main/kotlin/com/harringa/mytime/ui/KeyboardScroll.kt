@@ -6,7 +6,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CoroutineScope
@@ -18,29 +18,30 @@ internal val KeyboardScrollStep = 48.dp
 /**
  * Lets a keyboard or a D-pad scroll what [state] scrolls, as it does a ListView or a
  * ScrollView: the arrow keys by [step] pixels, Page Up and Page Down by [page] pixels. Compose
- * itself scrolls only for Page Up and Page Down.
+ * itself scrolls only for Page Up and Page Down, and then by all that is laid out, read or not.
  *
  * The keys come here while this, or something in it, has the focus: so either something in it
- * can take the focus, or this is followed by `focusable()`. Put it before what scrolls.
+ * can take the focus, or this is followed by `focusable()`. They come here first, before
+ * Compose's own scrolling or anything else in it sees them.
  *
- * At either end a key is left alone: an arrow key then moves the focus on, out of the list.
+ * At either end a key is left alone: it then moves the focus on, out of what scrolls.
  */
 internal fun Modifier.scrolledByKeys(
     state: ScrollableState,
     scope: CoroutineScope,
     step: Float,
     page: () -> Float,
-): Modifier = onKeyEvent { event ->
+): Modifier = onPreviewKeyEvent { event ->
     val distance = when (event.key) {
         Key.DirectionDown -> step
         Key.DirectionUp -> -step
         Key.PageDown -> page()
         Key.PageUp -> -page()
-        else -> return@onKeyEvent false
+        else -> return@onPreviewKeyEvent false
     }
     val canScroll = if (distance > 0) state.canScrollForward else state.canScrollBackward
     if (!canScroll || event.type != KeyEventType.KeyDown) {
-        return@onKeyEvent false
+        return@onPreviewKeyEvent false
     }
     scope.launch { state.scrollBy(distance) }
     true

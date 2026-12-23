@@ -572,14 +572,41 @@ public class ThemeTest {
 
             assertTrue(screen.tagged(TestTags.SCREEN_TITLE).bounds()[1] >= 60);
             assertTrue(screen.icon("Navigate up").bounds()[1] >= 60);
-            // The text scrolls on under the navigation bar, and its last line comes clear of it
+            // The text scrolls from the bar at the top, not from behind it, on under the
+            // navigation bar, and its last line comes clear of that
             final Node content = screen.tagged(TestTags.ABOUT_CONTENT);
+            final int arrowEndsAt = screen.icon("Navigate up").bounds()[3];
+            assertTrue("the text starts at " + content.bounds()[1] + ", the arrow ends at " + arrowEndsAt,
+                    content.bounds()[1] >= arrowEndsAt && content.bounds()[1] < arrowEndsAt + 16 * density());
             assertEquals(height, content.bounds()[3]);
             final List<Node> paragraphs = screen.allTagged(TestTags.ABOUT_LICENSE_PARAGRAPH);
             final Node last = paragraphs.get(paragraphs.size() - 1);
             content.scrollDownBy(1_000_000);
             assertTrue("the last line ends at " + last.bounds()[3], last.bounds()[3] <= height - 90);
             assertTrue(last.bounds()[3] > height - 90 - 40 * density());
+        }
+    }
+
+    // Page Down brings up what could not be read yet and no more: the text under the navigation
+    // bar is not counted as read, and a step of the old screenful stays for the eye
+    @Test
+    public void aPageOfTheAboutTextIsWhatCanBeReadBetweenTheBars() {
+        screen.isUsedWithAKeyboard();
+        try (ActivityScenario<AboutActivity> scenario = ActivityScenario.launch(AboutActivity.class)) {
+            final int height = giveSystemBars(scenario, 60, 90);
+            final Node content = screen.tagged(TestTags.ABOUT_CONTENT);
+            final int readable = height - 90 - content.bounds()[1];
+            assertTrue(content.bounds()[1] >= screen.icon("Navigate up").bounds()[3]);
+            content.press("Tab");
+            content.press("Down");
+            final int step = content.scrolledBy();
+            assertTrue(step > 0 && step < readable / 2);
+
+            content.press("PageDown");
+
+            assertEquals(readable, content.scrolledBy());
+            content.press("PageUp");
+            assertEquals(step, content.scrolledBy());
         }
     }
 

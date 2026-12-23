@@ -2,6 +2,8 @@ package com.harringa.mytime.ui
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -21,6 +23,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.dimensionResource
@@ -72,25 +75,35 @@ fun AboutScreen(version: String, licenses: OpenSourceLicenses, onUp: () -> Unit)
     ) { padding ->
         // All of it at once rather than row by row as it scrolls into view: it is a hundred
         // or two short texts, and the place the user had scrolled to survives a rotation
-        // With a keyboard: once the link has the focus, the arrow keys scroll the text, as
-        // Page Up and Page Down do by themselves
+        // With a keyboard: once the link has the focus, the keys scroll the text
         val scrollState = rememberScrollState()
         val scope = rememberCoroutineScope()
-        val step = with(LocalDensity.current) { KeyboardScrollStep.toPx() }
+        val layoutDirection = LocalLayoutDirection.current
+        val density = LocalDensity.current
+        val step = with(density) { KeyboardScrollStep.toPx() }
+        val underNavigationBar = with(density) { padding.calculateBottomPadding().toPx() }
         Column(
             Modifier
                 .fillMaxSize()
+                // From the bar at the top, not from behind it: what is scrolled to the top,
+                // by a key or because it has the focus, can be seen
+                .padding(top = padding.calculateTopPadding())
                 .testTag(TestTags.ABOUT_CONTENT)
                 .scrolledByKeys(
                     scrollState,
                     scope,
                     step = step,
-                    page = { scrollState.viewportSize - step },
+                    // What can be read, less a step, so the eye finds its place again
+                    page = { scrollState.viewportSize - underNavigationBar - step },
                 )
                 .verticalScroll(scrollState)
                 // Inside the scrolling, so the text runs on under the navigation bar and its
                 // end still comes clear of it
-                .padding(padding)
+                .padding(
+                    start = padding.calculateStartPadding(layoutDirection),
+                    end = padding.calculateEndPadding(layoutDirection),
+                    bottom = padding.calculateBottomPadding(),
+                )
                 .padding(
                     horizontal = dimensionResource(R.dimen.activity_horizontal_margin),
                     vertical = dimensionResource(R.dimen.activity_vertical_margin),
