@@ -9,7 +9,10 @@
 // all: someone has to read that licence and add its text before the app can ship the library.
 // It also fails when a library ships a NOTICE file, because the screen cannot show one yet, and
 // when a jar or aar is on the classpath as a file, or an aar bundles further jars, because
-// nothing says what their licence is.
+// nothing says what their licence is. The one bundled jar that someone has looked into is in
+// BUNDLED below, and is listed.
+//
+// checkOssLicenseRules tries these rules on archives made for the purpose, as part of `check`.
 
 import groovy.json.JsonOutput
 import groovy.xml.XmlSlurper
@@ -19,8 +22,10 @@ import org.gradle.api.artifacts.result.ResolvedArtifactResult
 import org.gradle.maven.MavenModule
 import org.gradle.maven.MavenPomArtifact
 
+import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
 import java.util.zip.ZipInputStream
+import java.util.zip.ZipOutputStream
 
 // The licences the app carries the text of, by SPDX identifier.
 //   name: as shown in the app
@@ -39,6 +44,28 @@ def LICENSES = [
 
 // The app's own licence: a key of LICENSES
 def APP_LICENSE = 'Apache-2.0'
+
+// Someone else's code that a library carries inside it, where no POM declares it. Each entry
+// is a decision the owner made once, for that code in that library: whose code it is and under
+// which licence, so that the About screen can list it. Anything else in a bundled jar still
+// stops the build, also in the same library.
+//   carrier:     the library it is in, as group:module
+//   packagePath: the one package its classes are in, whether the library has them in a jar
+//                under libs/ or among its own classes
+//   name, coordinates, licenses: as the About screen lists it (licenses: keys of LICENSES).
+//                It has no version of its own.
+def BUNDLED = [
+        [
+                // FlatBuffers (github.com/google/flatbuffers), which emoji2 reads the emoji font's
+                // metadata with, moved into emoji2's own package. emoji2 1.3 has it in
+                // libs/repackaged.jar, and later versions have it among their own classes.
+                carrier    : 'androidx.emoji2:emoji2',
+                packagePath: 'androidx/emoji2/text/flatbuffer/',
+                name       : 'FlatBuffers (bundled in androidx.emoji2)',
+                coordinates: 'com.google.flatbuffers:flatbuffers-java',
+                licenses   : ['Apache-2.0'],
+        ],
+]
 
 // "http://www.apache.org/licenses/LICENSE-2.0.txt" and "https://apache.org/licenses/LICENSE-2.0"
 // are the same licence
@@ -87,37 +114,77 @@ def isNotice = { String entry ->
     return atTheTopOrInMetaInf && path.contains('NOTICE') && !path.endsWith('/') && !path.endsWith('.CLASS')
 }
 
-// What is in a .jar or .aar that the About screen cannot account for:
+// What is in a .jar or .aar that its POM does not declare:
 //   notices:      its NOTICE files, also those in the jars inside an .aar
-//   embeddedJars: the jars an .aar bundles under libs/, which are someone's code without a POM
-def unaccountedIn = { File archive ->
+//   embeddedJars: the jars an .aar bundles under libs/ that are not, as a whole, code from
+//                 `known`: someone's code without a POM
+//   bundled:      the entries of `known` whose code is in it
+// known: the entries of BUNDLED for this library
+def unaccountedIn = { File archive, List known ->
     def notices = []
     def embeddedJars = []
+    def bundled = []
     new ZipFile(archive).withCloseable { zip ->
         zip.entries().each { entry ->
             if (isNotice(entry.name)) {
                 notices << entry.name
             }
             def embedded = entry.name ==~ /libs\/.*\.jar/
-            if (embedded) {
-                embeddedJars << entry.name
-            }
             if (embedded || entry.name == 'classes.jar') {
+                def files = []
                 new ZipInputStream(zip.getInputStream(entry)).withCloseable { jar ->
                     for (def inner = jar.nextEntry; inner != null; inner = jar.nextEntry) {
                         if (isNotice(inner.name)) {
                             notices << "${entry.name}!/${inner.name}"
                         }
+                        if (!inner.directory) {
+                            files << inner.name
+                        }
+                    }
+                }
+                def found = known.findAll { code ->
+                    files.any { it.startsWith(code.packagePath) && it.endsWith('.class') }
+                }
+                bundled.addAll(found)
+                if (embedded) {
+                    // Every file in the jar has to be in a package that is known
+                    def others = files.findAll { file ->
+                        file != 'META-INF/MANIFEST.MF' && !known.any { file.startsWith(it.packagePath) }
+                    }
+                    if (found.isEmpty() || !others.isEmpty()) {
+                        embeddedJars << (others.isEmpty() ? entry.name : "${entry.name} (with ${others.first()} in it)")
                     }
                 }
             }
         }
     }
-    return [notices: notices, embeddedJars: embeddedJars]
+    return [notices: notices, embeddedJars: embeddedJars, bundled: bundled.unique()]
 }
 
-// One entry per library with a file on the classpath, sorted by coordinates. The app's own
-// modules (libraries/timecalc) are not libraries: the app's licence covers them.
+// The entries of BUNDLED whose code is in a library's file. Fails for what the About screen
+// cannot account for.
+//   library:     what to call the library in a message
+//   coordinates: its group:module
+def bundledIn = { String library, String coordinates, File archive ->
+    def unaccounted = unaccountedIn(archive, BUNDLED.findAll { it.carrier == coordinates })
+    if (!unaccounted.notices.isEmpty()) {
+        // Apache-2.0 section 4(d): a NOTICE file's attributions go wherever the licence is shown
+        throw new GradleException("${library} ships a NOTICE file " +
+                "(${unaccounted.notices.join(', ')}), and its licence may ask for that text to be shown with " +
+                "the licence. The About screen cannot show one yet: add that before shipping this library. " +
+                "See mytime/oss-licenses.gradle.")
+    }
+    if (!unaccounted.embeddedJars.isEmpty()) {
+        throw new GradleException("${library} bundles ${unaccounted.embeddedJars.join(', ')}: " +
+                "code with no POM to say whose it is or under which licence, so the About screen cannot list " +
+                "it. Find that out before shipping this library. See mytime/oss-licenses.gradle.")
+    }
+    return unaccounted.bundled
+}
+
+// One entry per library with a file on the classpath, and one for each entry of BUNDLED that
+// is in one of them, sorted by coordinates. The app's own modules (libraries/timecalc) are not
+// libraries: the app's licence covers them.
 def componentsOn = { Configuration runtimeClasspath ->
     def artifacts = runtimeClasspath.incoming.artifacts.artifacts
             .findAll { !(it.id.componentIdentifier instanceof ProjectComponentIdentifier) }
@@ -129,22 +196,11 @@ def componentsOn = { Configuration runtimeClasspath ->
                     "list it. Depend on a published module instead, or teach mytime/oss-licenses.gradle about it.")
         }
     }
-    artifacts.each { artifact ->
-        def unaccounted = unaccountedIn(artifact.file)
-        if (!unaccounted.notices.isEmpty()) {
-            // Apache-2.0 section 4(d): a NOTICE file's attributions go wherever the licence is shown
-            throw new GradleException("${artifact.id.componentIdentifier} ships a NOTICE file " +
-                    "(${unaccounted.notices.join(', ')}), and its licence may ask for that text to be shown with " +
-                    "the licence. The About screen cannot show one yet: add that before shipping this library. " +
-                    "See mytime/oss-licenses.gradle.")
-        }
-        if (!unaccounted.embeddedJars.isEmpty()) {
-            throw new GradleException("${artifact.id.componentIdentifier} bundles ${unaccounted.embeddedJars.join(', ')}: " +
-                    "code with no POM to say whose it is or under which licence, so the About screen cannot list " +
-                    "it. Find that out before shipping this library. See mytime/oss-licenses.gradle.")
-        }
-    }
-    return artifacts.collect { it.id.componentIdentifier }.unique().collect { id ->
+    def bundled = artifacts.collectMany { artifact ->
+        def id = artifact.id.componentIdentifier
+        bundledIn(id.toString(), "${id.group}:${id.module}".toString(), artifact.file)
+    }.unique().collect { [name: it.name, coordinates: it.coordinates, version: '', licenses: it.licenses] }
+    def libraries = artifacts.collect { it.id.componentIdentifier }.unique().collect { id ->
         def coordinates = "${id.group}:${id.module}"
         def pom = pomOf(id.group, id.module, id.version)
         def declared = licensesIn(pom, 5)
@@ -169,7 +225,8 @@ def componentsOn = { Configuration runtimeClasspath ->
                 version    : id.version,
                 licenses   : licenseIds,
         ]
-    }.sort { it.coordinates }
+    }
+    return (libraries + bundled).sort { it.coordinates }
 }
 
 abstract class GenerateOssLicenses extends DefaultTask {
@@ -222,3 +279,104 @@ androidComponents {
         }
     }
 }
+
+// The rules for what a library has inside it, tried on archives made for the purpose: nothing
+// on the real classpath breaks them, so the real classpath cannot show that they hold.
+tasks.register('checkOssLicenseRules') {
+    group = 'verification'
+    description = 'Checks what the open-source licence list accepts and refuses inside a library'
+    def directory = layout.buildDirectory.dir('tmp/checkOssLicenseRules')
+    // No inputs or outputs: it always runs, and takes no time
+    doLast {
+        def zipOf
+        zipOf = { Map entries ->
+            def bytes = new ByteArrayOutputStream()
+            new ZipOutputStream(bytes).withCloseable { zip ->
+                entries.each { name, content ->
+                    zip.putNextEntry(new ZipEntry(name))
+                    zip.write(content instanceof Map ? zipOf(content) : (content as String).getBytes('UTF-8'))
+                    zip.closeEntry()
+                }
+            }
+            return bytes.toByteArray()
+        }
+        def count = 0
+        // The names of the BUNDLED entries found in an .aar with these entries (a Map is a jar)
+        def found = { String coordinates, Map entries ->
+            def aar = new File(directory.get().asFile, "${++count}.aar")
+            aar.parentFile.mkdirs()
+            aar.bytes = zipOf(entries)
+            return bundledIn(coordinates, coordinates, aar).collect { it.name }
+        }
+        def refused = { String because, String coordinates, Map entries ->
+            try {
+                def names = found(coordinates, entries)
+                throw new AssertionError("Not refused: ${coordinates} with ${entries} (found ${names})" as Object)
+            } catch (GradleException refusal) {
+                if (!refusal.message.contains(because)) {
+                    throw new AssertionError("${coordinates} with ${entries} was refused, but not for " +
+                            "\"${because}\": ${refusal.message}" as Object)
+                }
+            }
+        }
+        def expect = { List expected, List actual ->
+            if (expected != actual) {
+                throw new AssertionError("Expected ${expected}, but found ${actual}" as Object)
+            }
+        }
+        def emoji2 = 'androidx.emoji2:emoji2'
+        def flatBuffers = ['FlatBuffers (bundled in androidx.emoji2)']
+        def own = ['androidx/emoji2/text/EmojiCompat.class': '']
+        def flatBuffersClass = ['androidx/emoji2/text/flatbuffer/Table.class': '']
+
+        // FlatBuffers in emoji2 is listed, wherever that version of emoji2 has it
+        expect(flatBuffers, found(emoji2, ['classes.jar': own, 'libs/repackaged.jar': flatBuffersClass]))
+        expect(flatBuffers, found(emoji2, ['classes.jar': own + flatBuffersClass]))
+        expect(flatBuffers, found(emoji2, [
+                'classes.jar'        : own,
+                'libs/repackaged.jar': ['META-INF/MANIFEST.MF': '', 'androidx/emoji2/text/flatbuffer/': ''] +
+                        flatBuffersClass,
+        ]))
+        // And not listed for an emoji2 that has none of it, or for a library that has none
+        expect([], found(emoji2, ['classes.jar': own]))
+        expect([], found(emoji2, ['classes.jar': own + ['androidx/emoji2/text/flatbuffer/schema.txt': '']]))
+        expect([], found('com.example:library', ['classes.jar': ['com/example/Library.class': '']]))
+
+        // Anything else in a jar that emoji2 bundles is still code nobody has looked into
+        refused('with com/example/Other.class in it', emoji2, [
+                'classes.jar'        : own,
+                'libs/repackaged.jar': flatBuffersClass + ['com/example/Other.class': ''],
+        ])
+        refused('with androidx/emoji2/text/flatbufferx/Table.class in it', emoji2,
+                ['classes.jar': own, 'libs/repackaged.jar': ['androidx/emoji2/text/flatbufferx/Table.class': '']])
+        refused('with native/libother.so in it', emoji2,
+                ['classes.jar': own, 'libs/repackaged.jar': flatBuffersClass + ['native/libother.so': '']])
+        refused('with META-INF/services/com.example.Other in it', emoji2, [
+                'classes.jar'        : own,
+                'libs/repackaged.jar': flatBuffersClass + ['META-INF/services/com.example.Other': ''],
+        ])
+        refused('bundles libs/other.jar', emoji2, [
+                'classes.jar'        : own,
+                'libs/repackaged.jar': flatBuffersClass,
+                'libs/other.jar'     : ['com/example/Other.class': ''],
+        ])
+        refused('bundles libs/empty.jar', emoji2, ['classes.jar': own, 'libs/empty.jar': [:]])
+        // As is a jar that any other library bundles, whatever is in it
+        refused('bundles libs/repackaged.jar', 'com.example:library',
+                ['classes.jar': own, 'libs/repackaged.jar': flatBuffersClass])
+        refused('bundles libs/repackaged.jar', 'androidx.emoji2:emoji2-views',
+                ['classes.jar': own, 'libs/repackaged.jar': flatBuffersClass])
+        // FlatBuffers among another library's own classes is not what was looked into, so it is
+        // not listed as if it were. (Nothing finds code a library has copied into itself.)
+        expect([], found('com.example:library', ['classes.jar': own + flatBuffersClass]))
+
+        // A NOTICE file is refused wherever it is
+        refused('ships a NOTICE file (libs/repackaged.jar!/META-INF/NOTICE)', emoji2,
+                ['classes.jar': own, 'libs/repackaged.jar': flatBuffersClass + ['META-INF/NOTICE': '']])
+        refused('ships a NOTICE file (classes.jar!/NOTICE.txt)', emoji2,
+                ['classes.jar': own + flatBuffersClass + ['NOTICE.txt': '']])
+        refused('ships a NOTICE file (META-INF/NOTICE)', 'com.example:library',
+                ['classes.jar': own, 'META-INF/NOTICE': ''])
+    }
+}
+tasks.named('check') { dependsOn 'checkOssLicenseRules' }

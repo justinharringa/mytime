@@ -11,7 +11,6 @@ import static org.junit.Assert.assertTrue;
 import static org.robolectric.Shadows.shadowOf;
 
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.app.Application;
 import android.content.ContentResolver;
 import android.content.Context;
@@ -19,10 +18,6 @@ import android.content.Intent;
 import android.content.UriPermission;
 import android.net.Uri;
 import android.os.Looper;
-import android.view.Menu;
-import android.view.MenuItem;
-import android.widget.ListAdapter;
-import android.widget.ListView;
 
 import androidx.lifecycle.Lifecycle;
 import androidx.test.core.app.ActivityScenario;
@@ -30,7 +25,10 @@ import androidx.test.core.app.ApplicationProvider;
 
 import com.harringa.mytime.repository.CheckInContentProvider;
 import com.harringa.mytime.testing.Documents;
+import com.harringa.mytime.testing.Message;
+import com.harringa.mytime.testing.Node;
 import com.harringa.mytime.testing.ResetCheckInContentProviderRule;
+import com.harringa.mytime.testing.Screen;
 import com.harringa.mytime.testing.TimeZoneRule;
 import com.harringa.mytime.transfer.TransferOutcome;
 import com.harringa.mytime.transfer.TransferOutcomes;
@@ -41,7 +39,6 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.shadows.ShadowActivity;
-import org.robolectric.shadows.ShadowAlertDialog;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -50,10 +47,11 @@ import java.lang.reflect.Field;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.List;
 import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
 /** Export and import, from the menu to the message, with the system's file picker acted out. */
@@ -61,6 +59,10 @@ import java.util.concurrent.atomic.AtomicReference;
 public class MyTimeMainActivityTransferTest {
 
     private static final Uri DOCUMENT = Uri.parse("content://com.example.documents/document/7");
+
+    // The menu's items, by what they say
+    static final String EXPORT = "Export check-ins";
+    static final String IMPORT = "Import check-ins";
 
     private static final String HEADER = "mytime-check-ins-v1\r\n";
 
@@ -73,6 +75,9 @@ public class MyTimeMainActivityTransferTest {
     // Five hours behind UTC in winter
     @Rule
     public final TimeZoneRule timeZone = new TimeZoneRule("America/New_York");
+
+    @Rule
+    public final Screen screen = new Screen();
 
     private final Context context = ApplicationProvider.getApplicationContext();
     private CheckInContentProvider provider;
@@ -89,32 +94,28 @@ public class MyTimeMainActivityTransferTest {
     @Test
     public void menuOffersExportThenImportThenAbout() {
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
-            scenario.onActivity(activity -> {
-                Menu menu = shadowOf(activity).getOptionsMenu();
-                assertEquals(3, menu.size());
-                assertEquals(R.id.action_export, menu.getItem(0).getItemId());
-                assertEquals(R.id.action_import, menu.getItem(1).getItemId());
-                assertEquals(R.id.action_about, menu.getItem(2).getItemId());
-            });
+            final List<String> items = new ArrayList<>();
+            for (Node item : screen.openMenu()) {
+                items.add(item.text());
+            }
+
+            assertEquals(List.of(EXPORT, IMPORT, "About"), items);
         }
     }
 
     @Test
     public void exportAndImportAreAnnouncedByTheirTitles() {
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
-            scenario.onActivity(activity -> {
-                Menu menu = shadowOf(activity).getOptionsMenu();
-                MenuItem export = menu.findItem(R.id.action_export);
-                MenuItem importItem = menu.findItem(R.id.action_import);
-                // TalkBack reads a menu item's title
-                assertEquals("Export check-ins", export.getTitle().toString());
-                assertEquals("Import check-ins", importItem.getTitle().toString());
-                for (MenuItem item : Arrays.asList(export, importItem)) {
-                    assertNull(item.getContentDescription());
-                    assertTrue(item.isVisible());
-                    assertTrue(item.isEnabled());
-                }
-            });
+            final List<Node> menu = screen.openMenu();
+
+            // TalkBack reads a menu item's text
+            assertEquals("Export check-ins", menu.get(0).text());
+            assertEquals("Import check-ins", menu.get(1).text());
+            for (Node item : menu) {
+                assertNull(item.contentDescription());
+                assertTrue(item.isEnabled());
+                assertTrue(item.canBeClicked());
+            }
         }
     }
 
@@ -127,7 +128,7 @@ public class MyTimeMainActivityTransferTest {
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
             final LocalDate dayBefore = LocalDate.now();
 
-            final Intent picker = choose(scenario, R.id.action_export).intent;
+            final Intent picker = choose(screen, scenario, EXPORT).intent;
 
             assertEquals(Intent.ACTION_CREATE_DOCUMENT, picker.getAction());
             assertEquals("text/csv", picker.getType());
@@ -149,7 +150,7 @@ public class MyTimeMainActivityTransferTest {
     @Test
     public void importAsksTheSystemForADocumentToOpen() {
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
-            final Intent picker = choose(scenario, R.id.action_import).intent;
+            final Intent picker = choose(screen, scenario, IMPORT).intent;
 
             assertEquals(Intent.ACTION_OPEN_DOCUMENT, picker.getAction());
             assertTrue(picker.hasCategory(Intent.CATEGORY_OPENABLE));
@@ -181,11 +182,11 @@ public class MyTimeMainActivityTransferTest {
     public void exportWritesTheCheckInsToTheChosenDocumentAndSaysHowMany() {
         final ByteArrayOutputStream document = Documents.writable(context, DOCUMENT);
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
-            returnFromPicker(scenario, choose(scenario, R.id.action_export), DOCUMENT);
+            returnFromPicker(scenario, choose(screen, scenario, EXPORT), DOCUMENT);
 
-            final AlertDialog message = waitForMessage();
-            assertEquals("Export check-ins", shadowOf(message).getTitle().toString());
-            assertEquals("Exported 2 check-ins", shadowOf(message).getMessage().toString());
+            final Message message = waitForMessage(screen);
+            assertEquals("Export check-ins", message.title().text());
+            assertEquals("Exported 2 check-ins", message.text());
             assertEquals(
                     export("2026-01-05T09:00-05:00", "2026-01-05T17:00-05:00"),
                     new String(document.toByteArray(), StandardCharsets.UTF_8));
@@ -198,14 +199,15 @@ public class MyTimeMainActivityTransferTest {
         final ByteArrayOutputStream document = new ByteArrayOutputStream();
         shadowOf(context.getContentResolver()).registerOutputStream(DOCUMENT, document);
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
-            final ShadowActivity.IntentForResult picker = choose(scenario, R.id.action_export);
-            forgetTheList(scenario);
+            final ShadowActivity.IntentForResult picker = choose(screen, scenario, EXPORT);
+            final Object listBefore = listOf(scenario);
 
             returnFromPicker(scenario, picker, null);
 
             // Loaded after anything the result would have started
-            waitForListRows(scenario, 1);
-            assertNull(ShadowAlertDialog.getLatestAlertDialog());
+            waitForTheListToBeReadAgain(scenario, listBefore);
+            waitForListRows(1);
+            assertNull(screen.latestMessage());
             assertEquals(0, document.size());
         }
     }
@@ -221,15 +223,15 @@ public class MyTimeMainActivityTransferTest {
                         (export("2026-01-05T09:00-05:00", "2026-01-05T17:00-05:00") + "2020-01-01T09:00-05:00\r\n")
                                 .getBytes(StandardCharsets.UTF_8)));
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
-            returnFromPicker(scenario, choose(scenario, R.id.action_export), DOCUMENT);
+            returnFromPicker(scenario, choose(screen, scenario, EXPORT), DOCUMENT);
 
-            final AlertDialog message = waitForMessage();
-            assertEquals("Export check-ins", shadowOf(message).getTitle().toString());
+            final Message message = waitForMessage(screen);
+            assertEquals("Export check-ins", message.title().text());
             assertEquals(
                     "The check-ins were written to the file, but My Time could not import that file again, so do"
                             + " not rely on it. Line 5 comes after the last line of the export. A file can hold"
                             + " one export only.",
-                    shadowOf(message).getMessage().toString());
+                    message.text());
         }
     }
 
@@ -241,12 +243,12 @@ public class MyTimeMainActivityTransferTest {
                 DOCUMENT,
                 () -> new ByteArrayInputStream((HEADER + "2026-01-05T09:00-05:00\r\n").getBytes(StandardCharsets.UTF_8)));
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
-            returnFromPicker(scenario, choose(scenario, R.id.action_export), DOCUMENT);
+            returnFromPicker(scenario, choose(screen, scenario, EXPORT), DOCUMENT);
 
             assertEquals(
                     "Exported 2 check-ins, but read back just now, the file did not hold them all yet. If the file"
                             + " is on a cloud drive, it may still be uploading. If it is not, do not rely on it.",
-                    shadowOf(waitForMessage()).getMessage().toString());
+                    waitForMessage(screen).text());
         }
     }
 
@@ -259,14 +261,14 @@ public class MyTimeMainActivityTransferTest {
             }
         });
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
-            returnFromPicker(scenario, choose(scenario, R.id.action_export), DOCUMENT);
+            returnFromPicker(scenario, choose(screen, scenario, EXPORT), DOCUMENT);
 
-            final AlertDialog message = waitForMessage();
-            assertEquals("Export check-ins", shadowOf(message).getTitle().toString());
+            final Message message = waitForMessage(screen);
+            assertEquals("Export check-ins", message.title().text());
             assertEquals(
                     "The check-ins could not be written to the file. The file may be empty or incomplete, so do"
                             + " not rely on it. Export again.",
-                    shadowOf(message).getMessage().toString());
+                    message.text());
         }
     }
 
@@ -276,18 +278,18 @@ public class MyTimeMainActivityTransferTest {
     public void importAddsTheNewCheckInsListsThemAndSaysHowMany() {
         registerFile(export("2026-01-05T09:00-05:00", "2026-01-06T09:00-05:00", "2026-01-07T09:00-05:00"));
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
-            waitForListRows(scenario, 1);
+            waitForListRows(1);
 
-            returnFromPicker(scenario, choose(scenario, R.id.action_import), DOCUMENT);
+            returnFromPicker(scenario, choose(screen, scenario, IMPORT), DOCUMENT);
 
-            final AlertDialog message = waitForMessage();
-            assertEquals("Import check-ins", shadowOf(message).getTitle().toString());
-            assertEquals("Imported 2 check-ins and skipped 1 that was saved already", shadowOf(message).getMessage().toString());
+            final Message message = waitForMessage(screen);
+            assertEquals("Import check-ins", message.title().text());
+            assertEquals("Imported 2 check-ins and skipped 1 that was saved already", message.text());
             assertEquals(
                     Arrays.asList(NINE_AM.plusDays(2), NINE_AM.plusDays(1), FIVE_PM, NINE_AM),
                     provider.getAll());
             // The list shows the two new days without the user having to do anything
-            waitForListRows(scenario, 3);
+            waitForListRows(3);
         }
     }
 
@@ -297,15 +299,15 @@ public class MyTimeMainActivityTransferTest {
     public void importOfCheckInsThatAreAllSavedSaysNothingWasAdded() {
         registerFile(export("2026-01-05T09:00-05:00", "2026-01-05T17:00-05:00"));
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
-            waitForListRows(scenario, 1);
+            waitForListRows(1);
 
-            returnFromPicker(scenario, choose(scenario, R.id.action_import), DOCUMENT);
+            returnFromPicker(scenario, choose(screen, scenario, IMPORT), DOCUMENT);
 
-            final AlertDialog message = waitForMessage();
-            assertEquals("Import check-ins", shadowOf(message).getTitle().toString());
+            final Message message = waitForMessage(screen);
+            assertEquals("Import check-ins", message.title().text());
             assertEquals(
                     "All 2 check-ins in the file are saved already, so nothing was added.",
-                    shadowOf(message).getMessage().toString());
+                    message.text());
             assertEquals(Arrays.asList(FIVE_PM, NINE_AM), provider.getAll());
         }
     }
@@ -317,15 +319,16 @@ public class MyTimeMainActivityTransferTest {
         final CountDownLatch fileIsThere = new CountDownLatch(1);
         registerFileThatWaitsFor(fileIsThere, export("2026-01-06T09:00-05:00"));
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
-            final ShadowActivity.IntentForResult picker = choose(scenario, R.id.action_import);
-            forgetTheList(scenario);
+            final ShadowActivity.IntentForResult picker = choose(screen, scenario, IMPORT);
+            final Object listBefore = listOf(scenario);
             returnFromPicker(scenario, picker, DOCUMENT);
-            waitForListRows(scenario, 1);
+            waitForTheListToBeReadAgain(scenario, listBefore);
+            waitForListRows(1);
 
             fileIsThere.countDown();
 
-            waitForMessage();
-            waitForListRows(scenario, 2);
+            waitForMessage(screen);
+            waitForListRows(2);
         } finally {
             fileIsThere.countDown();
         }
@@ -338,20 +341,20 @@ public class MyTimeMainActivityTransferTest {
         final CountDownLatch fileIsThere = new CountDownLatch(1);
         registerFileThatWaitsFor(fileIsThere, export("2026-01-06T09:00-05:00"));
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
-            returnFromPicker(scenario, choose(scenario, R.id.action_import), DOCUMENT);
-            waitForListRows(scenario, 1);
+            returnFromPicker(scenario, choose(screen, scenario, IMPORT), DOCUMENT);
+            waitForListRows(1);
 
-            scenario.onActivity(activity -> activity.findViewById(R.id.checkIn).performClick());
+            screen.button("Check In").click();
 
             waitUntil("the check-in to be saved", () -> provider.getAll().size() == 3);
-            waitForListRows(scenario, 2);
-            assertNull(ShadowAlertDialog.getLatestAlertDialog());
+            waitForListRows(2);
+            assertNull(screen.latestMessage());
 
             // And the import still goes in when its file arrives
             fileIsThere.countDown();
             assertEquals(
                     "Imported 1 check-in",
-                    shadowOf(waitForMessage()).getMessage().toString());
+                    waitForMessage(screen).text());
             assertEquals(4, provider.getAll().size());
         } finally {
             fileIsThere.countDown();
@@ -362,14 +365,15 @@ public class MyTimeMainActivityTransferTest {
     public void backingOutOfTheImportPickerChangesNothingAndSaysNothing() {
         registerFile(export("2026-01-06T09:00"));
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
-            final ShadowActivity.IntentForResult picker = choose(scenario, R.id.action_import);
-            forgetTheList(scenario);
+            final ShadowActivity.IntentForResult picker = choose(screen, scenario, IMPORT);
+            final Object listBefore = listOf(scenario);
 
             returnFromPicker(scenario, picker, null);
 
             // Loaded after anything the result would have started
-            waitForListRows(scenario, 1);
-            assertNull(ShadowAlertDialog.getLatestAlertDialog());
+            waitForTheListToBeReadAgain(scenario, listBefore);
+            waitForListRows(1);
+            assertNull(screen.latestMessage());
             assertEquals(Arrays.asList(FIVE_PM, NINE_AM), provider.getAll());
         }
     }
@@ -378,14 +382,14 @@ public class MyTimeMainActivityTransferTest {
     public void aFileWithALineThatIsNotACheckInChangesNothingAndNamesTheLine() {
         registerFile(HEADER + "2026-01-06T09:00\r\n2026-01-06T17:00\r\nlunch\r\n2026-01-07T09:00\r\n");
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
-            returnFromPicker(scenario, choose(scenario, R.id.action_import), DOCUMENT);
+            returnFromPicker(scenario, choose(screen, scenario, IMPORT), DOCUMENT);
 
-            final AlertDialog message = waitForMessage();
-            assertEquals("Import check-ins", shadowOf(message).getTitle().toString());
+            final Message message = waitForMessage(screen);
+            assertEquals("Import check-ins", message.title().text());
             assertEquals(
                     "Line 4 is not a check-in time: lunch. A check-in time looks like 2026-01-05T09:00-05:00."
                             + " Nothing was imported, and your check-ins are unchanged.",
-                    shadowOf(message).getMessage().toString());
+                    message.text());
             assertEquals(Arrays.asList(FIVE_PM, NINE_AM), provider.getAll());
         }
     }
@@ -394,12 +398,12 @@ public class MyTimeMainActivityTransferTest {
     public void aFileThatIsNotAnExportChangesNothingAndSaysSo() {
         registerFile("Date,Hours\r\n2026-01-06,8\r\n");
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
-            returnFromPicker(scenario, choose(scenario, R.id.action_import), DOCUMENT);
+            returnFromPicker(scenario, choose(screen, scenario, IMPORT), DOCUMENT);
 
             assertEquals(
                     "This is not a file exported from My Time. Line 1 should read mytime-check-ins-v1."
                             + " Nothing was imported, and your check-ins are unchanged.",
-                    shadowOf(waitForMessage()).getMessage().toString());
+                    waitForMessage(screen).text());
             assertEquals(Arrays.asList(FIVE_PM, NINE_AM), provider.getAll());
         }
     }
@@ -409,12 +413,12 @@ public class MyTimeMainActivityTransferTest {
     public void aFileThatWasCutShortChangesNothingAndSaysSo() {
         registerFile(HEADER + "2026-01-06T09:00-05:00\r\n2026-01-06T17:00-05:00\r\n");
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
-            returnFromPicker(scenario, choose(scenario, R.id.action_import), DOCUMENT);
+            returnFromPicker(scenario, choose(screen, scenario, IMPORT), DOCUMENT);
 
             assertEquals(
                     "The file stops after line 3, before the last line of an export, so part of it is missing."
                             + " Nothing was imported, and your check-ins are unchanged.",
-                    shadowOf(waitForMessage()).getMessage().toString());
+                    waitForMessage(screen).text());
             assertEquals(Arrays.asList(FIVE_PM, NINE_AM), provider.getAll());
         }
     }
@@ -425,12 +429,12 @@ public class MyTimeMainActivityTransferTest {
     public void aFileCutInTheMiddleOfALineChangesNothingAndSaysItWasCutShort() {
         registerFile(HEADER + "2026-12-21T00:02-08:00\r\n2026-12-21T12:02-08:00\r\n2026-12-21T14");
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
-            returnFromPicker(scenario, choose(scenario, R.id.action_import), DOCUMENT);
+            returnFromPicker(scenario, choose(screen, scenario, IMPORT), DOCUMENT);
 
             assertEquals(
                     "The file stops after line 3, before the last line of an export, so part of it is missing."
                             + " Nothing was imported, and your check-ins are unchanged.",
-                    shadowOf(waitForMessage()).getMessage().toString());
+                    waitForMessage(screen).text());
             assertEquals(Arrays.asList(FIVE_PM, NINE_AM), provider.getAll());
         }
     }
@@ -439,11 +443,11 @@ public class MyTimeMainActivityTransferTest {
     public void anEmptyFileChangesNothingAndSaysSo() {
         registerFile("");
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
-            returnFromPicker(scenario, choose(scenario, R.id.action_import), DOCUMENT);
+            returnFromPicker(scenario, choose(screen, scenario, IMPORT), DOCUMENT);
 
             assertEquals(
                     "The file is empty. Nothing was imported, and your check-ins are unchanged.",
-                    shadowOf(waitForMessage()).getMessage().toString());
+                    waitForMessage(screen).text());
             assertEquals(Arrays.asList(FIVE_PM, NINE_AM), provider.getAll());
         }
     }
@@ -453,14 +457,14 @@ public class MyTimeMainActivityTransferTest {
     public void aPickerThatDoesNotStopTheAppWorksTheSame() {
         registerFile(export("2026-01-06T09:00"));
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
-            final ShadowActivity.IntentForResult picker = choose(scenario, R.id.action_import);
+            final ShadowActivity.IntentForResult picker = choose(screen, scenario, IMPORT);
             scenario.moveToState(Lifecycle.State.STARTED);
             deliver(scenario, picker, DOCUMENT);
             scenario.moveToState(Lifecycle.State.RESUMED);
 
             assertEquals(
                     "Imported 1 check-in",
-                    shadowOf(waitForMessage()).getMessage().toString());
+                    waitForMessage(screen).text());
         }
     }
 
@@ -470,20 +474,19 @@ public class MyTimeMainActivityTransferTest {
     public void theMessageGoesAwayWithOk() {
         registerFile(export());
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
-            returnFromPicker(scenario, choose(scenario, R.id.action_import), DOCUMENT);
-            final AlertDialog message = waitForMessage();
+            returnFromPicker(scenario, choose(screen, scenario, IMPORT), DOCUMENT);
+            final Message message = waitForMessage(screen);
             assertEquals(
                     "The file has no check-ins in it, so there was nothing to import.",
-                    shadowOf(message).getMessage().toString());
+                    message.text());
 
-            scenario.onActivity(activity -> message.getButton(AlertDialog.BUTTON_POSITIVE).performClick());
-            shadowOf(Looper.getMainLooper()).idle();
+            message.ok();
 
             assertFalse(message.isShowing());
             // And stays away
             scenario.recreate();
             shadowOf(Looper.getMainLooper()).idle();
-            assertFalse(ShadowAlertDialog.getLatestAlertDialog().isShowing());
+            assertFalse(screen.latestMessage().isShowing());
         }
     }
 
@@ -493,18 +496,16 @@ public class MyTimeMainActivityTransferTest {
     public void aTapBesideTheMessageDoesNotDismissIt() {
         registerFile(export());
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
-            returnFromPicker(scenario, choose(scenario, R.id.action_import), DOCUMENT);
-            final AlertDialog message = waitForMessage();
+            returnFromPicker(scenario, choose(screen, scenario, IMPORT), DOCUMENT);
+            final Message message = waitForMessage(screen);
 
-            assertFalse(shadowOf(message).isCancelableOnTouchOutside());
+            assertFalse(message.goesOnATapBeside());
             // Back still closes it
-            assertTrue(shadowOf(message).isCancelable());
-            scenario.onActivity(activity -> message.cancel());
-            shadowOf(Looper.getMainLooper()).idle();
+            message.back();
             assertFalse(message.isShowing());
             scenario.recreate();
             shadowOf(Looper.getMainLooper()).idle();
-            assertFalse(ShadowAlertDialog.getLatestAlertDialog().isShowing());
+            assertFalse(screen.latestMessage().isShowing());
         }
     }
 
@@ -513,34 +514,33 @@ public class MyTimeMainActivityTransferTest {
     public void theMessageIsStillThereAfterTheActivityIsRecreated() {
         registerFile(export("2026-01-06T09:00"));
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
-            returnFromPicker(scenario, choose(scenario, R.id.action_import), DOCUMENT);
-            final AlertDialog message = waitForMessage();
+            returnFromPicker(scenario, choose(screen, scenario, IMPORT), DOCUMENT);
+            final Message message = waitForMessage(screen);
 
             scenario.recreate();
             shadowOf(Looper.getMainLooper()).idle();
 
             // The old activity's dialog went with it
             assertFalse(message.isShowing());
-            final AlertDialog shownAgain = ShadowAlertDialog.getLatestAlertDialog();
+            final Message shownAgain = screen.latestMessage();
             assertNotSame(message, shownAgain);
             assertTrue(shownAgain.isShowing());
-            assertEquals("Import check-ins", shadowOf(shownAgain).getTitle().toString());
-            assertEquals("Imported 1 check-in", shadowOf(shownAgain).getMessage().toString());
+            assertEquals("Import check-ins", shownAgain.title().text());
+            assertEquals("Imported 1 check-in", shownAgain.text());
 
             // However often
             scenario.recreate();
             shadowOf(Looper.getMainLooper()).idle();
-            final AlertDialog shownOnceMore = ShadowAlertDialog.getLatestAlertDialog();
+            final Message shownOnceMore = screen.latestMessage();
             assertNotSame(shownAgain, shownOnceMore);
             assertFalse(shownAgain.isShowing());
             assertTrue(shownOnceMore.isShowing());
 
             // Until the user has read it
-            scenario.onActivity(activity -> shownOnceMore.getButton(AlertDialog.BUTTON_POSITIVE).performClick());
-            shadowOf(Looper.getMainLooper()).idle();
+            shownOnceMore.ok();
             scenario.recreate();
             shadowOf(Looper.getMainLooper()).idle();
-            assertFalse(ShadowAlertDialog.getLatestAlertDialog().isShowing());
+            assertFalse(screen.latestMessage().isShowing());
         }
     }
 
@@ -556,42 +556,40 @@ public class MyTimeMainActivityTransferTest {
         });
         registerFile(export("2026-01-06T09:00-05:00"));
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
-            returnFromPicker(scenario, choose(scenario, R.id.action_export), DOCUMENT);
-            final AlertDialog first = waitForMessage();
-            assertTrue(shadowOf(first).getMessage().toString().startsWith("The check-ins could not be written"));
+            returnFromPicker(scenario, choose(screen, scenario, EXPORT), DOCUMENT);
+            final Message first = waitForMessage(screen);
+            assertTrue(first.text().startsWith("The check-ins could not be written"));
 
-            returnFromPicker(scenario, choose(scenario, R.id.action_import), DOCUMENT);
+            returnFromPicker(scenario, choose(screen, scenario, IMPORT), DOCUMENT);
             final TransferOutcomes outcomes = TransferOutcomes.of((Application) context);
             waitUntil("the import to report", () -> outcomes.getUnseen().getValue().size() == 2);
             shadowOf(Looper.getMainLooper()).idle();
 
             // The import's message is in line behind it, also after a rotation
             assertTrue(first.isShowing());
-            assertEquals(first, ShadowAlertDialog.getLatestAlertDialog());
+            assertEquals(first, screen.latestMessage());
             scenario.recreate();
             shadowOf(Looper.getMainLooper()).idle();
-            final AlertDialog firstAgain = ShadowAlertDialog.getLatestAlertDialog();
+            final Message firstAgain = screen.latestMessage();
             assertTrue(firstAgain.isShowing());
-            assertEquals("Export check-ins", shadowOf(firstAgain).getTitle().toString());
-            assertTrue(shadowOf(firstAgain).getMessage().toString().startsWith("The check-ins could not be written"));
+            assertEquals("Export check-ins", firstAgain.title().text());
+            assertTrue(firstAgain.text().startsWith("The check-ins could not be written"));
 
-            scenario.onActivity(activity -> firstAgain.getButton(AlertDialog.BUTTON_POSITIVE).performClick());
-            shadowOf(Looper.getMainLooper()).idle();
+            firstAgain.ok();
 
-            final AlertDialog second = ShadowAlertDialog.getLatestAlertDialog();
+            final Message second = screen.latestMessage();
             assertNotSame(firstAgain, second);
             assertFalse(firstAgain.isShowing());
             assertTrue(second.isShowing());
-            assertEquals("Import check-ins", shadowOf(second).getTitle().toString());
-            assertEquals("Imported 1 check-in", shadowOf(second).getMessage().toString());
+            assertEquals("Import check-ins", second.title().text());
+            assertEquals("Imported 1 check-in", second.text());
 
             // And after that one, nothing is left
-            scenario.onActivity(activity -> second.getButton(AlertDialog.BUTTON_POSITIVE).performClick());
-            shadowOf(Looper.getMainLooper()).idle();
-            assertFalse(ShadowAlertDialog.getLatestAlertDialog().isShowing());
+            second.ok();
+            assertFalse(screen.latestMessage().isShowing());
             scenario.recreate();
             shadowOf(Looper.getMainLooper()).idle();
-            assertFalse(ShadowAlertDialog.getLatestAlertDialog().isShowing());
+            assertFalse(screen.latestMessage().isShowing());
         }
     }
 
@@ -604,45 +602,38 @@ public class MyTimeMainActivityTransferTest {
                 outcomes.add(new TransferOutcome.Exported(2));
                 outcomes.add(new TransferOutcome.Exported(2));
             });
-            final AlertDialog first = waitForMessage();
+            final Message first = waitForMessage(screen);
 
-            scenario.onActivity(activity -> first.getButton(AlertDialog.BUTTON_POSITIVE).performClick());
-            shadowOf(Looper.getMainLooper()).idle();
+            first.ok();
 
-            final AlertDialog second = ShadowAlertDialog.getLatestAlertDialog();
+            final Message second = screen.latestMessage();
             assertNotSame(first, second);
             assertTrue(second.isShowing());
-            assertEquals("Exported 2 check-ins", shadowOf(second).getMessage().toString());
-            scenario.onActivity(activity -> second.getButton(AlertDialog.BUTTON_POSITIVE).performClick());
-            shadowOf(Looper.getMainLooper()).idle();
-            assertFalse(ShadowAlertDialog.getLatestAlertDialog().isShowing());
+            assertEquals("Exported 2 check-ins", second.text());
+            second.ok();
+            assertFalse(screen.latestMessage().isShowing());
         }
     }
 
-    // A dialog reports that it has gone a moment after it went. The activity may have been
-    // rotated in that moment: the user did dismiss it, and the next in line is what the new
-    // activity shows.
+    // The phone is rotated right after OK: the user did read the message, and the next in line
+    // is what the new activity shows.
     @Test
-    public void aMessageDismissedJustBeforeARotationDoesNotComeBack() {
+    public void aMessageReadJustBeforeARotationDoesNotComeBack() {
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
             final TransferOutcomes outcomes = TransferOutcomes.of((Application) context);
             scenario.onActivity(activity -> {
                 outcomes.add(new TransferOutcome.Exported(2));
                 outcomes.add(new TransferOutcome.Imported(5, 0));
             });
-            final AlertDialog first = waitForMessage();
-            assertEquals("Exported 2 check-ins", shadowOf(first).getMessage().toString());
+            final Message first = waitForMessage(screen);
+            assertEquals("Exported 2 check-ins", first.text());
 
-            // Both before the main thread gets to anything else
-            scenario.onActivity(activity -> {
-                first.dismiss();
-                activity.recreate();
-            });
-            shadowOf(Looper.getMainLooper()).idle();
+            first.ok();
+            scenario.recreate();
 
-            final AlertDialog shown = ShadowAlertDialog.getLatestAlertDialog();
+            final Message shown = screen.latestMessage();
             assertTrue(shown.isShowing());
-            assertEquals("Imported 5 check-ins", shadowOf(shown).getMessage().toString());
+            assertEquals("Imported 5 check-ins", shown.text());
             assertEquals(1, outcomes.getUnseen().getValue().size());
         }
     }
@@ -654,7 +645,7 @@ public class MyTimeMainActivityTransferTest {
     public void aFileChosenWhileTheActivityWasRecreatedIsStillImported() {
         registerFile(export("2026-01-06T09:00"));
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
-            final ShadowActivity.IntentForResult picker = choose(scenario, R.id.action_import);
+            final ShadowActivity.IntentForResult picker = choose(screen, scenario, IMPORT);
             scenario.moveToState(Lifecycle.State.CREATED);
 
             scenario.recreate();
@@ -663,7 +654,7 @@ public class MyTimeMainActivityTransferTest {
 
             assertEquals(
                     "Imported 1 check-in",
-                    shadowOf(waitForMessage()).getMessage().toString());
+                    waitForMessage(screen).text());
             assertEquals(Arrays.asList(NINE_AM.plusDays(1), FIVE_PM, NINE_AM), provider.getAll());
         }
     }
@@ -675,17 +666,17 @@ public class MyTimeMainActivityTransferTest {
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
             final AtomicReference<Activity> first = new AtomicReference<>();
             scenario.onActivity(first::set);
-            returnFromPicker(scenario, choose(scenario, R.id.action_import), DOCUMENT);
+            returnFromPicker(scenario, choose(screen, scenario, IMPORT), DOCUMENT);
 
             scenario.recreate();
-            assertNull(ShadowAlertDialog.getLatestAlertDialog());
+            assertNull(screen.latestMessage());
             fileIsThere.countDown();
 
-            final AlertDialog message = waitForMessage();
-            assertEquals("Imported 1 check-in", shadowOf(message).getMessage().toString());
+            final Message message = waitForMessage(screen);
+            assertEquals("Imported 1 check-in", message.text());
             scenario.onActivity(activity -> assertNotSame(first.get(), activity));
             assertTrue(first.get().isDestroyed());
-            waitForListRows(scenario, 2);
+            waitForListRows(2);
         } finally {
             fileIsThere.countDown();
         }
@@ -700,14 +691,14 @@ public class MyTimeMainActivityTransferTest {
         registerFileThatWaitsFor(fileIsThere, export("2026-01-06T09:00-05:00"));
         try {
             try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
-                returnFromPicker(scenario, choose(scenario, R.id.action_import), DOCUMENT);
+                returnFromPicker(scenario, choose(screen, scenario, IMPORT), DOCUMENT);
             }
 
             fileIsThere.countDown();
 
             waitUntil("the import to finish", () -> provider.getAll().size() == 3);
             assertEquals(Arrays.asList(NINE_AM.plusDays(1), FIVE_PM, NINE_AM), provider.getAll());
-            assertNull(ShadowAlertDialog.getLatestAlertDialog());
+            assertNull(screen.latestMessage());
         } finally {
             fileIsThere.countDown();
         }
@@ -720,7 +711,7 @@ public class MyTimeMainActivityTransferTest {
         final CountDownLatch fileIsThere = new CountDownLatch(1);
         registerFileThatWaitsFor(fileIsThere, export("2026-01-06T09:00-05:00"));
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
-            returnFromPicker(scenario, choose(scenario, R.id.action_import), DOCUMENT);
+            returnFromPicker(scenario, choose(screen, scenario, IMPORT), DOCUMENT);
 
             scenario.onActivity(Activity::finish);
             fileIsThere.countDown();
@@ -728,7 +719,7 @@ public class MyTimeMainActivityTransferTest {
             final TransferOutcomes outcomes = TransferOutcomes.of((Application) context);
             waitUntil("the import to report", () -> outcomes.getUnseen().getValue().size() == 1);
             shadowOf(Looper.getMainLooper()).idle();
-            assertNull(ShadowAlertDialog.getLatestAlertDialog());
+            assertNull(screen.latestMessage());
             assertEquals(3, provider.getAll().size());
         } finally {
             fileIsThere.countDown();
@@ -737,7 +728,7 @@ public class MyTimeMainActivityTransferTest {
         try (ActivityScenario<MyTimeMainActivity> reopened = ActivityScenario.launch(MyTimeMainActivity.class)) {
             assertEquals(
                     "Imported 1 check-in",
-                    shadowOf(waitForMessage()).getMessage().toString());
+                    waitForMessage(screen).text());
         }
     }
 
@@ -750,20 +741,20 @@ public class MyTimeMainActivityTransferTest {
         registerFileThatWaitsFor(fileIsThere, export("2026-01-06T09:00-05:00"));
         try {
             try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
-                returnFromPicker(scenario, choose(scenario, R.id.action_import), DOCUMENT);
+                returnFromPicker(scenario, choose(screen, scenario, IMPORT), DOCUMENT);
             }
 
             try (ActivityScenario<MyTimeMainActivity> reopened = ActivityScenario.launch(MyTimeMainActivity.class)) {
-                waitForListRows(reopened, 1);
-                assertNull(ShadowAlertDialog.getLatestAlertDialog());
+                waitForListRows(1);
+                assertNull(screen.latestMessage());
 
                 fileIsThere.countDown();
 
-                final AlertDialog message = waitForMessage();
-                assertEquals("Import check-ins", shadowOf(message).getTitle().toString());
+                final Message message = waitForMessage(screen);
+                assertEquals("Import check-ins", message.title().text());
                 assertEquals(
-                        "Imported 1 check-in", shadowOf(message).getMessage().toString());
-                waitForListRows(reopened, 2);
+                        "Imported 1 check-in", message.text());
+                waitForListRows(2);
             }
         } finally {
             fileIsThere.countDown();
@@ -778,7 +769,7 @@ public class MyTimeMainActivityTransferTest {
         final ContentResolver contentResolver = context.getContentResolver();
         try {
             try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
-                returnFromPicker(scenario, choose(scenario, R.id.action_import), DOCUMENT);
+                returnFromPicker(scenario, choose(screen, scenario, IMPORT), DOCUMENT);
             }
 
             assertEquals(1, contentResolver.getPersistedUriPermissions().size());
@@ -803,14 +794,14 @@ public class MyTimeMainActivityTransferTest {
         registerFileThatWaitsFor(readBack, export("2026-01-05T09:00-05:00", "2026-01-05T17:00-05:00"));
         final ContentResolver contentResolver = context.getContentResolver();
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
-            returnFromPicker(scenario, choose(scenario, R.id.action_export), DOCUMENT);
+            returnFromPicker(scenario, choose(screen, scenario, EXPORT), DOCUMENT);
 
             final UriPermission access = contentResolver.getPersistedUriPermissions().get(0);
             assertTrue(access.isReadPermission());
             assertTrue(access.isWritePermission());
 
             readBack.countDown();
-            assertEquals("Exported 2 check-ins", shadowOf(waitForMessage()).getMessage().toString());
+            assertEquals("Exported 2 check-ins", waitForMessage(screen).text());
             waitUntil("the access to be given back", () -> contentResolver.getPersistedUriPermissions().isEmpty());
         } finally {
             readBack.countDown();
@@ -825,11 +816,11 @@ public class MyTimeMainActivityTransferTest {
         registerFileThatWaitsFor(fileIsThere, export("2026-01-06T09:00-05:00"));
         final ContentResolver contentResolver = context.getContentResolver();
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
-            returnFromPicker(scenario, choose(scenario, R.id.action_import), DOCUMENT);
-            for (int menuItem : new int[] {R.id.action_import, R.id.action_export}) {
-                final ShadowActivity.IntentForResult picker = choose(scenario, menuItem);
+            returnFromPicker(scenario, choose(screen, scenario, IMPORT), DOCUMENT);
+            for (String menuItem : new String[] {IMPORT, EXPORT}) {
+                final ShadowActivity.IntentForResult picker = choose(screen, scenario, menuItem);
                 fileIsThere.countDown();
-                waitForMessage();
+                waitForMessage(screen);
                 shadowOf(Looper.getMainLooper()).idle();
                 assertEquals(1, contentResolver.getPersistedUriPermissions().size());
 
@@ -852,20 +843,20 @@ public class MyTimeMainActivityTransferTest {
         final CountDownLatch fileIsThere = new CountDownLatch(1);
         registerFileThatWaitsFor(fileIsThere, export("2026-01-06T09:00-05:00"));
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
-            returnFromPicker(scenario, choose(scenario, R.id.action_import), DOCUMENT);
+            returnFromPicker(scenario, choose(screen, scenario, IMPORT), DOCUMENT);
 
-            final AlertDialog stillRunning = waitForMessage();
-            assertEquals("Import check-ins", shadowOf(stillRunning).getTitle().toString());
+            final Message stillRunning = waitForMessage(screen);
+            assertEquals("Import check-ins", stillRunning.title().text());
             assertEquals(
                     "The import is still running. Do not rely on it until My Time tells you that it is done.",
-                    shadowOf(stillRunning).getMessage().toString());
+                    stillRunning.text());
 
             fileIsThere.countDown();
-            waitUntil("the outcome", () -> ShadowAlertDialog.getLatestAlertDialog() != stillRunning);
+            waitUntil("the outcome", () -> screen.latestMessage() != stillRunning);
             assertFalse(stillRunning.isShowing());
             assertEquals(
                     "Imported 1 check-in",
-                    shadowOf(waitForMessage()).getMessage().toString());
+                    waitForMessage(screen).text());
         } finally {
             fileIsThere.countDown();
         }
@@ -879,14 +870,14 @@ public class MyTimeMainActivityTransferTest {
         shadowOf(context.getContentResolver()).registerOutputStream(DOCUMENT, new ByteArrayOutputStream());
         registerFileThatWaitsFor(readBack, export("2026-01-05T09:00-05:00", "2026-01-05T17:00-05:00"));
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
-            returnFromPicker(scenario, choose(scenario, R.id.action_export), DOCUMENT);
-            final AlertDialog stillRunning = waitForMessage();
-            assertEquals("Export check-ins", shadowOf(stillRunning).getTitle().toString());
-            dismiss(scenario, stillRunning);
+            returnFromPicker(scenario, choose(screen, scenario, EXPORT), DOCUMENT);
+            final Message stillRunning = waitForMessage(screen);
+            assertEquals("Export check-ins", stillRunning.title().text());
+            dismiss(stillRunning);
 
             readBack.countDown();
 
-            assertEquals("Exported 2 check-ins", shadowOf(waitForMessage()).getMessage().toString());
+            assertEquals("Exported 2 check-ins", waitForMessage(screen).text());
         } finally {
             readBack.countDown();
         }
@@ -903,25 +894,25 @@ public class MyTimeMainActivityTransferTest {
         registerFileThatWaitsFor(readBack, export());
         try {
             try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
-                returnFromPicker(scenario, choose(scenario, R.id.action_export), DOCUMENT);
+                returnFromPicker(scenario, choose(screen, scenario, EXPORT), DOCUMENT);
                 waitUntil("the export to start", () -> marks() == 1);
             }
 
             startANewProcess();
             try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
-                final AlertDialog message = waitForMessage();
-                assertEquals("Export check-ins", shadowOf(message).getTitle().toString());
+                final Message message = waitForMessage(screen);
+                assertEquals("Export check-ins", message.title().text());
                 assertEquals(
                         "Your last export may not have worked: My Time was stopped before you had closed its"
                                 + " message. The file may be empty or incomplete, so do not rely on it. Export"
                                 + " again.",
-                        shadowOf(message).getMessage().toString());
+                        message.text());
                 // Not read yet when the app is stopped again: it is still to be told
                 startANewProcess();
                 scenario.recreate();
-                final AlertDialog again = waitForMessage();
+                final Message again = waitForMessage(screen);
                 assertNotSame(message, again);
-                dismiss(scenario, again);
+                dismiss(again);
             }
             assertEquals(0, marks());
 
@@ -950,8 +941,8 @@ public class MyTimeMainActivityTransferTest {
     public void aGoodExportIsNotDoubtedTheNextTimeEvenIfItsMessageWasNotDismissed() {
         Documents.writable(context, DOCUMENT);
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
-            returnFromPicker(scenario, choose(scenario, R.id.action_export), DOCUMENT);
-            assertEquals("Exported 2 check-ins", shadowOf(waitForMessage()).getMessage().toString());
+            returnFromPicker(scenario, choose(screen, scenario, EXPORT), DOCUMENT);
+            assertEquals("Exported 2 check-ins", waitForMessage(screen).text());
         }
 
         startANewProcess();
@@ -963,10 +954,10 @@ public class MyTimeMainActivityTransferTest {
         shadowOf(context.getContentResolver()).registerOutputStream(DOCUMENT, new ByteArrayOutputStream());
         registerFile(HEADER);
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
-            returnFromPicker(scenario, choose(scenario, R.id.action_export), DOCUMENT);
-            final AlertDialog message = waitForMessage();
+            returnFromPicker(scenario, choose(screen, scenario, EXPORT), DOCUMENT);
+            final Message message = waitForMessage(screen);
             if (dismissed) {
-                dismiss(scenario, message);
+                dismiss(message);
             }
         }
     }
@@ -987,11 +978,11 @@ public class MyTimeMainActivityTransferTest {
         shadowOf(context.getContentResolver()).registerOutputStream(DOCUMENT, new ByteArrayOutputStream());
         registerFileThatWaitsFor(readBack, export());
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
-            returnFromPicker(scenario, choose(scenario, R.id.action_export), DOCUMENT);
+            returnFromPicker(scenario, choose(screen, scenario, EXPORT), DOCUMENT);
             waitUntil("the first export to open its file", () -> marks() == 1);
 
-            returnFromPicker(scenario, choose(scenario, R.id.action_export), DOCUMENT);
-            waitForListRows(scenario, 1);
+            returnFromPicker(scenario, choose(screen, scenario, EXPORT), DOCUMENT);
+            waitForListRows(1);
 
             assertEquals(1, marks());
         } finally {
@@ -1004,8 +995,8 @@ public class MyTimeMainActivityTransferTest {
     public void anImportLeavesNoMark() {
         registerFile(export("2026-01-06T09:00-05:00"));
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
-            returnFromPicker(scenario, choose(scenario, R.id.action_import), DOCUMENT);
-            waitForMessage();
+            returnFromPicker(scenario, choose(screen, scenario, IMPORT), DOCUMENT);
+            waitForMessage(screen);
         }
 
         assertEquals(0, marks());
@@ -1018,11 +1009,11 @@ public class MyTimeMainActivityTransferTest {
         assertTrue(new File(context.getNoBackupFilesDir(), "unfinished-exports").createNewFile());
         Documents.writable(context, DOCUMENT);
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
-            returnFromPicker(scenario, choose(scenario, R.id.action_export), DOCUMENT);
+            returnFromPicker(scenario, choose(screen, scenario, EXPORT), DOCUMENT);
 
-            final AlertDialog message = waitForMessage();
-            assertEquals("Exported 2 check-ins", shadowOf(message).getMessage().toString());
-            dismiss(scenario, message);
+            final Message message = waitForMessage(screen);
+            assertEquals("Exported 2 check-ins", message.text());
+            dismiss(message);
         }
     }
 
@@ -1033,11 +1024,11 @@ public class MyTimeMainActivityTransferTest {
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
             shadowOf((Application) context).checkActivities(true);
 
-            scenario.onActivity(activity -> assertTrue(shadowOf(activity).clickMenuItem(R.id.action_export)));
+            screen.chooseFromMenu(EXPORT);
 
-            final AlertDialog message = waitForMessage();
-            assertEquals("Export check-ins", shadowOf(message).getTitle().toString());
-            assertEquals("This device has no app for choosing a file.", shadowOf(message).getMessage().toString());
+            final Message message = waitForMessage(screen);
+            assertEquals("Export check-ins", message.title().text());
+            assertEquals("This device has no app for choosing a file.", message.text());
         }
     }
 
@@ -1046,20 +1037,21 @@ public class MyTimeMainActivityTransferTest {
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
             shadowOf((Application) context).checkActivities(true);
 
-            scenario.onActivity(activity -> assertTrue(shadowOf(activity).clickMenuItem(R.id.action_import)));
+            screen.chooseFromMenu(IMPORT);
 
-            final AlertDialog message = waitForMessage();
-            assertEquals("Import check-ins", shadowOf(message).getTitle().toString());
-            assertEquals("This device has no app for choosing a file.", shadowOf(message).getMessage().toString());
+            final Message message = waitForMessage(screen);
+            assertEquals("Import check-ins", message.title().text());
+            assertEquals("This device has no app for choosing a file.", message.text());
             assertEquals(Arrays.asList(FIVE_PM, NINE_AM), provider.getAll());
         }
     }
 
     /** Chooses an item from the menu, and returns the request it opened the file picker with. */
-    static ShadowActivity.IntentForResult choose(ActivityScenario<MyTimeMainActivity> scenario, int menuItem) {
+    static ShadowActivity.IntentForResult choose(
+            Screen screen, ActivityScenario<MyTimeMainActivity> scenario, String menuItem) {
         final AtomicReference<ShadowActivity.IntentForResult> picker = new AtomicReference<>();
+        screen.chooseFromMenu(menuItem);
         scenario.onActivity(activity -> {
-            assertTrue(shadowOf(activity).clickMenuItem(menuItem));
             picker.set(shadowOf(activity).getNextStartedActivityForResult());
             assertNotNull("no picker was opened", picker.get());
             assertNull("more than one was opened", shadowOf(activity).getNextStartedActivityForResult());
@@ -1088,9 +1080,8 @@ public class MyTimeMainActivityTransferTest {
                 document == null ? null : new Intent().setData(document)));
     }
 
-    private static void dismiss(ActivityScenario<MyTimeMainActivity> scenario, AlertDialog message) {
-        scenario.onActivity(activity -> message.getButton(AlertDialog.BUTTON_POSITIVE).performClick());
-        shadowOf(Looper.getMainLooper()).idle();
+    private static void dismiss(Message message) {
+        message.ok();
         assertFalse(message.isShowing());
     }
 
@@ -1111,18 +1102,25 @@ public class MyTimeMainActivityTransferTest {
         }
     }
 
-    /** Waits for the message about an export or import, and returns its dialog. */
-    static AlertDialog waitForMessage() {
+    /** Waits for the message about an export or import, and returns it. */
+    static Message waitForMessage(Screen screen) {
         waitUntil("the message about the export or import", () -> {
-            AlertDialog dialog = ShadowAlertDialog.getLatestAlertDialog();
-            return dialog != null && dialog.isShowing();
+            Message message = screen.latestMessage();
+            return message != null && message.isShowing();
         });
-        return ShadowAlertDialog.getLatestAlertDialog();
+        return screen.latestMessage();
     }
 
-    /** Empties the list, so that the test can wait for the next time it is loaded. */
-    private static void forgetTheList(ActivityScenario<MyTimeMainActivity> scenario) {
-        scenario.onActivity(activity -> ((ListView) activity.findViewById(R.id.checkInListView)).setAdapter(null));
+    /** The list as the screen has it now, for {@link #waitForTheListToBeReadAgain}. */
+    private Object listOf(ActivityScenario<MyTimeMainActivity> scenario) {
+        final AtomicReference<Object> list = new AtomicReference<>();
+        scenario.onActivity(activity -> list.set(screen.listReadBy(activity)));
+        return list.get();
+    }
+
+    /** Waits until the screen shows a list that it read from the database after {@code before}. */
+    private void waitForTheListToBeReadAgain(ActivityScenario<MyTimeMainActivity> scenario, Object before) {
+        waitUntil("the list to be read again", () -> listOf(scenario) != before);
     }
 
     /** A whole export with these lines between its first line and its last. */
@@ -1167,14 +1165,7 @@ public class MyTimeMainActivityTransferTest {
                 });
     }
 
-    private static void waitForListRows(ActivityScenario<MyTimeMainActivity> scenario, int rows) {
-        waitUntil("the list to show " + rows + " row(s)", () -> {
-            AtomicInteger count = new AtomicInteger();
-            scenario.onActivity(activity -> {
-                ListAdapter adapter = ((ListView) activity.findViewById(R.id.checkInListView)).getAdapter();
-                count.set(adapter == null ? -1 : adapter.getCount());
-            });
-            return count.get() == rows;
-        });
+    private void waitForListRows(int rows) {
+        waitUntil("the list to show " + rows + " row(s)", () -> screen.rowCount() == rows);
     }
 }

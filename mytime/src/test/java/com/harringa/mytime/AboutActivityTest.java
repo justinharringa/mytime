@@ -7,32 +7,29 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.robolectric.Shadows.shadowOf;
 
-import android.app.ActionBar;
 import android.app.Application;
 import android.content.Intent;
 import android.content.pm.PackageInfo;
 import android.net.Uri;
-import android.os.Looper;
-import android.os.SystemClock;
 import android.text.Spanned;
 import android.text.style.URLSpan;
-import android.view.MotionEvent;
-import android.view.View;
-import android.view.ViewGroup;
-import android.view.accessibility.AccessibilityNodeInfo;
-import android.widget.ScrollView;
-import android.widget.TextView;
 
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat;
 import androidx.test.core.app.ActivityScenario;
 import androidx.test.core.app.ApplicationProvider;
 
 import com.harringa.mytime.licenses.OpenSourceLicenses;
+import com.harringa.mytime.testing.Link;
+import com.harringa.mytime.testing.Node;
+import com.harringa.mytime.testing.Screen;
+import com.harringa.mytime.ui.TestTags;
 
+import org.junit.Rule;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.annotation.Config;
+import org.robolectric.annotation.GraphicsMode;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -40,33 +37,22 @@ import java.nio.file.Files;
 import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.atomic.AtomicInteger;
 
-/** Runs on the oldest and the newest Android the app supports (minSdk and targetSdk). */
+/**
+ * Runs on the oldest and the newest Android the app supports (minSdk and targetSdk), and with
+ * Android's own text layout: the link is where its text is drawn.
+ */
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = {26, 36})
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 public class AboutActivityTest {
 
     private static final String REPOSITORY = "https://github.com/justinharringa/mytime";
 
     private final Application application = ApplicationProvider.getApplicationContext();
 
-    private static String textOf(View parent, int id) {
-        return ((TextView) parent.getRootView().findViewById(id)).getText().toString();
-    }
-
-    private static List<TextView> textViewsIn(View view) {
-        List<TextView> found = new ArrayList<>();
-        if (view instanceof TextView) {
-            found.add((TextView) view);
-        } else if (view instanceof ViewGroup) {
-            ViewGroup group = (ViewGroup) view;
-            for (int i = 0; i < group.getChildCount(); i++) {
-                found.addAll(textViewsIn(group.getChildAt(i)));
-            }
-        }
-        return found;
-    }
+    @Rule
+    public final Screen screen = new Screen();
 
     private void assertOpenedTheRepositoryOnce() {
         Intent opened = shadowOf(application).getNextStartedActivity();
@@ -74,13 +60,6 @@ public class AboutActivityTest {
         assertEquals(Intent.ACTION_VIEW, opened.getAction());
         assertEquals(Uri.parse(REPOSITORY), opened.getData());
         assertNull("opened twice", shadowOf(application).getNextStartedActivity());
-    }
-
-    /** What an accessibility service such as TalkBack gets for a view. */
-    private static AccessibilityNodeInfoCompat nodeOf(View view) {
-        AccessibilityNodeInfo node = view.createAccessibilityNodeInfo();
-        assertNotNull(node);
-        return AccessibilityNodeInfoCompat.wrap(node);
     }
 
     @Test
@@ -93,176 +72,184 @@ public class AboutActivityTest {
         installed.versionCode = 90807;
 
         try (ActivityScenario<AboutActivity> scenario = ActivityScenario.launch(AboutActivity.class)) {
-            scenario.onActivity(activity -> {
-                View content = activity.findViewById(android.R.id.content);
-                assertEquals("About", activity.getTitle().toString());
-                assertEquals("My Time", textOf(content, R.id.aboutAppName));
-                assertEquals("Version 9.8.7 (build 90807)", textOf(content, R.id.aboutVersion));
-            });
+            // The top bar's title, which is also what the system calls the screen
+            assertEquals("About", screen.tagged(TestTags.SCREEN_TITLE).text());
+            scenario.onActivity(activity -> assertEquals("About", activity.getTitle().toString()));
+            assertEquals("My Time", screen.tagged(TestTags.ABOUT_APP_NAME).text());
+            assertEquals("Version 9.8.7 (build 90807)", screen.tagged(TestTags.ABOUT_VERSION).text());
         }
     }
 
     @Test
     public void namesTheAppsOwnLicense() {
         try (ActivityScenario<AboutActivity> scenario = ActivityScenario.launch(AboutActivity.class)) {
-            scenario.onActivity(activity -> assertEquals("Licensed under the Apache License 2.0",
-                    textOf(activity.findViewById(android.R.id.content), R.id.aboutAppLicense)));
+            assertEquals(
+                    "Licensed under the Apache License 2.0", screen.tagged(TestTags.ABOUT_APP_LICENSE).text());
         }
     }
 
     @Test
-    public void sourceLinkOpensTheRepositoryOnAClick() {
+    public void sourceLinkOpensTheRepositoryOnATapOnItsText() {
         try (ActivityScenario<AboutActivity> scenario = ActivityScenario.launch(AboutActivity.class)) {
-            scenario.onActivity(activity -> {
-                TextView link = activity.findViewById(R.id.aboutSourceLink);
-                assertEquals("Source code on GitHub", link.getText().toString());
+            final Node text = screen.tagged(TestTags.ABOUT_SOURCE_LINK);
+            assertEquals("Source code on GitHub", text.text());
+            final Link link = text.link();
+            assertEquals(REPOSITORY, link.getUrl());
 
-                assertTrue(link.performClick());
+            // On the first letters, in the middle of the line
+            final int[] bounds = text.bounds();
+            text.clickAt(10, (bounds[3] - bounds[1]) / 2f);
 
-                assertOpenedTheRepositoryOnce();
-                // With a LinkMovementMethod as well as the click listener, a tap on the link
-                // would reach both and open it twice. (Robolectric does not show that: its
-                // text layout does not place the touch on the link.)
-                assertNull(link.getMovementMethod());
-            });
+            // The tap is on the link, and in the 48dp around it that open it too. Only one of
+            // them may answer.
+            final int[] linkBounds = link.getNode().bounds();
+            assertTrue(linkBounds[0] <= bounds[0] + 10 && bounds[0] + 10 < linkBounds[2]);
+            assertTrue(linkBounds[1] <= (bounds[1] + bounds[3]) / 2 && (bounds[1] + bounds[3]) / 2 < linkBounds[3]);
+            assertOpenedTheRepositoryOnce();
         }
     }
 
-    // How Switch Access, Voice Access and TalkBack activate a view. A LinkMovementMethod alone
-    // would leave this click without effect: it only answers a touch on the link.
+    // The text is one line in a place 48dp high, which is easier to hit than the line
+    @Test
+    public void sourceLinkOpensTheRepositoryOnATapJustAboveItsText() {
+        try (ActivityScenario<AboutActivity> scenario = ActivityScenario.launch(AboutActivity.class)) {
+            final Node text = screen.tagged(TestTags.ABOUT_SOURCE_LINK);
+            final int[] bounds = text.bounds();
+            final int[] linkBounds = text.link().getNode().bounds();
+            assertTrue("48dp: " + (bounds[3] - bounds[1]), bounds[3] - bounds[1] >= 48 * density());
+            assertTrue("the line fills the place", linkBounds[1] - bounds[1] > 4);
+
+            text.clickAt(10, 2);
+
+            assertOpenedTheRepositoryOnce();
+        }
+    }
+
+    // How Switch Access, Voice Access and TalkBack's double tap activate it: not by a touch,
+    // and not on the link in the text, which Compose only hands them as a span
     @Test
     public void sourceLinkOpensTheRepositoryOnAnAccessibilityClick() {
         try (ActivityScenario<AboutActivity> scenario = ActivityScenario.launch(AboutActivity.class)) {
-            scenario.onActivity(activity -> {
-                TextView link = activity.findViewById(R.id.aboutSourceLink);
+            final Node text = screen.tagged(TestTags.ABOUT_SOURCE_LINK);
+            assertTrue(text.forTalkBack().isClickable());
 
-                assertTrue(link.performAccessibilityAction(AccessibilityNodeInfo.ACTION_CLICK, null));
+            text.accessibilityClick();
 
-                assertOpenedTheRepositoryOnce();
-            });
+            assertOpenedTheRepositoryOnce();
         }
     }
 
-    // A real touch, down and up, rather than a call to performClick()
+    // A phone without a browser has nothing to open the link with
     @Test
-    public void sourceLinkOpensTheRepositoryOnATap() {
+    public void sourceLinkDoesNothingWhenNoAppCanOpenIt() {
+        shadowOf(application).checkActivities(true);
         try (ActivityScenario<AboutActivity> scenario = ActivityScenario.launch(AboutActivity.class)) {
-            scenario.onActivity(activity -> {
-                TextView link = activity.findViewById(R.id.aboutSourceLink);
-                assertTrue("the link has no size: " + link.getWidth() + "x" + link.getHeight(),
-                        link.getWidth() > 20 && link.getHeight() > 0);
-                final float x = 10;
-                final float y = link.getHeight() / 2f;
-                final long now = SystemClock.uptimeMillis();
+            final Node text = screen.tagged(TestTags.ABOUT_SOURCE_LINK);
+            final int[] bounds = text.bounds();
 
-                MotionEvent down = MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN, x, y, 0);
-                MotionEvent up = MotionEvent.obtain(now, now + 50, MotionEvent.ACTION_UP, x, y, 0);
-                assertTrue(link.dispatchTouchEvent(down));
-                assertTrue(link.dispatchTouchEvent(up));
-                down.recycle();
-                up.recycle();
-                // The view runs its click from the message queue
-                shadowOf(Looper.getMainLooper()).idle();
+            text.clickAt(10, (bounds[3] - bounds[1]) / 2f);
+            text.clickAt(10, 2);
+            text.accessibilityClick();
 
-                assertOpenedTheRepositoryOnce();
-            });
+            assertNull(shadowOf(application).getNextStartedActivity());
+            assertEquals("Source code on GitHub", screen.tagged(TestTags.ABOUT_SOURCE_LINK).text());
         }
     }
 
     // TalkBack says "link" for text that carries a URLSpan
     @Test
-    public void sourceLinkIsHandedToTalkBackAsAClickableLinkOverItsWholeText() {
+    public void sourceLinkIsHandedToTalkBackAsALinkOverItsWholeText() {
         try (ActivityScenario<AboutActivity> scenario = ActivityScenario.launch(AboutActivity.class)) {
-            scenario.onActivity(activity -> {
-                TextView link = activity.findViewById(R.id.aboutSourceLink);
-                AccessibilityNodeInfoCompat node = nodeOf(link);
+            final Node text = screen.tagged(TestTags.ABOUT_SOURCE_LINK);
+            final AccessibilityNodeInfoCompat node = text.forTalkBack();
 
-                assertNull(node.getContentDescription());
-                assertEquals("Source code on GitHub", node.getText().toString());
-                Spanned spoken = (Spanned) node.getText();
-                URLSpan[] spans = spoken.getSpans(0, spoken.length(), URLSpan.class);
-                assertEquals(1, spans.length);
-                assertEquals(REPOSITORY, spans[0].getURL());
-                assertEquals(0, spoken.getSpanStart(spans[0]));
-                assertEquals(spoken.length(), spoken.getSpanEnd(spans[0]));
-                assertTrue(node.isClickable());
-                // A long press would do nothing, so TalkBack should not offer one
-                assertFalse(node.isLongClickable());
-            });
+            assertNull(node.getContentDescription());
+            assertEquals("Source code on GitHub", node.getText().toString());
+            Spanned spoken = (Spanned) node.getText();
+            URLSpan[] spans = spoken.getSpans(0, spoken.length(), URLSpan.class);
+            assertEquals(1, spans.length);
+            assertEquals(REPOSITORY, spans[0].getURL());
+            assertEquals(0, spoken.getSpanStart(spans[0]));
+            assertEquals(spoken.length(), spoken.getSpanEnd(spans[0]));
+            // A long press would do nothing, so TalkBack should not offer one
+            assertFalse(node.isLongClickable());
+            assertFalse(text.link().getNode().canBeLongClicked());
         }
     }
 
     @Test
     public void sectionTitlesAreAccessibilityHeadingsAndNothingElseIs() {
         try (ActivityScenario<AboutActivity> scenario = ActivityScenario.launch(AboutActivity.class)) {
-            scenario.onActivity(activity -> {
-                List<String> headings = new ArrayList<>();
-                for (TextView textView : textViewsIn(activity.findViewById(android.R.id.content))) {
-                    if (nodeOf(textView).isHeading()) {
-                        headings.add(textView.getText().toString());
-                    }
+            List<String> headings = new ArrayList<>();
+            for (Node text : screen.tagged(TestTags.ABOUT_CONTENT).texts()) {
+                if (text.isHeading()) {
+                    text.scrollIntoView();
+                    assertTrue(text.text(), text.forTalkBack().isHeading());
+                    headings.add(text.text());
                 }
+            }
 
-                assertEquals(List.of("My Time", "Open-source licenses", "Apache License 2.0"), headings);
-            });
+            assertEquals(List.of("My Time", "Open-source licenses", "Apache License 2.0"), headings);
+            // Nothing that is not a text is one, either
+            assertEquals(3, screen.headings().size());
         }
     }
 
-    // A contentDescription on a TextView replaces its text for TalkBack
+    // A contentDescription on a text replaces the text for TalkBack
     @Test
     public void talkBackIsHandedEveryTextAsItIsShown() {
         try (ActivityScenario<AboutActivity> scenario = ActivityScenario.launch(AboutActivity.class)) {
-            scenario.onActivity(activity -> {
-                List<TextView> textViews = textViewsIn(activity.findViewById(android.R.id.content));
-                assertTrue("text views: " + textViews.size(), textViews.size() > 60);
-                for (TextView textView : textViews) {
-                    String shown = textView.getText().toString();
-                    assertFalse(shown.trim().isEmpty());
-                    assertNull(shown, textView.getContentDescription());
-                    AccessibilityNodeInfoCompat node = nodeOf(textView);
-                    assertNull(shown, node.getContentDescription());
-                    assertEquals(shown, node.getText().toString());
-                    assertTrue(shown, textView.isImportantForAccessibility());
-                    assertEquals(shown, View.VISIBLE, textView.getVisibility());
-                }
-            });
+            List<Node> texts = screen.tagged(TestTags.ABOUT_CONTENT).texts();
+            assertTrue("texts: " + texts.size(), texts.size() > 60);
+            for (Node text : texts) {
+                String shown = text.text();
+                assertFalse(shown.trim().isEmpty());
+                assertNull(shown, text.contentDescription());
+                assertFalse(shown, text.isHiddenFromTalkBack());
+                text.scrollIntoView();
+                AccessibilityNodeInfoCompat node = text.forTalkBack();
+                assertNull(shown, node.getContentDescription());
+                assertEquals(shown, node.getText().toString());
+                assertTrue(shown, node.isImportantForAccessibility());
+            }
         }
     }
 
     @Test
     public void listsEveryLibraryWithItsVersionCoordinatesAndLicense() {
         try (ActivityScenario<AboutActivity> scenario = ActivityScenario.launch(AboutActivity.class)) {
-            scenario.onActivity(activity -> {
-                List<String> shown = new ArrayList<>();
-                for (TextView textView : textViewsIn(activity.findViewById(R.id.aboutComponents))) {
-                    shown.add(textView.getText().toString());
-                }
+            List<String> shown = new ArrayList<>();
+            for (Node component : screen.allTagged(TestTags.ABOUT_COMPONENT)) {
+                shown.add(component.text());
+            }
 
-                List<String> expected = new ArrayList<>();
-                List<OpenSourceLicenses.Component> components =
-                        OpenSourceLicenses.Companion.load(activity).getComponents();
-                for (OpenSourceLicenses.Component component : components) {
-                    String title = component.getName() + " " + component.getVersion();
-                    // A library whose name is its coordinates does not show them twice
-                    expected.add(component.getName().equals(component.getCoordinates())
-                            ? title + "\nApache License 2.0"
-                            : title + "\n" + component.getCoordinates() + "\nApache License 2.0");
-                }
-                assertEquals(expected, shown);
+            List<String> expected = new ArrayList<>();
+            for (OpenSourceLicenses.Component component : OpenSourceLicenses.Companion.load(application).getComponents()) {
+                // Code that a library carries inside it has no version of its own
+                String title = component.getVersion().isEmpty()
+                        ? component.getName()
+                        : component.getName() + " " + component.getVersion();
+                // A library whose name is its coordinates does not show them twice
+                expected.add(component.getName().equals(component.getCoordinates())
+                        ? title + "\nApache License 2.0"
+                        : title + "\n" + component.getCoordinates() + "\nApache License 2.0");
+            }
+            assertEquals(expected, shown);
 
-                // Three known ones, spelled out: named by the library, named by its coordinates,
-                // and brought in by another library
-                AtomicInteger found = new AtomicInteger();
-                for (String entry : shown) {
-                    if (entry.matches("Activity [\\d.]+\nandroidx\\.activity:activity\nApache License 2\\.0")
-                            || entry.matches("androidx\\.core:core-viewtree [\\d.]+\nApache License 2\\.0")
-                            || entry.matches("Kotlin Stdlib [\\d.]+\norg\\.jetbrains\\.kotlin:kotlin-stdlib\n"
-                                    + "Apache License 2\\.0")) {
-                        found.incrementAndGet();
-                    }
+            // Four known ones, spelled out: named by the library, named by its coordinates,
+            // brought in by another library, and carried inside another library
+            int found = 0;
+            for (String entry : shown) {
+                if (entry.matches("Activity Compose [\\d.]+\nandroidx\\.activity:activity-compose\nApache License 2\\.0")
+                        || entry.matches("androidx\\.core:core-viewtree [\\d.]+\nApache License 2\\.0")
+                        || entry.matches("Kotlin Stdlib [\\d.]+\norg\\.jetbrains\\.kotlin:kotlin-stdlib\n"
+                                + "Apache License 2\\.0")
+                        || entry.equals("FlatBuffers (bundled in androidx.emoji2)\n"
+                                + "com.google.flatbuffers:flatbuffers-java\nApache License 2.0")) {
+                    found++;
                 }
-                assertEquals(shown.toString(), 3, found.get());
-            });
+            }
+            assertEquals(shown.toString(), 4, found);
         }
     }
 
@@ -273,30 +260,36 @@ public class AboutActivityTest {
         String licenseFile = new String(Files.readAllBytes(Paths.get("../LICENSE")), StandardCharsets.UTF_8);
 
         try (ActivityScenario<AboutActivity> scenario = ActivityScenario.launch(AboutActivity.class)) {
-            scenario.onActivity(activity -> {
-                List<TextView> texts = textViewsIn(activity.findViewById(R.id.aboutLicenseTexts));
-                assertEquals("Apache License 2.0", texts.get(0).getText().toString());
+            assertEquals(1, screen.allTagged(TestTags.ABOUT_LICENSE_NAME).size());
+            assertEquals("Apache License 2.0", screen.tagged(TestTags.ABOUT_LICENSE_NAME).text());
 
-                List<String> paragraphs = new ArrayList<>();
-                for (TextView paragraph : texts.subList(1, texts.size())) {
-                    paragraphs.add(paragraph.getText().toString());
+            // Under the name: all of it, and after everything else on the screen
+            List<Node> texts = screen.tagged(TestTags.ABOUT_CONTENT).texts();
+            int name = -1;
+            for (int i = 0; i < texts.size(); i++) {
+                if (texts.get(i).isHeading() && texts.get(i).text().equals("Apache License 2.0")) {
+                    name = i;
                 }
-                assertEquals(licenseFile.trim().replaceAll("\\s+", " "), String.join(" ", paragraphs));
-            });
+            }
+            List<String> paragraphs = new ArrayList<>();
+            for (Node paragraph : texts.subList(name + 1, texts.size())) {
+                paragraphs.add(paragraph.text());
+            }
+            assertEquals(licenseFile.trim().replaceAll("\\s+", " "), String.join(" ", paragraphs));
+            assertEquals(paragraphs.size(), screen.allTagged(TestTags.ABOUT_LICENSE_PARAGRAPH).size());
         }
     }
 
     @Test
     public void upGoesBackWithoutRestartingTheMainScreen() {
         try (ActivityScenario<AboutActivity> scenario = ActivityScenario.launch(AboutActivity.class)) {
-            scenario.onActivity(activity -> {
-                assertTrue((activity.getActionBar().getDisplayOptions() & ActionBar.DISPLAY_HOME_AS_UP) != 0);
+            // The arrow has no text: this is what TalkBack calls it
+            final Node up = screen.icon("Navigate up");
 
-                assertTrue(shadowOf(activity).clickMenuItem(android.R.id.home));
+            up.click();
 
-                assertTrue(activity.isFinishing());
-                assertNull(shadowOf(application).getNextStartedActivity());
-            });
+            scenario.onActivity(activity -> assertTrue(activity.isFinishing()));
+            assertNull(shadowOf(application).getNextStartedActivity());
         }
     }
 
@@ -304,20 +297,18 @@ public class AboutActivityTest {
     @Test
     public void keepsItsContentAndScrollPositionWhenRecreated() {
         try (ActivityScenario<AboutActivity> scenario = ActivityScenario.launch(AboutActivity.class)) {
-            AtomicInteger textViews = new AtomicInteger();
-            scenario.onActivity(activity -> {
-                textViews.set(textViewsIn(activity.findViewById(android.R.id.content)).size());
-                ScrollView scroll = activity.findViewById(R.id.aboutScroll);
-                scroll.scrollTo(0, 400);
-                assertEquals(400, scroll.getScrollY());
-            });
+            final int texts = screen.texts().size();
+            screen.tagged(TestTags.ABOUT_CONTENT).scrollDownBy(400);
+            assertEquals(400, screen.tagged(TestTags.ABOUT_CONTENT).scrolledBy());
 
             scenario.recreate();
 
-            scenario.onActivity(activity -> {
-                assertEquals(textViews.get(), textViewsIn(activity.findViewById(android.R.id.content)).size());
-                assertEquals(400, ((ScrollView) activity.findViewById(R.id.aboutScroll)).getScrollY());
-            });
+            assertEquals(texts, screen.texts().size());
+            assertEquals(400, screen.tagged(TestTags.ABOUT_CONTENT).scrolledBy());
         }
+    }
+
+    private float density() {
+        return application.getResources().getDisplayMetrics().density;
     }
 }

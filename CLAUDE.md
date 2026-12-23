@@ -1,6 +1,6 @@
 # mytime — notes for agents
 
-An Android app (Kotlin, with unit tests in Java; Gradle modules `:mytime` and `:libraries:timecalc`).
+An Android app (Kotlin and Jetpack Compose, with unit tests in Java; Gradle modules `:mytime` and `:libraries:timecalc`).
 README.md covers the build; VERSIONING.md covers version numbers.
 
 ## Labels decide the Google Play release notes
@@ -38,10 +38,11 @@ label is right. Renovate PRs (`renovate/*`) are always behind-the-scenes.
 The About screen's library list comes from Gradle's runtime classpath at build
 time (`mytime/oss-licenses.gradle`; README, "Open-source licences"). Do not
 keep a list by hand. If `generate…OssLicenses` fails, a library declares a
-licence the app has no text for, or ships a NOTICE file: that is a decision
-about what the app may ship, so say so and ask before adding the licence. Never
-map an unknown licence URL to a text that is already there, or skip the NOTICE
-check, to make the build pass.
+licence the app has no text for, ships a NOTICE file, or bundles a jar: that is
+a decision about what the app may ship, so say so and ask before adding the
+licence. Never map an unknown licence URL to a text that is already there, skip
+the NOTICE check, or add to `BUNDLED`, to make the build pass. `BUNDLED` holds
+the one such decision the owner has made: FlatBuffers inside androidx.emoji2.
 
 ## Releasing is the owner's
 

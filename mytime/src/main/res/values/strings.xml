@@ -4,9 +4,6 @@
     <string name="app_name">My Time</string>
 
     <string name="checkInButton">Check In</string>
-    <string name="defaultCheckInTimeText">checkInTimes</string>
-    <string name="checkInDateHeadingText">checkInDateHeading</string>
-    <string name="dateTotalHeading">dateTotalHeading</string>
     <string name="missingCheckInText">Missing Check In</string>
     <string name="duplicateCheckInMessage">Already checked in at %1$s</string>
     <string name="checkInNotSavedMessage">The check-in at %1$s could not be saved.</string>
@@ -14,7 +11,7 @@
     <string name="timePickerDescription">Select check-in time</string>
 
     <!-- What TalkBack reads for one day in the list. ^1 is the date, ^2 the total, ^3 the
-         check-in times. TextUtils.expandTemplate fills these in and keeps each time's TtsSpan. -->
+         check-in times. TextUtils.expandTemplate fills these in. -->
     <string name="dayDescription">^1. Total ^2. Times: ^3</string>
     <string name="dayMissingCheckInDescription">^1. Missing check in. Times: ^2</string>
     <string name="durationHoursAndMinutes">^1 ^2</string>
@@ -116,15 +113,21 @@
     <string name="importNotSaved">The check-ins could not be saved.</string>
     <string name="noFilePicker">This device has no app for choosing a file.</string>
 
+    <!-- What TalkBack reads for the two buttons of the top bars that are icons: the three dots
+         that open the menu, and the arrow that goes back from About -->
+    <string name="moreOptions">More options</string>
+    <string name="navigateUp">Navigate up</string>
+
     <!-- The About screen, and the menu entry that opens it -->
     <string name="aboutTitle">About</string>
     <!-- %1$s is the version name, such as 1.2.3, and %2$d the version code, such as 10203 -->
     <string name="aboutVersion">Version %1$s (build %2$d)</string>
     <!-- %1$s is a license's name, such as "Apache License 2.0" -->
     <string name="aboutAppLicense">Licensed under the %1$s</string>
-    <!-- The whole text must be one link: TalkBack reads it out and says it is a link, and a tap
-         anywhere on it opens the link -->
-    <string name="aboutSourceLink"><a href="https://github.com/justinharringa/mytime">Source code on GitHub</a></string>
+    <!-- The whole text is one link to aboutSourceUrl: TalkBack reads it out and says it is a
+         link -->
+    <string name="aboutSourceLink">Source code on GitHub</string>
+    <string name="aboutSourceUrl" translatable="false">https://github.com/justinharringa/mytime</string>
     <string name="aboutLicensesHeading">Open-source licenses</string>
     <string name="aboutLicensesIntro">My Time is built with the open-source software below. The full text of each license follows the list.</string>
 

@@ -31,6 +31,30 @@ public final class Databases {
         execute(context, "DROP TABLE " + DatabaseHelper.CHECKIN_TABLE);
     }
 
+    /**
+     * Keeps every save waiting from now on, as a slow disk would, until the returned hold is
+     * closed. SQLite gives up on a save that has waited for 2.5 seconds, so close it soon. The
+     * database must exist already.
+     */
+    public static Hold holdUpSaves(Context context) {
+        final SQLiteDatabase database = SQLiteDatabase.openDatabase(
+                context.getDatabasePath(DatabaseHelper.DATABASE_NAME).getPath(),
+                null,
+                SQLiteDatabase.OPEN_READWRITE);
+        // Takes the lock a save needs, and writes nothing
+        database.beginTransaction();
+        return () -> {
+            database.endTransaction();
+            database.close();
+        };
+    }
+
+    /** What {@link #holdUpSaves} gives: saves wait until it is closed. */
+    public interface Hold extends AutoCloseable {
+        @Override
+        void close();
+    }
+
     private static void addTrigger(Context context, String when) {
         execute(context, "CREATE TRIGGER refuse BEFORE INSERT ON " + DatabaseHelper.CHECKIN_TABLE + " " + when
                 + " BEGIN SELECT RAISE(ABORT, 'refused by the test'); END");

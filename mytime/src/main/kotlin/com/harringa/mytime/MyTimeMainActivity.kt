@@ -1,6 +1,5 @@
 package com.harringa.mytime
 
-import android.app.AlertDialog
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -8,23 +7,24 @@ import android.database.sqlite.SQLiteException
 import android.net.Uri
 import android.os.Bundle
 import android.util.Log
-import android.view.Menu
-import android.view.MenuItem
-import android.view.View
-import android.widget.Button
-import android.widget.ListView
+import android.widget.FrameLayout
 import android.widget.TimePicker
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.lifecycleScope
 import com.harringa.mytime.repository.CheckInContentProvider
 import com.harringa.mytime.transfer.CheckInTransfer
 import com.harringa.mytime.transfer.TransferOutcome
 import com.harringa.mytime.transfer.TransferOutcomes
-import com.harringa.mytime.transfer.describe
-import com.harringa.mytime.transfer.title
-import com.harringa.mytime.view.CheckInAdapter
+import com.harringa.mytime.ui.CheckInList
+import com.harringa.mytime.ui.MainScreen
+import com.harringa.mytime.ui.MyTimeTheme
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
@@ -99,9 +99,17 @@ private class OpenImportDocument : ActivityResultContracts.OpenDocument() {
 class MyTimeMainActivity : ComponentActivity() {
 
     private lateinit var checkInContentProvider: CheckInContentProvider
-    private lateinit var checkInList: ListView
-    private lateinit var timePicker: TimePicker
     private var reload: Job? = null
+
+    // What the screen shows (com.harringa.mytime.ui.MainScreen), which follows these as they
+    // change: the list, null until it has been read (the tests look at it, to wait for it to
+    // be read again); whether Check In can be tapped; and the outcome its message is about.
+    // The time picker is a view, which the screen only places.
+    internal var checkIns by mutableStateOf<CheckInList?>(null)
+        private set
+    private var checkInEnabled by mutableStateOf(true)
+    private var shownOutcome by mutableStateOf<TransferOutcomes.Unseen?>(null)
+    private lateinit var timePicker: TimePicker
 
     private lateinit var foregroundSessions: ForegroundSessions
 
@@ -109,7 +117,8 @@ class MyTimeMainActivity : ComponentActivity() {
     // (ForegroundSessions.current). Null while the picker shows the current time that onResume
     // put there. Saved with the activity: a recreated one has a new picker showing the current
     // time, as this picker does not save its own. (One that did would report its restored time
-    // to the listener below as a pick; read these two again after that if the picker changes.)
+    // to the listener in onCreate as a pick, and would get it back only once the screen is
+    // drawn, after onResume has set the time.)
     private var pickedTime: LocalTime? = null
     private var pickedInSession: String? = null
 
@@ -139,28 +148,45 @@ class MyTimeMainActivity : ComponentActivity() {
 
     private lateinit var transferOutcomes: TransferOutcomes
 
-    // The outcomes this activity has been handed so far, the one its dialog is about, and
-    // the dialog
+    // The outcomes this activity has been handed so far
     private var knownOutcomes: List<TransferOutcomes.Unseen> = emptyList()
-    private var shownOutcome: TransferOutcomes.Unseen? = null
-    private var outcomeDialog: AlertDialog? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // The screen draws behind the system bars, whose icons are dark or light to suit it,
+        // on every Android version. (From Android 15 the system would do the first half alone.)
+        enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        setContentView(R.layout.activity_main)
         foregroundSessions = ForegroundSessions.of(application)
         pickedTime = savedInstanceState?.getString(STATE_PICKED_TIME)?.let(LocalTime::parse)
         pickedInSession = savedInstanceState?.getString(STATE_PICKED_IN_SESSION)
 
         checkInContentProvider = CheckInContentProvider.getInstance(this)
 
-        findViewById<Button>(R.id.checkIn).setOnClickListener(::checkIn)
-        checkInList = findViewById(R.id.checkInListView)
-        timePicker = findViewById(R.id.timePicker)
+        timePicker =
+            layoutInflater.inflate(R.layout.time_picker, FrameLayout(this), false) as TimePicker
+        // The picker does not keep its own time: see pickedTime. (The fields inside it never do.)
+        timePicker.isSaveEnabled = false
         // Also called, before they return, by the calls in onResume that set the picker
         timePicker.setOnTimeChangedListener { _, hour, minute ->
             pickedTime = LocalTime.of(hour, minute)
             pickedInSession = foregroundSessions.current
+        }
+
+        setContent {
+            MyTimeTheme {
+                MainScreen(
+                    checkIns = checkIns,
+                    timePicker = timePicker,
+                    checkInEnabled = checkInEnabled,
+                    onCheckIn = ::checkIn,
+                    onExport = ::export,
+                    onImport = ::import,
+                    onAbout = { startActivity(Intent(this, AboutActivity::class.java)) },
+                    message = shownOutcome,
+                    // Its collector below then shows the next in line, or none
+                    onMessageRead = { transferOutcomes.seen(it) },
+                )
+            }
         }
 
         transferOutcomes = TransferOutcomes.of(application)
@@ -179,12 +205,6 @@ class MyTimeMainActivity : ComponentActivity() {
                 show(unseen.firstOrNull())
             }
         }
-    }
-
-    override fun onDestroy() {
-        // A dialog must not outlive its activity
-        closeOutcomeDialog()
-        super.onDestroy()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -216,28 +236,11 @@ class MyTimeMainActivity : ComponentActivity() {
     // Digits typed into the picker only become its time when their field loses focus
     private fun commitTypedTime() = timePicker.clearFocus()
 
-    override fun onCreateOptionsMenu(menu: Menu): Boolean {
-        menuInflater.inflate(R.menu.main, menu)
-        return super.onCreateOptionsMenu(menu)
-    }
+    // The name the picker suggests, which the user can change: mytime-2026-01-05.csv
+    private fun export() =
+        openPicker(forExport = true) { exportPicker.launch("mytime-${LocalDate.now()}.csv") }
 
-    // One branch per item in res/menu/main.xml
-    override fun onOptionsItemSelected(item: MenuItem): Boolean = when (item.itemId) {
-        R.id.action_export -> {
-            // The name the picker suggests, which the user can change: mytime-2026-01-05.csv
-            openPicker(forExport = true) { exportPicker.launch("mytime-${LocalDate.now()}.csv") }
-            true
-        }
-        R.id.action_import -> {
-            openPicker(forExport = false) { importPicker.launch(IMPORT_MIME_TYPES) }
-            true
-        }
-        R.id.action_about -> {
-            startActivity(Intent(this, AboutActivity::class.java))
-            true
-        }
-        else -> super.onOptionsItemSelected(item)
-    }
+    private fun import() = openPicker(forExport = false) { importPicker.launch(IMPORT_MIME_TYPES) }
 
     private fun openPicker(forExport: Boolean, launch: () -> Unit) {
         try {
@@ -273,51 +276,24 @@ class MyTimeMainActivity : ComponentActivity() {
         }
     }
 
-    // Shows the outcome that is first in line, if it is not showing already. A dialog rather
-    // than a toast: it stays until the user has read it, and TalkBack reads its title and
-    // text when it opens. The next in line shows when this one has been dismissed.
+    // Shows the message about the outcome that is first in line, in place of any other. The
+    // next in line shows when the user has dismissed this one, which takes it out of the line.
+    // Taking a message away here is not the user dismissing it: its outcome stays unseen. The
+    // message goes with the screen when the activity is destroyed, and its outcome stays
+    // unseen then, too.
     private fun show(unseen: TransferOutcomes.Unseen?) {
-        if (unseen === shownOutcome) {
-            return
-        }
-        closeOutcomeDialog()
-        if (unseen == null || isFinishing) {
-            return
-        }
-        val dialog = AlertDialog.Builder(this)
-            .setTitle(unseen.outcome.title)
-            .setMessage(unseen.outcome.describe(resources))
-            .setPositiveButton(android.R.string.ok, null)
-            .create()
-        // It opens when the export or import ends, which may be under a finger that is on its
-        // way to Check In: a tap beside it must not count as having read it
-        dialog.setCanceledOnTouchOutside(false)
-        // Only when the user dismisses it: closeOutcomeDialog() takes this listener off first
-        dialog.setOnDismissListener {
-            outcomeDialog = null
-            shownOutcome = null
-            transferOutcomes.seen(unseen)
-        }
-        dialog.show()
-        outcomeDialog = dialog
-        shownOutcome = unseen
+        shownOutcome = unseen.takeUnless { isFinishing }
     }
 
-    // Not the user dismissing it: the outcome stays unseen
-    private fun closeOutcomeDialog() {
-        outcomeDialog?.let {
-            it.setOnDismissListener(null)
-            it.dismiss()
-        }
-        outcomeDialog = null
-        shownOutcome = null
-    }
-
-    private fun checkIn(button: View) {
+    private fun checkIn() {
         Log.d(TAG, "Clicked... ")
 
-        // Prevent rapid button clicks
-        button.isEnabled = false
+        // Prevent rapid button clicks. The button only shows it at the next frame, and a
+        // second tap may come before that.
+        if (!checkInEnabled) {
+            return
+        }
+        checkInEnabled = false
 
         commitTypedTime()
 
@@ -362,7 +338,7 @@ class MyTimeMainActivity : ComponentActivity() {
             }
             updateCheckInList()
             // Re-enable button after operation completes
-            button.isEnabled = true
+            checkInEnabled = true
         }
     }
 
@@ -372,11 +348,11 @@ class MyTimeMainActivity : ComponentActivity() {
         reload = lifecycleScope.launch {
             delay(RELOAD_DEBOUNCE_MILLIS)
             // groupBy keeps the order of the check-ins, so the newest day comes first
-            val checkInsByDate = withContext(databaseDispatcher) {
-                checkInContentProvider.getAll().groupBy { it.toLocalDate() }
+            val read = withContext(databaseDispatcher) {
+                CheckInList(checkInContentProvider.getAll().groupBy { it.toLocalDate() })
             }
             if (!isFinishing) {
-                checkInList.adapter = CheckInAdapter(this@MyTimeMainActivity, checkInsByDate)
+                checkIns = read
             }
         }
     }
