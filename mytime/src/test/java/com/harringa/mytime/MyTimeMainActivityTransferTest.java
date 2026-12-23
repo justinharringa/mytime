@@ -131,6 +131,10 @@ public class MyTimeMainActivityTransferTest {
 
             assertEquals(Intent.ACTION_CREATE_DOCUMENT, picker.getAction());
             assertEquals("text/csv", picker.getType());
+            // An earlier export can be picked to replace, whichever of its names for a .csv
+            // file the provider gives it
+            assertArrayEquals(new String[] {"text/csv", "text/comma-separated-values"},
+                    picker.getStringArrayExtra(Intent.EXTRA_MIME_TYPES));
             assertTrue(picker.hasCategory(Intent.CATEGORY_OPENABLE));
             assertNull(picker.getComponent());
             assertNull(picker.getPackage());
