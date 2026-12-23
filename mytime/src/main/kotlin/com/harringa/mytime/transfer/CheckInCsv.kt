@@ -16,6 +16,7 @@ import java.time.format.DateTimeFormatterBuilder
 import java.time.format.ResolverStyle
 import java.time.temporal.ChronoField
 import java.util.Locale
+import java.util.regex.Pattern
 
 /**
  * The file an export writes and an import reads: UTF-8 text, one value per line.
@@ -82,6 +83,15 @@ object CheckInCsv {
 
     private val END_LINE = Regex(Regex.escape(END) + "([0-9]{1,9})")
 
+    // A check-in as an export writes it (OffsetDateTime.toString): what a cut can leave the
+    // start of. A month, day and time that a clock shows; seconds, if any, with 3, 6 or 9
+    // digits of their fraction; an offset of hours and minutes, and seconds if it has them.
+    private val WRITTEN_CHECK_IN: Pattern = Pattern.compile(
+        "[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]" +
+            "(:[0-5][0-9](\\.[0-9]{3}|\\.[0-9]{6}|\\.[0-9]{9})?)?" +
+            "(Z|[+-][0-9]{2}:[0-9]{2}(:[0-9]{2})?)",
+    )
+
     // The moments a file may hold: those any time zone writes with a four-digit year, as a
     // spreadsheet expects. A day in from year 1 and from year 9999, since an offset is up to
     // 18 hours: an export in another zone must not write a year this would not read back.
@@ -126,6 +136,13 @@ object CheckInCsv {
      *
      * A line without an offset is a local time in [zone].
      *
+     * An export ends every line it writes. A file that stops in a line after the first, with
+     * no line end after it, is [CsvProblem.CutShort] (after the line before it) if that line
+     * is not a check-in or the right count but could be the start of a line an export writes
+     * there ([isStartOfWrittenLine]): that is how a cut export looks, and why it is wrong.
+     * Any other line that is wrong is named itself, line end or not. (What is left of a cut
+     * check-in may still read as a local time; then the file is CutShort after that line.)
+     *
      * Reads no further than the first problem, and keeps no more than [MAX_CHECK_INS]
      * check-ins and one line of [MAX_LINE_LENGTH] characters, whatever the size of the file.
      */
@@ -146,6 +163,7 @@ object CheckInCsv {
             if (text != null && text.isEmpty()) {
                 continue
             }
+            val lineBefore = lastLineWithText
             lastLineWithText = line.number
             if (!headerRead) {
                 when {
@@ -164,13 +182,21 @@ object CheckInCsv {
             val count = END_LINE.matchEntire(text.unquoted())?.groupValues?.get(1)?.toInt()
             if (count != null) {
                 if (count != checkIns.size) {
-                    return CsvProblem.WrongCount(line.number, said = count, found = checkIns.size)
+                    return if (line.isCut && isStartOfWrittenLine(text, checkIns.size)) {
+                        CsvProblem.CutShort(lineBefore)
+                    } else {
+                        CsvProblem.WrongCount(line.number, said = count, found = checkIns.size)
+                    }
                 }
                 endRead = true
                 continue
             }
             val checkIn = parse(text.unquoted(), zone)
-                ?: return CsvProblem.NotACheckIn(line.number, text)
+                ?: return if (line.isCut && isStartOfWrittenLine(text, checkIns.size)) {
+                    CsvProblem.CutShort(lineBefore)
+                } else {
+                    CsvProblem.NotACheckIn(line.number, text)
+                }
             if (checkIns.size == MAX_CHECK_INS) {
                 return CsvProblem.TooManyCheckIns
             }
@@ -185,6 +211,22 @@ object CheckInCsv {
             !endRead -> CsvProblem.CutShort(lastLineWithText)
             else -> CsvContents.CheckIns(checkIns)
         }
+    }
+
+    /**
+     * Whether [text], the last of a file with no line end after it, is the start of a line,
+     * but not the whole of it, that an export writes after [checkIns] check-ins: a check-in,
+     * or the end line with that count. An export writes no quotes and no spaces, so a closing
+     * quote, or anything an export does not write, says that the line is not a cut one.
+     */
+    private fun isStartOfWrittenLine(text: String, checkIns: Int): Boolean {
+        val endLine = END + checkIns
+        if (text.length < endLine.length && endLine.startsWith(text)) {
+            return true
+        }
+        // Did not match, but more text could have made it
+        val checkIn = WRITTEN_CHECK_IN.matcher(text)
+        return !checkIn.matches() && checkIn.hitEnd()
     }
 
     private fun laterFormat(firstLine: String): CsvProblem.NewerFormat? {
@@ -212,8 +254,11 @@ object CheckInCsv {
     private fun String.unquoted(): String =
         if (length >= 2 && startsWith('"') && endsWith('"')) substring(1, length - 1) else this
 
-    /** One line of the file: its number, from 1, and its text, or null if it is too long. */
-    private class Line(val number: Int, val text: String?)
+    /**
+     * One line of the file: its number, from 1, and its text, or null if it is too long.
+     * [isCut] if the file ends in it, with no line end after it.
+     */
+    private class Line(val number: Int, val text: String?, val isCut: Boolean = false)
 
     /** The lines of a text, whether they end in LF, CR LF or CR. */
     private class Lines(private val reader: Reader) {
@@ -244,7 +289,7 @@ object CheckInCsv {
                 char = reader.read()
             }
             afterCarriageReturn = char == '\r'.code
-            return Line(number, text.toString())
+            return Line(number, text.toString(), isCut = char == -1)
         }
     }
 }

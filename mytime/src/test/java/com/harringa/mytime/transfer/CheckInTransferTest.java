@@ -382,6 +382,31 @@ public class CheckInTransferTest {
         }
     }
 
+    // Cut in the middle of a line, the first part is one that a cloud drive is still
+    // uploading: the export does not call it bad, and an import says it was cut short
+    @Test
+    public void anExportReadBackCutInTheMiddleOfALineIsNotCalledBad() {
+        save(NINE_AM, FIVE_PM);
+        final String whole = export("2026-01-05T09:00-05:00", "2026-01-05T17:00-05:00");
+        shadowOf(context.getContentResolver()).registerOutputStream(DOCUMENT, new ByteArrayOutputStream());
+
+        for (String start : Arrays.asList(
+                HEADER + "2026-01-05T09:00-05:00\r\n2026-01-05T17",
+                HEADER + "2026-01-05T09:00-05:00\r\n2026-01-05T17:00-0",
+                HEADER + "2026-01-05T09:00-05:00\r\n2026-01-05T17:00-05:00\r\nmytime-check-ins-en",
+                HEADER + "2026-01-05T09:00-05:00\r\n2026-01-05T17:00-05:00\r\nmytime-check-ins-end-")) {
+            assertTrue(whole.startsWith(start));
+            shadowOf(context.getContentResolver()).registerInputStreamSupplier(
+                    DOCUMENT, () -> new ByteArrayInputStream(start.getBytes(StandardCharsets.UTF_8)));
+
+            assertEquals(start, new TransferOutcome.ExportNotThereYet(2), exportTo(DOCUMENT));
+            assertEquals(
+                    start,
+                    new TransferOutcome.ImportRejected(new CsvProblem.CutShort(start.contains("mytime-check-ins-en") ? 3 : 2)),
+                    importFrom(DOCUMENT));
+        }
+    }
+
     // Or it gives the file that the export replaces, until the new one has arrived: last
     // month's export, which is a good file, or anything else the user chose to replace
     @Test
@@ -866,7 +891,7 @@ public class CheckInTransferTest {
         assertRejected(
                 new CsvProblem.NotACheckIn(2, "2026-02-30T09:00"), HEADER + "2026-02-30T09:00\r\n" + newCheckIns);
         assertRejected(new CsvProblem.NotACheckIn(4, "17:00"), HEADER + newCheckIns + "17:00\r\n");
-        assertRejected(new CsvProblem.NotACheckIn(4, "2026-01-07T09:0"), HEADER + newCheckIns + "2026-01-07T09:0");
+        assertRejected(new CsvProblem.NotACheckIn(4, "2026-01-07T09:0"), HEADER + newCheckIns + "2026-01-07T09:0\r\n");
         assertRejected(
                 new CsvProblem.LineTooLong(4),
                 HEADER + newCheckIns + "9".repeat(CheckInCsv.MAX_LINE_LENGTH + 1) + "\r\n");
@@ -882,6 +907,7 @@ public class CheckInTransferTest {
         // Cut short, or put together from two
         assertRejected(new CsvProblem.CutShort(3), HEADER + newCheckIns);
         assertRejected(new CsvProblem.CutShort(1), HEADER);
+        assertRejected(new CsvProblem.CutShort(3), HEADER + newCheckIns + "2026-01-07T09:0");
         assertRejected(new CsvProblem.WrongCount(4, 3, 2), HEADER + newCheckIns + "mytime-check-ins-end-3\r\n");
         assertRejected(
                 new CsvProblem.AfterTheEnd(5),
