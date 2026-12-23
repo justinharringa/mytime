@@ -1,5 +1,6 @@
 package com.harringa.mytime
 
+import android.annotation.SuppressLint
 import android.app.AlertDialog
 import android.content.ActivityNotFoundException
 import android.content.Context
@@ -148,7 +149,8 @@ class MyTimeMainActivity : ComponentActivity() {
     private var shownOutcome: TransferOutcomes.Unseen? = null
     private var outcomeDialog: AlertDialog? = null
 
-    // The dialog that asks which check-in of a day to delete, or whether to delete one
+    // The dialog that asks which check-in of a day to delete, or whether to delete one. Still
+    // this for a moment after the user has closed it: see showDeleteDialog
     private var deleteDialog: AlertDialog? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -298,9 +300,9 @@ class MyTimeMainActivity : ComponentActivity() {
             return
         }
         closeOutcomeDialog()
-        // Not on top of a question about a delete: the tap on its way to Delete or Cancel
-        // would land on this message's OK, and count as having read it. The message shows
-        // when the question has been answered.
+        // Not on top of a question about a delete, or where one was a moment ago: the tap on
+        // its way to Delete or Cancel would land on this message's OK, and count as having
+        // read it. The message shows when the question has been answered.
         if (unseen == null || isFinishing || deleteDialog != null) {
             return
         }
@@ -356,6 +358,10 @@ class MyTimeMainActivity : ComponentActivity() {
     // question first, rather than a delete at once with an Undo after it: Check In only ever
     // saves a time of today, so a deleted check-in of an earlier day cannot be made again by
     // hand, and an Undo that shows for a few seconds is easy to miss, with TalkBack more so.
+    //
+    // ClickableViewAccessibility: the touch listener below makes no click of its own for a
+    // screen reader to miss. It only drops a touch, and the button's click is the usual one.
+    @SuppressLint("ClickableViewAccessibility")
     private fun askWhetherToDelete(checkIn: ListedCheckIn) {
         val question = AlertDialog.Builder(this)
             .setTitle(R.string.deleteCheckInTitle)
@@ -367,35 +373,33 @@ class MyTimeMainActivity : ComponentActivity() {
                 ),
             )
             .setNegativeButton(android.R.string.cancel, null)
-            // What it does is set below, when the dialog has made the button
-            .setPositiveButton(R.string.deleteCheckInButton, null)
+            .setPositiveButton(R.string.deleteCheckInButton) { _, _ -> delete(checkIn) }
             .create()
         showDeleteDialog(question)
         val shownAt = SystemClock.uptimeMillis()
-        question.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-            // A tap that was on its way before the question was there is not an answer to it.
-            // The question opens where the list of the day's check-ins was, and the second tap
-            // of a double tap on one of them can land on Delete.
-            if (SystemClock.uptimeMillis() - shownAt >= ViewConfiguration.getDoubleTapTimeout()) {
-                delete(checkIn)
-                question.dismiss()
-            }
+        // A tap that was on its way before the question was there is not an answer to it. The
+        // question opens where the list of the day's check-ins was, and the second tap of a
+        // double tap on one of them can land on Delete. Judged by when the finger went down,
+        // which is what follows the first tap that closely: the click comes when it lifts.
+        // Delete from TalkBack or a keyboard is not a touch on the button, and is one
+        // deliberate step there.
+        question.getButton(AlertDialog.BUTTON_POSITIVE).setOnTouchListener { _, touch ->
+            touch.downTime - shownAt < ViewConfiguration.getDoubleTapTimeout()
         }
     }
 
     // One at a time: the check-in that Delete deletes is the one named on screen
     private fun showDeleteDialog(dialog: AlertDialog) {
         closeDeleteDialog()
-        // However the user closes it. Not when another question took its place: this is
-        // called after closeDeleteDialog() has returned, and by then the other one is there.
+        // However the user closes it. It goes on holding messages back for a moment: one
+        // would open where its buttons were, and the second tap of a double tap on Delete or
+        // Cancel would land on the message's OK. Then the message that waited shows, if there
+        // is one, unless another question has taken this one's place.
         dialog.setOnDismissListener {
-            if (deleteDialog === dialog) {
-                deleteDialog = null
-                // The message that was held back for it, if there is one. Not at once: it
-                // opens where the question's buttons were, and the second tap of a double tap
-                // on one of them would land on its OK.
-                lifecycleScope.launch {
-                    delay(ViewConfiguration.getDoubleTapTimeout().toLong())
+            lifecycleScope.launch {
+                delay(ViewConfiguration.getDoubleTapTimeout().toLong())
+                if (deleteDialog === dialog) {
+                    deleteDialog = null
                     show(knownOutcomes.firstOrNull())
                 }
             }

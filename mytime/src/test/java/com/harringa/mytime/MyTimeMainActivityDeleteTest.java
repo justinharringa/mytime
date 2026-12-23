@@ -15,6 +15,8 @@ import android.app.AlertDialog;
 import android.app.Application;
 import android.content.Context;
 import android.os.Looper;
+import android.os.SystemClock;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.accessibility.AccessibilityManager;
@@ -227,7 +229,8 @@ public class MyTimeMainActivityDeleteTest {
     }
 
     // The question opens where the list of times was. The second tap of a double tap on a time
-    // can land on Delete, before anyone has seen which check-in the question names.
+    // can land on Delete, before anyone has seen which check-in the question names. What makes
+    // it the second tap is when the finger goes down: it may well lift later than that.
     @Test
     public void aTapThatFollowsThePickAtOnceDoesNotAnswerTheQuestion() {
         save(DAY.atTime(9, 0), DAY.atTime(12, 0), DAY.atTime(17, 30));
@@ -242,7 +245,7 @@ public class MyTimeMainActivityDeleteTest {
                 final AlertDialog question = showingDialog();
                 // As late as the second tap of a double tap can come
                 shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(doubleTap - 1));
-                question.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+                tap(question.getButton(AlertDialog.BUTTON_POSITIVE));
             });
 
             settle();
@@ -253,7 +256,7 @@ public class MyTimeMainActivityDeleteTest {
             assertEquals(3, provider.getAll().size());
 
             // It is still there to be answered
-            question.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+            tap(question.getButton(AlertDialog.BUTTON_POSITIVE));
 
             waitUntil("the list to show the day without 17:30", () -> "09:00  12:00".equals(shownTimes(scenario, 0)));
             assertFalse(question.isShowing());
@@ -578,6 +581,45 @@ public class MyTimeMainActivityDeleteTest {
         }
     }
 
+    // Nor a message that only arrives in that moment: the one about the delete itself, when
+    // the database refuses it
+    @Test
+    public void aMessageThatComesAsTheQuestionClosesDoesNotOpenUnderASecondTapEither() {
+        save(DAY.atTime(9, 0));
+        Databases.refuseToDelete(context);
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            waitForListRows(scenario, 1);
+            longPress(scenario, 0);
+            final AlertDialog question = showingDialog();
+            readTheDialog();
+            final int doubleTap = ViewConfiguration.getDoubleTapTimeout();
+
+            scenario.onActivity(activity -> {
+                final long tapped = SystemClock.uptimeMillis();
+                question.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+                // The delete fails and the activity hears of it, with next to no time passing
+                // on the main thread's clock
+                final long giveUpAt = System.currentTimeMillis() + 10_000;
+                while (outcomes().getUnseen().getValue().isEmpty()) {
+                    assertTrue("the delete was never refused", System.currentTimeMillis() < giveUpAt);
+                    shadowOf(Looper.getMainLooper()).idle();
+                }
+                shadowOf(Looper.getMainLooper()).idle();
+                assertFalse(question.isShowing());
+                assertNoDialog();
+
+                // Not to the last millisecond: drawing a frame moves this clock on as well
+                shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(doubleTap / 2));
+                assertTrue("a second tap can no longer come", SystemClock.uptimeMillis() - tapped < doubleTap);
+                assertNoDialog();
+            });
+
+            assertEquals(
+                    "The 09:00 check-in on Monday, January 5, 2026 could not be deleted. It is still saved.",
+                    shadowOf(waitForDialogAfter(question)).getMessage().toString());
+        }
+    }
+
     // From the list of a day's check-ins to the question about one of them, no message gets
     // in between
     @Test
@@ -603,6 +645,39 @@ public class MyTimeMainActivityDeleteTest {
             assertEquals(EXPORT_FAILED, shadowOf(waitForDialogAfter(question)).getMessage().toString());
             waitUntil("the list to show the day without 09:00", () -> "17:30".equals(shownTimes(scenario, 0)));
             assertEquals(List.of(DAY.atTime(17, 30)), provider.getAll());
+        }
+    }
+
+    // A question that the user cancels and asks again at once: the first one's moment of
+    // holding messages back ends under the second, and must not let one through
+    @Test
+    public void aMessageWaitsForAQuestionAskedAgainRightAfterTheFirstWasClosed() {
+        save(DAY.atTime(9, 0));
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            waitForListRows(scenario, 1);
+            longPress(scenario, 0);
+            final AlertDialog first = showingDialog();
+            anExportFails();
+            settle();
+
+            scenario.onActivity(activity -> {
+                first.getButton(AlertDialog.BUTTON_NEGATIVE).performClick();
+                shadowOf(Looper.getMainLooper()).idle();
+                assertFalse(first.isShowing());
+            });
+            longPress(scenario, 0);
+
+            final AlertDialog second = showingDialog();
+            assertNotSame(first, second);
+            readTheDialog();
+            settle();
+            assertEquals(second, showingDialog());
+            assertEquals(NINE_ON_MONDAY, shadowOf(second).getMessage().toString());
+
+            answer(AlertDialog.BUTTON_NEGATIVE);
+
+            assertEquals(EXPORT_FAILED, shadowOf(waitForDialogAfter(second)).getMessage().toString());
+            assertEquals(List.of(DAY.atTime(9, 0)), provider.getAll());
         }
     }
 
@@ -820,8 +895,23 @@ public class MyTimeMainActivityDeleteTest {
     private static void answer(int button) {
         final AlertDialog dialog = showingDialog();
         readTheDialog();
-        dialog.getButton(button).performClick();
+        tap(dialog.getButton(button));
         waitUntil("the dialog to close", () -> !dialog.isShowing());
+    }
+
+    /** A finger that goes down on the view now and lifts a little later, which is the click. */
+    private static void tap(View view) {
+        final long down = SystemClock.uptimeMillis();
+        touch(view, down, MotionEvent.ACTION_DOWN);
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(ViewConfiguration.getTapTimeout()));
+        touch(view, down, MotionEvent.ACTION_UP);
+        shadowOf(Looper.getMainLooper()).idle();
+    }
+
+    private static void touch(View view, long down, int action) {
+        final MotionEvent event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, 1, 1, 0);
+        view.dispatchTouchEvent(event);
+        event.recycle();
     }
 
     /** Longer than the second tap of a double tap takes to follow the first. */
