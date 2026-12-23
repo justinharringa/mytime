@@ -421,23 +421,19 @@ class MyTimeMainActivity : ComponentActivity() {
         // Locals, so the delete does not hold on to the activity
         val provider = checkInContentProvider
         val outcomes = transferOutcomes
-        val deleting = saveScope.launch {
+        saveScope.launch {
             try {
                 // False if it was gone already, which is what the user asked for
                 provider.deleteCheckIn(checkIn.id)
             } catch (e: SQLiteException) {
                 // A full disk, say. The check-in is still there, and the user must hear of it:
-                // also when this activity is gone by now, so not from the code below.
+                // also when this activity is gone by now, so through the outcomes.
                 Log.e(TAG, "Could not delete the check-in", e.withoutMessages())
                 outcomes.add(TransferOutcome.CheckInNotDeleted(checkIn.dateTime))
             }
         }
-
-        // Cancelled with the activity, so nothing below touches a destroyed activity
-        lifecycleScope.launch {
-            deleting.join()
-            updateCheckInList(keepPlace = true)
-        }
+        // Reads the check-ins on the database thread too, so after the delete above
+        updateCheckInList(keepPlace = true)
     }
 
     private fun checkIn(button: View) {

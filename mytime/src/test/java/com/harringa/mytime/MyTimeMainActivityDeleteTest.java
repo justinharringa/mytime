@@ -654,6 +654,30 @@ public class MyTimeMainActivityDeleteTest {
         }
     }
 
+    // A delete that the user has confirmed belongs to the process, not to the screen: the
+    // screen may be rotated or closed while the delete still waits behind an import
+    @Test
+    public void aDeleteThatIsStillWaitingWhenItsScreenGoesStillHappens() throws Exception {
+        save(DAY.atTime(9, 0), DAY.plusDays(1).atTime(10, 0));
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            waitForListRows(scenario, 2);
+            final CountDownLatch otherWork = occupyTheDatabaseThread();
+            try {
+                longPress(scenario, 1);
+                answer(AlertDialog.BUTTON_POSITIVE);
+
+                scenario.recreate();
+
+                assertEquals(2, provider.getAll().size());
+            } finally {
+                otherWork.countDown();
+            }
+
+            waitForListRows(scenario, 1);
+            assertEquals(List.of(DAY.plusDays(1).atTime(10, 0)), provider.getAll());
+        }
+    }
+
     // ---- When the database refuses ----
 
     // A full disk, say
