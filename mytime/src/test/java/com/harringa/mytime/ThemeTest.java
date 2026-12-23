@@ -16,6 +16,7 @@ import android.os.Build;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowInsets;
+import android.widget.NumberPicker;
 import android.widget.TextView;
 
 import androidx.core.graphics.ColorUtils;
@@ -39,6 +40,7 @@ import org.junit.Rule;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
+import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
 import org.robolectric.annotation.GraphicsMode;
 import org.robolectric.util.ReflectionHelpers;
@@ -610,6 +612,51 @@ public class ThemeTest {
         }
     }
 
+    // A narrow screen, or large text, has no room for the whole time picker and the button
+    // side by side. The button is still beside the picker and never on it: a tap meant for AM
+    // or PM would make a check-in.
+    @Test
+    public void theButtonIsNotOnTheTimePickerOnANarrowScreen() {
+        assertTheButtonIsNotOnTheTimePicker();
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h640dp")
+    public void theButtonIsNotOnTheTimePickerWithLargeText() {
+        RuntimeEnvironment.setFontScale(1.3f);
+        assertTheButtonIsNotOnTheTimePicker();
+    }
+
+    private void assertTheButtonIsNotOnTheTimePicker() {
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            waitForListRows(3);
+            final int[] button = screen.button("Check In").bounds();
+            final int[] bar = screen.tagged(TestTags.CHECK_IN_BAR).bounds();
+            // The whole button, with its label on one line
+            assertTrue(button[2] <= bar[2] && button[0] > bar[0]);
+            assertTrue("the button is " + (button[3] - button[1]) + " high",
+                    button[3] - button[1] <= 48 * density() * application.getResources().getConfiguration().fontScale);
+            scenario.onActivity(activity -> {
+                final View picker = activity.findViewById(R.id.timePicker);
+                final int[] location = new int[2];
+                picker.getLocationOnScreen(location);
+                assertTrue(picker.getWidth() > 0);
+                final int pickerEndsAt = location[0] + picker.getWidth();
+                assertTrue("the picker ends at " + pickerEndsAt + ", the button starts at " + button[0],
+                        pickerEndsAt <= button[0]);
+                // What is left of the picker still shows whether it is AM or PM
+                final TextView amOrPm = amOrPmOf(picker);
+                final Rect shown = new Rect();
+                assertTrue(amOrPm.getGlobalVisibleRect(shown));
+                amOrPm.getLocationOnScreen(location);
+                final float textWidth = amOrPm.getPaint().measureText(amOrPm.getText().toString());
+                final float textEndsAt = location[0] + (amOrPm.getWidth() + textWidth) / 2;
+                assertTrue("\"" + amOrPm.getText() + "\" ends at " + textEndsAt + ", what is shown of its field at "
+                        + shown.right, textWidth > 0 && textEndsAt <= shown.right);
+            });
+        }
+    }
+
     // A phone held sideways has its camera cut-out at one end of the screen
     @Test
     @Config(sdk = 36)
@@ -791,6 +838,22 @@ public class ThemeTest {
         int[] location = new int[2];
         view.getLocationOnScreen(location);
         return location[1] + view.getHeight();
+    }
+
+    // The field of the spinner that has two values
+    private static TextView amOrPmOf(View view) {
+        if (view instanceof NumberPicker && ((NumberPicker) view).getMaxValue() == 1) {
+            return textViewsIn(view).get(0);
+        }
+        if (view instanceof ViewGroup) {
+            for (int i = 0; i < ((ViewGroup) view).getChildCount(); i++) {
+                final TextView found = amOrPmOf(((ViewGroup) view).getChildAt(i));
+                if (found != null) {
+                    return found;
+                }
+            }
+        }
+        return null;
     }
 
     private static List<TextView> textViewsIn(View view) {

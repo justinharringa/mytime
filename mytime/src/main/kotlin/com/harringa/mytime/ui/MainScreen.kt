@@ -5,6 +5,7 @@ import android.widget.TimePicker
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -26,6 +27,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -51,6 +53,7 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.painterResource
@@ -150,8 +153,12 @@ private fun MainMenu(onExport: () -> Unit, onImport: () -> Unit, onAbout: () -> 
                 DropdownMenuItem(
                     text = { Text(stringResource(title)) },
                     onClick = {
-                        open = false
-                        action()
+                        // Once: the menu takes a moment to close, with its items still
+                        // under the finger
+                        if (open) {
+                            open = false
+                            action()
+                        }
                     },
                 )
             }
@@ -268,6 +275,9 @@ internal fun DayRow(day: Day, modifier: Modifier = Modifier) {
 
 private val CheckMarkSize = 18.dp
 
+private val NarrowScreen = 360.dp
+private val NarrowScreenButtonPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+
 // Drawn on the list's edge, half of it inside
 private val FocusBorderWidth = 4.dp
 
@@ -275,16 +285,23 @@ private val FocusBorderWidth = 4.dp
 // It is a view of the activity's, which sets and reads its time; this only gives it its place.
 @Composable
 private fun CheckInBar(timePicker: TimePicker, enabled: Boolean, onCheckIn: () -> Unit) {
+    // The three spinners of a 12-hour clock and a button of Material's size are wider than a
+    // narrow screen. The button then gives up some of the room around its label.
+    val narrow = with(LocalDensity.current) {
+        LocalWindowInfo.current.containerSize.width.toDp() < NarrowScreen
+    }
     // A surface, in the colour of the bar at the top: the list goes on behind this bar, to the
     // edge of the screen, and must not show through it
     Surface(Modifier.fillMaxWidth().testTag(TestTags.CHECK_IN_BAR)) {
-        Box(
+        Row(
             // What the screen keeps its content clear of: the system bars and a display
             // cutout. Not the keyboard: the window moves up for that.
             Modifier.windowInsetsPadding(
                 ScaffoldDefaults.contentWindowInsets
                     .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom),
             ),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             AndroidView(
                 factory = {
@@ -292,18 +309,22 @@ private fun CheckInBar(timePicker: TimePicker, enabled: Boolean, onCheckIn: () -
                     (timePicker.parent as? ViewGroup)?.removeView(timePicker)
                     timePicker
                 },
-                modifier = Modifier.height(120.dp),
+                // The room the button leaves, and no more: where that is too little the
+                // picker loses its end, some of the AM/PM spinner at worst, and the button
+                // is still not on it. A tap meant for AM or PM must not make a check-in.
+                modifier = Modifier.weight(1f, fill = false).height(120.dp),
             )
             // No contentDescription: TalkBack and Voice Access use the label, and "tap Check
             // In" only works when the spoken name contains the text on the button
             Button(
                 onClick = onCheckIn,
                 modifier = Modifier
-                    .align(Alignment.CenterEnd)
                     .padding(end = dimensionResource(R.dimen.activity_horizontal_margin)),
                 enabled = enabled,
+                contentPadding =
+                    if (narrow) NarrowScreenButtonPadding else ButtonDefaults.ContentPadding,
             ) {
-                Text(stringResource(R.string.checkInButton))
+                Text(stringResource(R.string.checkInButton), maxLines = 1)
             }
         }
     }

@@ -192,6 +192,16 @@ class Node internal constructor(
         screen.settle()
     }
 
+    /** Two taps in its middle, the second before the screen has had the time to change. */
+    fun clickTwice() {
+        interaction.performTouchInput {
+            click()
+            advanceEventTime(40)
+            click()
+        }
+        screen.settle()
+    }
+
     /** A tap at this place in it, in pixels from its top left corner. */
     fun clickAt(x: Float, y: Float) {
         interaction.performTouchInput { click(Offset(x, y)) }

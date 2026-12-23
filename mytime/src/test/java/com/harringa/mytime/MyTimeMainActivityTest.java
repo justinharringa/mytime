@@ -135,6 +135,21 @@ public class MyTimeMainActivityTest {
         }
     }
 
+    // The menu takes a moment to close, and its items are still under the finger for that long
+    @Test
+    public void aSecondTapOnAMenuItemDoesNotChooseItAgain() {
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            screen.openMenu();
+
+            screen.button("About").clickTwice();
+
+            final Application application = ApplicationProvider.getApplicationContext();
+            assertEquals(AboutActivity.class.getName(),
+                    shadowOf(application).getNextStartedActivity().getComponent().getClassName());
+            assertNull(shadowOf(application).getNextStartedActivity());
+        }
+    }
+
     private List<String> menuItemsShown() {
         final List<String> shown = new ArrayList<>();
         for (Node text : screen.texts()) {
