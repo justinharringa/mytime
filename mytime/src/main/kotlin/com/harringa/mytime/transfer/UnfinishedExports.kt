@@ -2,6 +2,7 @@ package com.harringa.mytime.transfer
 
 import android.content.Context
 import android.util.Log
+import com.harringa.mytime.withoutMessages
 import java.io.File
 import java.io.IOException
 import java.util.UUID
@@ -26,7 +27,7 @@ internal class UnfinishedExports(context: Context) {
         directory.mkdirs()
         File(directory, UUID.randomUUID().toString()).also { it.createNewFile() }
     } catch (e: IOException) {
-        Log.w("UnfinishedExports", "Could not mark the export as started", e)
+        Log.w("UnfinishedExports", "Could not mark the export as started", e.withoutMessages())
         null
     }
 }

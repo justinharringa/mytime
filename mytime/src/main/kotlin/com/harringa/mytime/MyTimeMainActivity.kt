@@ -244,7 +244,7 @@ class MyTimeMainActivity : ComponentActivity() {
             launch()
         } catch (e: ActivityNotFoundException) {
             // A device without the system's Files app
-            Log.w(TAG, "No file picker", e)
+            Log.w(TAG, "No file picker", e.withoutMessages())
             transferOutcomes.add(TransferOutcome.NoFilePicker(forExport))
             return
         }
@@ -341,7 +341,7 @@ class MyTimeMainActivity : ComponentActivity() {
                 } catch (e: SQLiteException) {
                     // A full disk, say. Nothing was saved, and the user must hear of it: also
                     // when this activity is gone by now, so not from the code below.
-                    Log.e(TAG, "Could not save the check-in", e)
+                    Log.e(TAG, "Could not save the check-in", e.withoutMessages())
                     outcomes.add(TransferOutcome.CheckInNotSaved(newTime.toLocalTime()))
                     null
                 },

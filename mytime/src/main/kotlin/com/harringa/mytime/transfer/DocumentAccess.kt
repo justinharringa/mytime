@@ -4,6 +4,7 @@ import android.content.ContentResolver
 import android.content.Intent
 import android.net.Uri
 import android.util.Log
+import com.harringa.mytime.withoutMessages
 import java.io.Closeable
 
 /**
@@ -45,7 +46,7 @@ internal class DocumentAccess(private val contentResolver: ContentResolver) {
         } catch (e: SecurityException) {
             // Not every app that hands out documents offers this. The transfer goes on with
             // the access of the screen.
-            Log.w(TAG, "Could not keep the access to the document", e)
+            Log.w(TAG, "Could not keep the access to the document", e.withoutMessages())
         }
         return Closeable(::transferEnded)
     }
@@ -69,7 +70,7 @@ internal class DocumentAccess(private val contentResolver: ContentResolver) {
             try {
                 contentResolver.releasePersistableUriPermission(kept.uri, read or write)
             } catch (e: SecurityException) {
-                Log.w(TAG, "The access was gone already", e)
+                Log.w(TAG, "The access was gone already", e.withoutMessages())
             }
         }
     }
