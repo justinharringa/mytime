@@ -22,6 +22,7 @@ import com.harringa.mytime.licenses.OpenSourceLicenses;
 import com.harringa.mytime.testing.Link;
 import com.harringa.mytime.testing.Node;
 import com.harringa.mytime.testing.Screen;
+import com.harringa.mytime.testing.Themes;
 import com.harringa.mytime.ui.TestTags;
 
 import org.junit.Rule;
@@ -290,6 +291,62 @@ public class AboutActivityTest {
 
             scenario.onActivity(activity -> assertTrue(activity.isFinishing()));
             assertNull(shadowOf(application).getNextStartedActivity());
+        }
+    }
+
+    // With a keyboard, the text is reached from the link, the one thing in it that takes the
+    // focus: the arrow keys scroll it a step, and Page Up and Page Down a screenful, as they
+    // did in the old screen
+    @Test
+    public void theTextIsScrolledWithAKeyboardOnceTheLinkHasTheFocus() {
+        screen.isUsedWithAKeyboard();
+        try (ActivityScenario<AboutActivity> scenario = ActivityScenario.launch(AboutActivity.class)) {
+            final Node content = screen.tagged(TestTags.ABOUT_CONTENT);
+            final Node link = screen.tagged(TestTags.ABOUT_SOURCE_LINK).link().getNode();
+            assertTrue(screen.icon("Navigate up").hasFocus());
+            content.press("Tab");
+            assertTrue(link.hasFocus());
+            assertEquals(0, content.scrolledBy());
+
+            content.press("Down");
+            final int step = content.scrolledBy();
+            assertTrue("" + step, step > 0);
+            content.press("Down");
+            assertEquals(2 * step, content.scrolledBy());
+
+            content.press("PageDown");
+            final int page = content.scrolledBy() - 2 * step;
+            assertTrue(page + " and " + step, page > 2 * step);
+            content.press("PageUp");
+            assertEquals(2 * step, content.scrolledBy());
+
+            content.press("Up");
+            content.press("Up");
+            assertEquals(0, content.scrolledBy());
+            assertTrue(link.hasFocus());
+        }
+    }
+
+    // Tab stops at the link once, and the link shows that it has the focus
+    @Test
+    public void theLinkIsOneStopForAKeyboardAndShowsItsFocus() {
+        screen.isUsedWithAKeyboard();
+        final int marked = Themes.ofTheApp(screen).getRoles().get("primaryContainer");
+        try (ActivityScenario<AboutActivity> scenario = ActivityScenario.launch(AboutActivity.class)) {
+            final Node content = screen.tagged(TestTags.ABOUT_CONTENT);
+            final Node text = screen.tagged(TestTags.ABOUT_SOURCE_LINK);
+            assertTrue(screen.icon("Navigate up").hasFocus());
+            assertFalse(text.hasPixelOf(marked));
+
+            content.press("Tab");
+
+            assertTrue(text.link().getNode().hasFocus());
+            assertTrue(text.hasPixelOf(marked));
+
+            content.press("Tab");
+
+            assertTrue(screen.icon("Navigate up").hasFocus());
+            assertFalse(text.hasPixelOf(marked));
         }
     }
 

@@ -16,8 +16,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.dimensionResource
@@ -69,11 +72,22 @@ fun AboutScreen(version: String, licenses: OpenSourceLicenses, onUp: () -> Unit)
     ) { padding ->
         // All of it at once rather than row by row as it scrolls into view: it is a hundred
         // or two short texts, and the place the user had scrolled to survives a rotation
+        // With a keyboard: once the link has the focus, the arrow keys scroll the text, as
+        // Page Up and Page Down do by themselves
+        val scrollState = rememberScrollState()
+        val scope = rememberCoroutineScope()
+        val step = with(LocalDensity.current) { KeyboardScrollStep.toPx() }
         Column(
             Modifier
                 .fillMaxSize()
                 .testTag(TestTags.ABOUT_CONTENT)
-                .verticalScroll(rememberScrollState())
+                .scrolledByKeys(
+                    scrollState,
+                    scope,
+                    step = step,
+                    page = { scrollState.viewportSize - step },
+                )
+                .verticalScroll(scrollState)
                 // Inside the scrolling, so the text runs on under the navigation bar and its
                 // end still comes clear of it
                 .padding(padding)
@@ -152,10 +166,14 @@ private fun SourceLink() {
     val label = stringResource(R.string.aboutSourceLink)
     val uriHandler = LocalUriHandler.current
     val linkColor = MaterialTheme.colorScheme.primary
-    val text = remember(url, label, linkColor) {
+    // With a keyboard's focus on it, the link is marked like a selection
+    val focusedColor = MaterialTheme.colorScheme.onPrimaryContainer
+    val focusedBackground = MaterialTheme.colorScheme.primaryContainer
+    val text = remember(url, label, linkColor, focusedColor, focusedBackground) {
         buildAnnotatedString {
             val styles = TextLinkStyles(
-                SpanStyle(color = linkColor, textDecoration = TextDecoration.Underline),
+                style = SpanStyle(color = linkColor, textDecoration = TextDecoration.Underline),
+                focusedStyle = SpanStyle(color = focusedColor, background = focusedBackground),
             )
             withLink(LinkAnnotation.Url(url, styles)) { append(label) }
         }
@@ -165,6 +183,8 @@ private fun SourceLink() {
         modifier = Modifier
             .testTag(TestTags.ABOUT_SOURCE_LINK)
             .heightIn(min = 48.dp)
+            // Not a second stop for a keyboard: the link in the text is the one
+            .focusProperties { canFocus = false }
             .clickable {
                 try {
                     uriHandler.openUri(url)

@@ -653,6 +653,78 @@ public class MyTimeMainActivityTest {
         }
     }
 
+    // A keyboard or a D-pad reaches the days that are further down, as it did in the old list:
+    // the list takes the focus, the arrow keys and Page Up and Page Down scroll it, and at its
+    // end Down goes on, to the time picker and the button under it
+    @Test
+    public void theListIsScrolledWithAKeyboard() {
+        for (int day = 1; day <= 30; day++) {
+            assertTrue(provider.saveCheckIn(EARLIER_CHECK_IN.minusDays(day)));
+        }
+        screen.isUsedWithAKeyboard();
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            waitUntil("the list to show its rows", () -> screen.rowCount() > 1);
+            final Node list = screen.tagged(TestTags.CHECK_IN_LIST);
+            final String newestDay = screen.allTagged(TestTags.DAY_DATE).get(0).text();
+            final int rowHeight = heightOf(screen.allTagged(TestTags.DAY).get(0));
+            assertEquals(0, list.scrolledBy());
+
+            // Tab: from the menu button, which has the focus to begin with, to the list
+            assertTrue(screen.icon("More options").hasFocus());
+            list.press("Tab");
+            assertTrue(list.hasFocus());
+            list.press("Down");
+
+            // A step: less than a row, so no day is skipped
+            final Node firstRow = screen.allTagged(TestTags.DAY).get(0);
+            assertEquals(newestDay, firstRow.tagged(TestTags.DAY_DATE).get(0).text());
+            assertTrue("" + heightOf(firstRow), heightOf(firstRow) > 0 && heightOf(firstRow) < rowHeight);
+            assertTrue(list.hasFocus());
+            final List<String> beforeAPage = textsOf(screen.allTagged(TestTags.DAY_DATE));
+
+            list.press("PageDown");
+
+            // Most of a screenful, and not more: the day that was last is still there
+            final List<String> afterAPage = textsOf(screen.allTagged(TestTags.DAY_DATE));
+            assertFalse(afterAPage.toString(), afterAPage.contains(newestDay));
+            assertTrue(afterAPage + " after " + beforeAPage, afterAPage.contains(last(beforeAPage)));
+            list.press("PageUp");
+            assertEquals(beforeAPage, textsOf(screen.allTagged(TestTags.DAY_DATE)));
+
+            list.press("Up");
+            assertEquals(0, list.scrolledBy());
+            assertEquals(rowHeight, heightOf(screen.allTagged(TestTags.DAY).get(0)));
+
+            // At the end there is nothing left to scroll, and the key that finds it so goes on
+            // to what is under the list
+            for (int presses = 0; list.hasFocus(); presses++) {
+                assertTrue(presses < 100);
+                list.press("Down");
+            }
+            final List<Node> rowsAtTheEnd = screen.allTagged(TestTags.DAY);
+            assertEquals("12/06/25", last(textsOf(screen.allTagged(TestTags.DAY_DATE))));
+            assertEquals(list.bounds()[3], last(rowsAtTheEnd).bounds()[3]);
+            assertEquals(rowHeight, heightOf(last(rowsAtTheEnd)));
+            assertFalse(screen.icon("More options").hasFocus());
+        }
+    }
+
+    private static int heightOf(Node node) {
+        return node.bounds()[3] - node.bounds()[1];
+    }
+
+    private static List<String> textsOf(List<Node> nodes) {
+        final List<String> texts = new ArrayList<>();
+        for (Node node : nodes) {
+            texts.add(node.text());
+        }
+        return texts;
+    }
+
+    private static <T> T last(List<T> list) {
+        return list.get(list.size() - 1);
+    }
+
     // A second tap must not save a second check-in, and the button says so: it is greyed out,
     // and TalkBack calls it disabled, until the first one is saved
     @Test

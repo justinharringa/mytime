@@ -6,6 +6,7 @@ import androidx.activity.ComponentDialog
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
@@ -23,6 +24,8 @@ import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
@@ -30,6 +33,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
+import androidx.test.platform.app.InstrumentationRegistry
 import com.harringa.mytime.MyTimeMainActivity
 import com.harringa.mytime.ui.TestTags
 import org.junit.rules.TestRule
@@ -38,6 +42,8 @@ import org.junit.runners.model.Statement
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.shadows.ShadowDialog
 import org.robolectric.util.ReflectionHelpers
+
+private val HasAPlace = SemanticsMatcher("has a place on the screen") { it.layoutInfo.isPlaced }
 
 /**
  * What the screens show, as Compose describes it to a test and to TalkBack, and the taps a user
@@ -54,6 +60,14 @@ class Screen : TestRule {
 
     override fun apply(base: Statement, description: Description): Statement =
         compose.apply(base, description)
+
+    /**
+     * The user has a keyboard or a D-pad and no finger on the screen: the next screen to open
+     * gives something the focus, as a device does once a key has been pressed. For this test.
+     */
+    fun isUsedWithAKeyboard() {
+        InstrumentationRegistry.getInstrumentation().setInTouchMode(false)
+    }
 
     /** The one part with [tag] (see [TestTags]). */
     fun tagged(tag: String): Node = one(hasTestTag(tag))
@@ -79,7 +93,9 @@ class Screen : TestRule {
         Node(this, compose.onNode(matcher, useUnmergedTree = true))
 
     internal fun all(matcher: SemanticsMatcher): List<Node> {
-        val found = compose.onAllNodes(matcher, useUnmergedTree = true)
+        // A list keeps a row that has scrolled out of view for a while, without a place on the
+        // screen: it is not shown, and TalkBack is not told of it
+        val found = compose.onAllNodes(matcher and HasAPlace, useUnmergedTree = true)
         return List(found.fetchSemanticsNodes(atLeastOneRootRequired = false).size) {
             Node(this, found[it])
         }
@@ -249,6 +265,32 @@ class Node internal constructor(
             )
             AccessibilityNodeInfoCompat.wrap(provider.createAccessibilityNodeInfo(virtualId)!!)
         }
+    }
+
+    /** Gives it the keyboard's focus, as Tab does when its turn has come. */
+    fun focus() {
+        interaction.performSemanticsAction(SemanticsActions.RequestFocus)
+        screen.settle()
+    }
+
+    /** Whether the next key that is pressed goes to it. */
+    fun hasFocus(): Boolean = node.config.getOrNull(SemanticsProperties.Focused) == true
+
+    /**
+     * A press of a key on a keyboard or a D-pad, which goes to whatever has the focus on the
+     * screen this is on: "Down", "Up", "PageDown", "PageUp" or "Tab".
+     */
+    fun press(key: String) {
+        val pressed = when (key) {
+            "Down" -> Key.DirectionDown
+            "Up" -> Key.DirectionUp
+            "PageDown" -> Key.PageDown
+            "PageUp" -> Key.PageUp
+            "Tab" -> Key.Tab
+            else -> error("no key $key")
+        }
+        interaction.performKeyInput { pressKey(pressed) }
+        screen.settle()
     }
 
     /** Scrolls what it is in until it is on the screen. */

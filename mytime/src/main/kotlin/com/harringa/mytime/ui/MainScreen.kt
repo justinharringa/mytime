@@ -2,6 +2,9 @@ package com.harringa.mytime.ui
 
 import android.view.ViewGroup
 import android.widget.TimePicker
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -40,9 +43,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.dimensionResource
@@ -160,13 +167,36 @@ private fun DayList(checkIns: CheckInList, padding: PaddingValues) {
     LaunchedEffect(checkIns) { state.scrollToItem(0) }
     val listDescription = stringResource(R.string.checkInListDescription)
     val resources = LocalResources.current
+    // For a keyboard or a D-pad the list is one stop, as the old list was: it takes the focus,
+    // shows that it has it, and the keys then scroll it. Nothing in it can be chosen.
+    val scope = rememberCoroutineScope()
+    val interactions = remember { MutableInteractionSource() }
+    val focused by interactions.collectIsFocusedAsState()
+    val focusColor = MaterialTheme.colorScheme.primary
+    val step = with(LocalDensity.current) { KeyboardScrollStep.toPx() }
     LazyColumn(
         modifier = Modifier
+            // Between the bars, not behind them: what is under the list is under it for a
+            // D-pad too
+            .padding(padding)
             .fillMaxSize()
             .testTag(TestTags.CHECK_IN_LIST)
-            .semantics { contentDescription = listDescription },
+            .semantics { contentDescription = listDescription }
+            .scrolledByKeys(
+                state,
+                scope,
+                step = step,
+                // A step less than what is in view, so the eye finds its place again
+                page = { state.layoutInfo.viewportSize.height - step },
+            )
+            .drawWithContent {
+                drawContent()
+                if (focused) {
+                    drawRect(focusColor, style = Stroke(FocusBorderWidth.toPx()))
+                }
+            }
+            .focusable(interactionSource = interactions),
         state = state,
-        contentPadding = padding,
     ) {
         items(checkIns.days) { day ->
             // Worked out when the row comes into view, and again when the list has been read
@@ -237,6 +267,9 @@ internal fun DayRow(day: Day, modifier: Modifier = Modifier) {
 }
 
 private val CheckMarkSize = 18.dp
+
+// Drawn on the list's edge, half of it inside
+private val FocusBorderWidth = 4.dp
 
 // The framework's time picker, as spinners, until the Material time picker takes its place.
 // It is a view of the activity's, which sets and reads its time; this only gives it its place.

@@ -326,6 +326,7 @@ This eliminates the need for manual parsing of build.gradle files and reduces th
 ### Current Architecture
 - **Jetpack Compose, not Views**: Material Components for Android, the Material library for Views, went into maintenance mode in 2026, and Material 3 Expressive is developed in Compose. The screens are composable functions in `ui/` (`MainScreen`, `AboutScreen`), which the two activities give their state to. The activities keep everything else: the database, the file pickers, the exports and imports that outlive a rotation.
 - **The list** is a `LazyColumn`, which composes the rows that are on the screen. A row is read by TalkBack as one sentence (`Day.spoken`).
+- **Keyboard and D-pad**: Compose scrolls only for Page Up and Page Down, and only while something inside has the focus. So the list takes the focus itself, as one stop for Tab with a border to show it, and `ui/KeyboardScroll.kt` scrolls it, and the About text, with the arrow keys too.
 - **The time picker** is still Android's own `TimePicker` widget, placed in the Compose screen with `AndroidView`. Compose's Material time picker replaces it next (#9).
 - **Tests stay in Java**, on Robolectric. Compose's test functions can only be called from Kotlin, so `src/test/kotlin/…/testing/Screen.kt` wraps what the tests need: finding a text or a button, tapping it, and what TalkBack is given for it.
 - **What Compose costs**: the release APK went from about 0.2 MB to about 1.2 MB. R8 removes most of the libraries, and what is left is the Compose runtime and the Material components the screens use.

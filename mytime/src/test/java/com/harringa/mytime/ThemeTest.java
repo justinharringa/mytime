@@ -504,15 +504,46 @@ public class ThemeTest {
                 View picker = activity.findViewById(R.id.timePicker);
                 assertTrue(lastRowEndsAt <= bottomOnScreen(picker) - picker.getHeight());
             });
-            // The list itself fills the window, so nothing shows through around it
-            assertEquals(0, list.bounds()[1]);
-            assertEquals(height, list.bounds()[3]);
+            // The list itself is between the two bars, which are as wide as the window
+            assertEquals(screen.tagged(TestTags.CHECK_IN_BAR).bounds()[1], list.bounds()[3]);
+            assertTrue(list.bounds()[1] >= title[3]);
+            assertEquals(height, screen.tagged(TestTags.CHECK_IN_BAR).bounds()[3]);
         }
     }
 
-    // The list goes on behind the bar that has the time picker and the button, down to the
-    // edge of the screen. The bar hides it: a row that showed through would be read with the
-    // picker's numbers.
+    // Someone with a keyboard must see where the focus is: the list has no row to highlight,
+    // so it gets a border in the theme's colour for what is active
+    @Test
+    public void theListShowsThatItHasTheKeyboardsFocus() {
+        assertTheListShowsThatItHasTheKeyboardsFocus();
+    }
+
+    @Test
+    @Config(qualifiers = "night")
+    public void theListShowsThatItHasTheKeyboardsFocusByNight() {
+        assertTheListShowsThatItHasTheKeyboardsFocus();
+    }
+
+    private void assertTheListShowsThatItHasTheKeyboardsFocus() {
+        final ThemeColors theme = Themes.ofTheApp(screen);
+        final int primary = theme.getRoles().get("primary");
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            waitForListRows(3);
+            final Node list = screen.tagged(TestTags.CHECK_IN_LIST);
+            assertFalse(list.hasFocus());
+            assertFalse(list.hasPixelOf(primary));
+
+            list.focus();
+
+            assertTrue(list.hasFocus());
+            assertTrue(list.hasPixelOf(primary));
+            // WCAG asks 3:1 of what is not text
+            assertTrue(ColorUtils.calculateContrast(primary, list.backgroundColor()) >= 3.0);
+        }
+    }
+
+    // The bar that has the time picker and the button hides what is behind it: a row that
+    // showed through would be read with the picker's numbers.
     @Test
     public void rowsDoNotShowThroughTheBarWithTheTimePicker() {
         final CheckInContentProvider provider = CheckInContentProvider.getInstance(application);
