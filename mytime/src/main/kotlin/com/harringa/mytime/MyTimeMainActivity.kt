@@ -50,11 +50,13 @@ private val CHECK_IN_TIME_FORMATTER = DateTimeFormatter.ofPattern("HH:mm")
 
 private const val EXPORT_MIME_TYPE = "text/csv"
 
-// The existing files the export picker lets the user pick to replace. It offers only files of
-// these types, and a .csv file is not always "text/csv": Android's own name for one is
-// "text/comma-separated-values", which is what an export saved in Downloads is called there on
-// Android 10 and later. Without that type, the picker greyed out an earlier export and saving
-// under its name made a second file ("... (1).csv") instead of replacing it.
+// The existing files the export picker lets the user tap to replace (it asks before replacing
+// one). It offers only files of these types, and a .csv file is not always "text/csv": Android's
+// own name for one is "text/comma-separated-values", which is what an export saved in Downloads
+// is called there on Android 10 and later. Without that type, the picker greyed out an earlier
+// export, so it could not be replaced at all. Saving under the same name without tapping the
+// file still makes a second one ("... (1).csv"); that is the picker's choice, not the app's. A
+// provider that calls a .csv something else again (such as "text/plain") still greys it out.
 private val EXPORT_REPLACEABLE_MIME_TYPES = arrayOf(EXPORT_MIME_TYPE, "text/comma-separated-values")
 
 // Any file: what a .csv file is called depends on the app that holds it ("text/csv",
@@ -80,7 +82,8 @@ private val documentDispatcher = Dispatchers.IO
 
 // The pickers offer only documents that can be read and written as a stream of bytes, which is
 // what CATEGORY_OPENABLE asks for. The new file still gets EXPORT_MIME_TYPE; the system picker
-// reads EXTRA_MIME_TYPES, when there is one, as the types of the files it offers to replace.
+// reads EXTRA_MIME_TYPES, when there is one, as the types of the files it offers to replace (and
+// of the places it lists, which an extra type can only add to).
 private class CreateExportDocument : ActivityResultContracts.CreateDocument(EXPORT_MIME_TYPE) {
     override fun createIntent(context: Context, input: String): Intent =
         super.createIntent(context, input)
