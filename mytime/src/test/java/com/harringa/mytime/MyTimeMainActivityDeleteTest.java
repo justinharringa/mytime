@@ -470,6 +470,60 @@ public class MyTimeMainActivityDeleteTest {
         }
     }
 
+    // The list remembers a long press by the place in the list where the finger went down, and
+    // asks about whatever day is in that place when the press has lasted long enough. A list
+    // that changes in between has another day there: the next delete right after one that
+    // took a day's last check-in, or a press while an import ends.
+    @Test
+    public void aLongPressUnderWhichTheListChangesAsksNothing() throws Exception {
+        // Thursday comes first in the list, Monday last
+        save(DAY.atTime(9, 0), DAY.plusDays(1).atTime(9, 0), DAY.plusDays(2).atTime(9, 0), DAY.plusDays(3).atTime(9, 0));
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            waitForListRows(scenario, 4);
+            final long[] down = new long[1];
+            final CountDownLatch otherWork = occupyTheDatabaseThread();
+            try {
+                // Wednesday's only check-in, and the list has not caught up yet
+                longPress(scenario, 1);
+                answer(AlertDialog.BUTTON_POSITIVE);
+                settle();
+                assertEquals(4, shownDates(scenario).size());
+
+                // A finger goes down on Tuesday, the third row
+                scenario.onActivity(activity -> down[0] = fingerDownOnRow(activity, 2));
+            } finally {
+                otherWork.countDown();
+            }
+            // The list catches up under the finger, in no time to speak of
+            final long giveUpAt = System.currentTimeMillis() + 10_000;
+            while (shownDates(scenario).size() != 3) {
+                assertTrue("the list never showed the delete", System.currentTimeMillis() < giveUpAt);
+                Thread.sleep(10);
+                shadowOf(Looper.getMainLooper()).idle();
+            }
+            assertEquals(List.of("01/08/26", "01/06/26", "01/05/26"), shownDates(scenario));
+            assertTrue("the press was long enough already",
+                    SystemClock.uptimeMillis() - down[0] < ViewConfiguration.getLongPressTimeout());
+
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(2L * ViewConfiguration.getLongPressTimeout()));
+
+            // Monday is in the third row now, and nobody pressed Monday
+            final AlertDialog latest = ShadowAlertDialog.getLatestAlertDialog();
+            assertFalse(
+                    "asked: " + (latest.isShowing() ? shadowOf(latest).getMessage() : ""),
+                    latest.isShowing());
+            assertEquals(3, provider.getAll().size());
+
+            // A press that starts on the list as it is asks about the day it is on
+            scenario.onActivity(activity -> {
+                liftFinger(activity, down[0]);
+                fingerDownOnRow(activity, 2);
+            });
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(2L * ViewConfiguration.getLongPressTimeout()));
+            assertEquals(NINE_ON_MONDAY, shadowOf(showingDialog()).getMessage().toString());
+        }
+    }
+
     // With TalkBack, the place in the list is the row it reads, and TalkBack goes back to that
     // row when the question closes. A list that is then loaded anew takes the row away under
     // it, and the user has to find the day again to hear its new total, or to delete a second
@@ -868,6 +922,26 @@ public class MyTimeMainActivityDeleteTest {
             assertTrue(list.getOnItemLongClickListener().onItemLongClick(
                     list, shownRow(activity, position), position, list.getItemIdAtPosition(position)));
         });
+    }
+
+    /** A finger goes down on the row at {@code position}, which is on screen, and stays. Returns when. */
+    private static long fingerDownOnRow(MyTimeMainActivity activity, int position) {
+        final ListView list = activity.findViewById(R.id.checkInListView);
+        final View row = list.getChildAt(position - list.getFirstVisiblePosition());
+        assertNotNull("the row is not on screen", row);
+        final long down = SystemClock.uptimeMillis();
+        final MotionEvent event = MotionEvent.obtain(
+                down, down, MotionEvent.ACTION_DOWN, row.getLeft() + 1, row.getTop() + 1, 0);
+        list.dispatchTouchEvent(event);
+        event.recycle();
+        return down;
+    }
+
+    private static void liftFinger(MyTimeMainActivity activity, long down) {
+        final ListView list = activity.findViewById(R.id.checkInListView);
+        final MotionEvent event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), MotionEvent.ACTION_UP, 1, 1, 0);
+        list.dispatchTouchEvent(event);
+        event.recycle();
     }
 
     /** The row at {@code position}: the one on screen, or one made as the list would make it. */

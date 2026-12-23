@@ -494,6 +494,9 @@ class MyTimeMainActivity : ComponentActivity() {
             delay(RELOAD_DEBOUNCE_MILLIS)
             val checkInsByDate = checkInDays.load()
             if (!isFinishing) {
+                // A long press that is under way was begun on the list as it was. The list
+                // remembers it by its place, and would ask about the day that is there next.
+                checkInList.cancelPendingInputEvents()
                 val shown = checkInList.adapter as? CheckInAdapter
                 if (keepPlace && shown != null) {
                     shown.show(checkInsByDate)
