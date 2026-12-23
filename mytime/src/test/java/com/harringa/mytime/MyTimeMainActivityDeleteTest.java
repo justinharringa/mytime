@@ -16,6 +16,7 @@ import android.app.Application;
 import android.content.Context;
 import android.os.Looper;
 import android.view.View;
+import android.view.ViewConfiguration;
 import android.view.accessibility.AccessibilityManager;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.widget.ListView;
@@ -41,6 +42,7 @@ import org.robolectric.RobolectricTestRunner;
 import org.robolectric.shadows.ShadowAlertDialog;
 
 import java.lang.reflect.Field;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -224,6 +226,41 @@ public class MyTimeMainActivityDeleteTest {
         }
     }
 
+    // The question opens where the list of times was. The second tap of a double tap on a time
+    // can land on Delete, before anyone has seen which check-in the question names.
+    @Test
+    public void aTapThatFollowsThePickAtOnceDoesNotAnswerTheQuestion() {
+        save(DAY.atTime(9, 0), DAY.atTime(12, 0), DAY.atTime(17, 30));
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            waitForListRows(scenario, 1);
+            longPress(scenario, 0);
+            final int doubleTap = ViewConfiguration.getDoubleTapTimeout();
+            assertTrue("no time to tap twice in", doubleTap > 1);
+
+            scenario.onActivity(activity -> {
+                pick(showingDialog(), 2);
+                final AlertDialog question = showingDialog();
+                // As late as the second tap of a double tap can come
+                shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(doubleTap - 1));
+                question.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+            });
+
+            settle();
+            final AlertDialog question = showingDialog();
+            assertEquals(
+                    "Delete the 17:30 check-in on Monday, January 5, 2026? This cannot be undone.",
+                    shadowOf(question).getMessage().toString());
+            assertEquals(3, provider.getAll().size());
+
+            // It is still there to be answered
+            question.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+
+            waitUntil("the list to show the day without 17:30", () -> "09:00  12:00".equals(shownTimes(scenario, 0)));
+            assertFalse(question.isShowing());
+            assertEquals(List.of(DAY.atTime(12, 0), DAY.atTime(9, 0)), provider.getAll());
+        }
+    }
+
     @Test
     public void cancelWhereTheCheckInsAreListedDeletesNothing() {
         save(DAY.atTime(9, 0), DAY.atTime(17, 30));
@@ -331,6 +368,7 @@ public class MyTimeMainActivityDeleteTest {
             waitForListRows(scenario, 2);
             longPress(scenario, 1);
 
+            readTheDialog();
             scenario.onActivity(activity -> showingDialog().getButton(AlertDialog.BUTTON_POSITIVE).performClick());
             scenario.recreate();
 
@@ -516,6 +554,30 @@ public class MyTimeMainActivityDeleteTest {
         }
     }
 
+    // The message opens where the question's buttons were. The second tap of a double tap on
+    // Delete or Cancel must not land on its OK.
+    @Test
+    public void aMessageThatWaitedDoesNotOpenUnderASecondTapOnTheQuestion() {
+        save(DAY.atTime(9, 0));
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            waitForListRows(scenario, 1);
+            longPress(scenario, 0);
+            final AlertDialog question = showingDialog();
+            anExportFails();
+            settle();
+            final int doubleTap = ViewConfiguration.getDoubleTapTimeout();
+
+            scenario.onActivity(activity -> {
+                question.getButton(AlertDialog.BUTTON_NEGATIVE).performClick();
+                shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(doubleTap - 1));
+                assertFalse(question.isShowing());
+                assertNoDialog();
+            });
+
+            assertEquals(EXPORT_FAILED, shadowOf(waitForDialogAfter(question)).getMessage().toString());
+        }
+    }
+
     // From the list of a day's check-ins to the question about one of them, no message gets
     // in between
     @Test
@@ -626,6 +688,7 @@ public class MyTimeMainActivityDeleteTest {
             waitForListRows(scenario, 1);
             longPress(scenario, 0);
             question = showingDialog();
+            readTheDialog();
             scenario.onActivity(activity -> {
                 question.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
                 shadowOf(Looper.getMainLooper()).idle();
@@ -726,11 +789,20 @@ public class MyTimeMainActivityDeleteTest {
         shadowOf(dialog).clickOnItem(item);
     }
 
-    /** Taps a button of the dialog that is showing, and lets the tap arrive. */
+    /**
+     * Taps a button of the dialog that is showing, as a user who has read it does: not in the
+     * first moment that it is there. Then lets the tap arrive.
+     */
     private static void answer(int button) {
         final AlertDialog dialog = showingDialog();
+        readTheDialog();
         dialog.getButton(button).performClick();
         waitUntil("the dialog to close", () -> !dialog.isShowing());
+    }
+
+    /** Longer than the second tap of a double tap takes to follow the first. */
+    private static void readTheDialog() {
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(ViewConfiguration.getDoubleTapTimeout()));
     }
 
     /** Lets everything that is due on the main thread and the database thread happen. */

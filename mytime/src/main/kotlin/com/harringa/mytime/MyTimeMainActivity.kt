@@ -7,10 +7,12 @@ import android.content.Intent
 import android.database.sqlite.SQLiteException
 import android.net.Uri
 import android.os.Bundle
+import android.os.SystemClock
 import android.util.Log
 import android.view.Menu
 import android.view.MenuItem
 import android.view.View
+import android.view.ViewConfiguration
 import android.widget.Button
 import android.widget.ListView
 import android.widget.TimePicker
@@ -355,20 +357,30 @@ class MyTimeMainActivity : ComponentActivity() {
     // saves a time of today, so a deleted check-in of an earlier day cannot be made again by
     // hand, and an Undo that shows for a few seconds is easy to miss, with TalkBack more so.
     private fun askWhetherToDelete(checkIn: ListedCheckIn) {
-        showDeleteDialog(
-            AlertDialog.Builder(this)
-                .setTitle(R.string.deleteCheckInTitle)
-                .setMessage(
-                    getString(
-                        R.string.deleteCheckInQuestion,
-                        checkIn.time,
-                        checkIn.dateTime.fullDate(resources),
-                    ),
-                )
-                .setNegativeButton(android.R.string.cancel, null)
-                .setPositiveButton(R.string.deleteCheckInButton) { _, _ -> delete(checkIn) }
-                .create(),
-        )
+        val question = AlertDialog.Builder(this)
+            .setTitle(R.string.deleteCheckInTitle)
+            .setMessage(
+                getString(
+                    R.string.deleteCheckInQuestion,
+                    checkIn.time,
+                    checkIn.dateTime.fullDate(resources),
+                ),
+            )
+            .setNegativeButton(android.R.string.cancel, null)
+            // What it does is set below, when the dialog has made the button
+            .setPositiveButton(R.string.deleteCheckInButton, null)
+            .create()
+        showDeleteDialog(question)
+        val shownAt = SystemClock.uptimeMillis()
+        question.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            // A tap that was on its way before the question was there is not an answer to it.
+            // The question opens where the list of the day's check-ins was, and the second tap
+            // of a double tap on one of them can land on Delete.
+            if (SystemClock.uptimeMillis() - shownAt >= ViewConfiguration.getDoubleTapTimeout()) {
+                delete(checkIn)
+                question.dismiss()
+            }
+        }
     }
 
     // One at a time: the check-in that Delete deletes is the one named on screen
@@ -379,8 +391,13 @@ class MyTimeMainActivity : ComponentActivity() {
         dialog.setOnDismissListener {
             if (deleteDialog === dialog) {
                 deleteDialog = null
-                // The message that was held back for it, if there is one
-                show(knownOutcomes.firstOrNull())
+                // The message that was held back for it, if there is one. Not at once: it
+                // opens where the question's buttons were, and the second tap of a double tap
+                // on one of them would land on its OK.
+                lifecycleScope.launch {
+                    delay(ViewConfiguration.getDoubleTapTimeout().toLong())
+                    show(knownOutcomes.firstOrNull())
+                }
             }
         }
         dialog.show()
