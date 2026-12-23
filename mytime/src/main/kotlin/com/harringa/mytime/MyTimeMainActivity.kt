@@ -339,6 +339,11 @@ class MyTimeMainActivity : ComponentActivity() {
     // unless it has only one. [day] is earliest first, as the row shows it, and two check-ins
     // at the same time are two entries: each is its own row in the database.
     private fun askWhichToDelete(day: List<ListedCheckIn>) {
+        // Not on top of a message either, as show() has it the other way round. A long press
+        // that began before the message opened ends here all the same.
+        if (outcomeDialog != null) {
+            return
+        }
         if (day.size == 1) {
             askWhetherToDelete(day.single())
             return
@@ -394,7 +399,8 @@ class MyTimeMainActivity : ComponentActivity() {
         // However the user closes it. It goes on holding messages back for a moment: one
         // would open where its buttons were, and the second tap of a double tap on Delete or
         // Cancel would land on the message's OK. Then the message that waited shows, if there
-        // is one, unless another question has taken this one's place.
+        // is one, unless this is no longer the question: another has taken its place, or
+        // closeDeleteDialog() closed it.
         dialog.setOnDismissListener {
             lifecycleScope.launch {
                 delay(ViewConfiguration.getDoubleTapTimeout().toLong())
@@ -408,12 +414,9 @@ class MyTimeMainActivity : ComponentActivity() {
         deleteDialog = dialog
     }
 
-    // Not the user closing it
+    // Not the user closing it: no message follows from here
     private fun closeDeleteDialog() {
-        deleteDialog?.let {
-            it.setOnDismissListener(null)
-            it.dismiss()
-        }
+        deleteDialog?.dismiss()
         deleteDialog = null
     }
 

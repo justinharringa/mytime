@@ -123,7 +123,11 @@ public class MyTimeMainActivityDeleteTest {
             waitForListRows(scenario, 1);
             assertEquals(List.of(DAY.plusDays(1).atTime(10, 0)), provider.getAll());
             assertEquals(List.of("01/06/26"), shownDates(scenario));
+            // And nothing more is said about it, also once a message would no longer wait
+            readTheDialog();
+            settle();
             assertNoDialog();
+            assertTrue(outcomes().getUnseen().getValue().isEmpty());
         }
     }
 
@@ -617,6 +621,32 @@ public class MyTimeMainActivityDeleteTest {
             assertEquals(
                     "The 09:00 check-in on Monday, January 5, 2026 could not be deleted. It is still saved.",
                     shadowOf(waitForDialogAfter(question)).getMessage().toString());
+        }
+    }
+
+    // And the other way round. A long press that began before a message opened ends under it.
+    @Test
+    public void aLongPressThatEndsUnderAMessageAsksNothing() {
+        save(DAY.atTime(9, 0));
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            waitForListRows(scenario, 1);
+            anExportFails();
+            waitUntil("the message", () -> {
+                final AlertDialog dialog = ShadowAlertDialog.getLatestAlertDialog();
+                return dialog != null && dialog.isShowing();
+            });
+            final AlertDialog message = showingDialog();
+
+            longPress(scenario, 0);
+
+            settle();
+            assertSame(message, showingDialog());
+            assertEquals(EXPORT_FAILED, shadowOf(message).getMessage().toString());
+
+            // Once the message is read, the long press asks as ever
+            answer(AlertDialog.BUTTON_POSITIVE);
+            longPress(scenario, 0);
+            assertEquals(NINE_ON_MONDAY, shadowOf(showingDialog()).getMessage().toString());
         }
     }
 
