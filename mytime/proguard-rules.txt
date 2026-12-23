@@ -7,8 +7,8 @@
 
 # The release build logs only warnings and errors. The debug, verbose and info lines are for
 # working on the app, and some name what the user did: the time of a check-in, the day an
-# import would fill. R8 removes these calls, and the strings built for them, from the app's
-# code (not from the libraries', which are compiled already but go through R8 too).
+# import would fill. R8 removes these calls, and the strings built for them, from all the code
+# it shrinks: the app's and the libraries' alike.
 # Warnings and errors stay, for bug reports, so they must not name a time or a document: see
 # withoutMessages() in LogSafely.kt.
 -assumenosideeffects class android.util.Log {

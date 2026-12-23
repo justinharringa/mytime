@@ -1141,9 +1141,9 @@ public class CheckInTransferTest {
         }
         assertEquals(
                 Arrays.asList(
-                        "Not a document: a file address",
-                        "Not a document: a https address",
-                        "Not a document: a null address"),
+                        "Not a document: scheme file",
+                        "Not a document: scheme https",
+                        "Not a document: scheme null"),
                 logged);
     }
 

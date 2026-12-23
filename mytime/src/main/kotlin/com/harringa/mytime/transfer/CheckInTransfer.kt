@@ -183,7 +183,7 @@ class CheckInTransfer @JvmOverloads constructor(
     private fun <T : Closeable> open(document: Uri, open: (Uri) -> T?): T? {
         if (document.scheme != ContentResolver.SCHEME_CONTENT) {
             // Its scheme only: the rest of the address may name the user's files
-            Log.w(TAG, "Not a document: a ${document.scheme} address")
+            Log.w(TAG, "Not a document: scheme ${document.scheme}")
             return null
         }
         return try {
