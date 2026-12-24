@@ -33,7 +33,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import java.time.LocalDate
 import java.time.LocalTime
+import java.util.UUID
 
+private const val ID = "id"
 private const val DAY = "day"
 private const val HOUR = "hour"
 private const val MINUTE = "minute"
@@ -51,6 +53,8 @@ private const val TYPED = "typed"
  * the app.
  */
 class CustomTime private constructor(
+    /** Which one it is, also after a rotation, when another object stands for it. */
+    internal val id: String,
     val openedOn: LocalDate,
     internal val state: TimePickerState,
     typed: Boolean,
@@ -58,7 +62,7 @@ class CustomTime private constructor(
 
     /** Opens on the day [openedOn] at [time], on a clock of 24 hours or of 12 with AM and PM. */
     constructor(openedOn: LocalDate, time: LocalTime, is24Hour: Boolean) :
-        this(openedOn, TimePickerState(time.hour, time.minute, is24Hour), typed = false)
+        this(UUID.randomUUID().toString(), openedOn, TimePickerState(time.hour, time.minute, is24Hour), typed = false)
 
     /** Whether the user would rather type the time than set it on the dial. */
     internal var typed by mutableStateOf(typed)
@@ -77,6 +81,7 @@ class CustomTime private constructor(
 
     /** What [fromSaved] opens the same picker from. */
     fun toSaved() = Bundle().apply {
+        putString(ID, id)
         putString(DAY, openedOn.toString())
         putInt(HOUR, state.hour)
         putInt(MINUTE, state.minute)
@@ -104,7 +109,12 @@ class CustomTime private constructor(
             )
             state.hourInput = saved.getInt(HOUR_INPUT)
             state.minuteInput = saved.getInt(MINUTE_INPUT)
-            return CustomTime(LocalDate.parse(saved.getString(DAY)), state, saved.getBoolean(TYPED))
+            return CustomTime(
+                id = checkNotNull(saved.getString(ID)),
+                openedOn = LocalDate.parse(saved.getString(DAY)),
+                state = state,
+                typed = saved.getBoolean(TYPED),
+            )
         }
     }
 }

@@ -133,16 +133,26 @@ public class TimePickerLookTest {
 
             // TalkBack is told what the numbers are, and has no text of them: what is drawn is
             // all there is to look at. One is under the hand of the dial.
+            picker.set(6, 30);
+            picker.switchToTheDial();
+            picker.toTheHours();
+            assertNumbersCanBeRead(picker, theme, "6 o'clock");
             picker.tapOnTheDial("6 o'clock");
-            for (Node number : picker.numbersOnTheDial()) {
-                final boolean set = number.contentDescription().equals("6 o'clock");
-                final int digits = theme.get(set ? "onPrimary" : "onSurface");
-                final String what = number.contentDescription();
-                assertEquals(what, theme.get(set ? "primary" : "surfaceContainerHighest").intValue(),
-                        number.backgroundColor());
-                assertTrue(what, number.hasPixelOf(digits));
-                assertReadable(what, digits, number.backgroundColor());
-            }
+            assertNumbersCanBeRead(picker, theme, "30 minutes");
+        }
+    }
+
+    private static void assertNumbersCanBeRead(TimePickerDialog picker, Map<String, Integer> theme, String set) {
+        final List<Node> numbers = picker.numbersOnTheDial();
+        assertEquals(12, numbers.size());
+        assertEquals(1, numbers.stream().filter(number -> number.contentDescription().equals(set)).count());
+        for (Node number : numbers) {
+            final String what = number.contentDescription();
+            final int digits = theme.get(what.equals(set) ? "onPrimary" : "onSurface");
+            assertEquals(what, theme.get(what.equals(set) ? "primary" : "surfaceContainerHighest").intValue(),
+                    number.backgroundColor());
+            assertTrue(what, number.hasPixelOf(digits));
+            assertReadable(what, digits, number.backgroundColor());
         }
     }
 

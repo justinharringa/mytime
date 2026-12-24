@@ -25,11 +25,15 @@ private const val MINUTE = "Select minutes"
 private const val TO_TYPING = "Switch to text input mode"
 private const val TO_THE_DIAL = "Switch to clock mode"
 
+// Longer than Material shows the hour that was set before the dial goes on to the minutes
+private const val TO_THE_MINUTES_MILLIS = 500L
+
 private val isAnything = SemanticsMatcher("is anything") { true }
 
-// The hour above the dial is called the same, and is inside the radio button that selects it
+// The time above the dial is called the same, and is inside the radio button that selects it
 private val isANumberOnTheDial = SemanticsMatcher("is a number on the dial") { node ->
-    node.config.getOrNull(SemanticsProperties.ContentDescription)?.singleOrNull()?.endsWith(" o'clock") == true &&
+    val called = node.config.getOrNull(SemanticsProperties.ContentDescription)?.singleOrNull().orEmpty()
+    called.matches(Regex("""\d+ (o'clock|minutes)""")) &&
         node.parent?.config?.getOrNull(SemanticsProperties.Role) != Role.RadioButton
 }
 
@@ -96,15 +100,18 @@ class TimePickerDialog internal constructor(private val screen: Screen, private 
     /** What is in the field for the minute. */
     fun minuteField(): Node = screen.one(hasContentDescription(MINUTE_FIELD) and hasSetTextAction())
 
-    /** Taps a number on the dial, as TalkBack calls it: "10 o'clock", "30 minutes". */
-    fun tapOnTheDial(number: String) =
-        screen.clickable(hasContentDescription(number) and hasClickAction() and !isRadioButton).click()
-
     /**
-     * Taps the minute above the dial, for the dial to set that. It goes there by itself once the
-     * hour is set, but only for someone who uses a finger and no TalkBack.
+     * Taps a number on the dial, as TalkBack calls it: "10 o'clock", "30 minutes". A moment after
+     * an hour, the dial goes on to the minutes by itself, and this waits for that.
      */
-    fun toTheMinutes() = screen.clickable(hasContentDescription(MINUTE) and isRadioButton).click()
+    fun tapOnTheDial(number: String) {
+        screen.clickable(hasContentDescription(number) and hasClickAction() and !isRadioButton).click()
+        screen.advanceBy(TO_THE_MINUTES_MILLIS)
+        screen.settle()
+    }
+
+    /** Taps the hour above the dial, for the dial to set that. */
+    fun toTheHours() = screen.clickable(hasContentDescription(HOUR) and isRadioButton).click()
 
     /** Taps "AM" or "PM", which a 24-hour clock does not have. */
     fun tapPeriod(period: String) = screen.button(period).click()

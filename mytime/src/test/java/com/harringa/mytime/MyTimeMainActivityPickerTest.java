@@ -321,7 +321,6 @@ public class MyTimeMainActivityPickerTest {
 
             picker.tapPeriod("AM");
             picker.tapOnTheDial("7 o'clock");
-            picker.toTheMinutes();
             picker.tapOnTheDial("30 minutes");
             picker.ok();
 
@@ -439,6 +438,29 @@ public class MyTimeMainActivityPickerTest {
             assertEquals("30", picker.minuteField().typed());
             picker.ok();
             assertEquals(LocalTime.of(8, 30), checkInTime(screen));
+        }
+    }
+
+    // Material counts the hours of the afternoon from 12, and would show the 13 as 25
+    @Test
+    public void whatIsTypedIsTheSameAfterARotation() {
+        try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
+            final TimePickerDialog picker = openTimePicker(screen);
+            picker.set(16, 45);
+            for (String typed : List.of("13", "")) {
+                timePicker(screen).typeHour(typed);
+
+                scenario.recreate();
+
+                assertEquals(typed, timePicker(screen).hourField().typed());
+                readTheDialog();
+            }
+
+            // And only then: the next picker starts afresh
+            timePicker(screen).cancel();
+            pickTime(screen, 16, 45);
+            openTimePicker(screen).switchToTyping();
+            assertEquals("04", timePicker(screen).hourField().typed());
         }
     }
 
@@ -596,7 +618,6 @@ public class MyTimeMainActivityPickerTest {
             pickTime(screen, 16, 45);
             final TimePickerDialog before = openTimePicker(screen);
             before.tapOnTheDial("7 o'clock");
-            before.toTheMinutes();
 
             scenario.recreate();
 

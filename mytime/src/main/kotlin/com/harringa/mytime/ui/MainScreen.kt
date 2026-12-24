@@ -199,8 +199,9 @@ fun MainScreen(
         }
     }
     if (customTime != null) {
-        // A picker of its own each time it opens
-        key(customTime) {
+        // A picker of its own each time it opens, and the same one after a rotation: its fields
+        // find their text again by this
+        key(customTime.id) {
             CustomTimeDialog(
                 customTime,
                 onPick = { onCustomPicked(customTime) },
