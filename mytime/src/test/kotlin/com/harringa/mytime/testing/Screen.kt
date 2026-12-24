@@ -2,7 +2,9 @@ package com.harringa.mytime.testing
 
 import android.app.Dialog
 import android.os.SystemClock
+import android.view.InputDevice
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.activity.ComponentDialog
 import androidx.compose.ui.geometry.Offset
@@ -33,10 +35,12 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.style.ResolvedTextDirection
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
 import androidx.test.platform.app.InstrumentationRegistry
 import com.harringa.mytime.MyTimeMainActivity
@@ -100,6 +104,9 @@ class Screen : TestRule {
     internal fun one(matcher: SemanticsMatcher): Node =
         Node(this, compose.onNode(matcher, useUnmergedTree = true))
 
+    /** What takes the taps: a button is one with what is on it. */
+    internal fun clickable(matcher: SemanticsMatcher): Node = Node(this, compose.onNode(matcher))
+
     internal fun all(matcher: SemanticsMatcher): List<Node> {
         // A list keeps a row that has scrolled out of view for a while, without a place on the
         // screen: it is not shown, and TalkBack is not told of it
@@ -158,13 +165,16 @@ class Screen : TestRule {
      * none was. The same object for as long as it is the same dialog.
      */
     fun latestMessage(): Message? {
-        settle()
-        return ShadowDialog.getLatestDialog()?.let { dialog ->
+        timePicker()
+        return ShadowDialog.getShownDialogs().lastOrNull { it !in timePickers }?.let { dialog ->
             messages.getOrPut(dialog) { Message(this, dialog) }
         }
     }
 
     private val messages = mutableMapOf<Dialog, Message>()
+
+    /** The dialogs that were a time picker when they were looked at, which are no message. */
+    internal val timePickers = mutableSetOf<Dialog>()
 
     /**
      * Does [steps] one right after the other, with no frame drawn in between: the second finds
@@ -234,8 +244,10 @@ class Node internal constructor(
 
     /** A tap in its middle. */
     fun click() {
-        interaction.performClick()
-        screen.settle()
+        // Not performClick(): Compose's tests tell the time of a touch by a clock of their
+        // own, and the app goes by when a finger went down, on the clock of the main thread
+        val now = SystemClock.uptimeMillis()
+        getsATapMadeAt(now, now)
     }
 
     /** Two taps in its middle, the second before the screen has had the time to change. */
@@ -281,6 +293,35 @@ class Node internal constructor(
         screen.settle()
     }
 
+    /**
+     * A tap in its middle whose finger went down at [downAt] and lifted at [upAt], on the clock
+     * of the main thread, and which the app gets now. That may be later: a tap waits while the
+     * app is busy, and still says when it was made.
+     */
+    fun getsATapMadeAt(downAt: Long, upAt: Long) =
+        gets(downAt, MotionEvent.ACTION_DOWN to downAt, MotionEvent.ACTION_UP to upAt)
+
+    /** The first half of [getsATapMadeAt]: the finger is down, and stays. */
+    fun getsAFingerThatWentDownAt(downAt: Long) = gets(downAt, MotionEvent.ACTION_DOWN to downAt)
+
+    /** The second half of [getsATapMadeAt]. */
+    fun getsThatFingerLiftedAt(downAt: Long, upAt: Long) = gets(downAt, MotionEvent.ACTION_UP to upAt)
+
+    private fun gets(downAt: Long, vararg touches: Pair<Int, Long>) {
+        val view = (node.root as ViewRootForTest).view
+        // The middle of what can be seen of it, where performClick() taps too
+        val middle = node.boundsInRoot.center
+        screen.onTheMainThread {
+            for ((action, at) in touches) {
+                val touch = MotionEvent.obtain(downAt, at, action, middle.x, middle.y, 0)
+                touch.source = InputDevice.SOURCE_TOUCHSCREEN
+                view.dispatchTouchEvent(touch)
+                touch.recycle()
+            }
+        }
+        screen.settle()
+    }
+
     /** Its number among the parts of the screen, which is what TalkBack keeps its place by. */
     fun id(): Int = node.id
 
@@ -319,6 +360,19 @@ class Node internal constructor(
         return Runnable { action() }
     }
 
+    /** Types [digits] over what is in the field it is. */
+    fun type(digits: String) {
+        interaction.performTextReplacement(digits)
+        screen.settle()
+    }
+
+    /** What has been typed into the field it is. */
+    fun typed(): String = node.config[SemanticsProperties.EditableText].text
+
+    /** Whether it is in a dialog, not on the screen under it. */
+    internal fun isInADialog(): Boolean =
+        generateSequence(node) { it.parent }.any { it.config.contains(SemanticsProperties.IsDialog) }
+
     /** The click of TalkBack, Switch Access or Voice Access, which is not a touch. */
     fun accessibilityClick() {
         interaction.performSemanticsAction(SemanticsActions.OnClick)
@@ -327,6 +381,31 @@ class Node internal constructor(
 
     /** The colour its text is drawn in, as an ARGB int. */
     fun textColor(): Int = textLayout().layoutInput.style.color.toArgb()
+
+    /** How many lines its text takes. */
+    fun lines(): Int = textLayout().lineCount
+
+    /** How wide its widest line is, in pixels. */
+    fun textWidth(): Float = textLayout().run { (0 until lineCount).maxOf { getLineRight(it) - getLineLeft(it) } }
+
+    /** Whether it is laid out from right to left: it begins at the right, and "PM" is left of "10:30". */
+    fun isRightToLeft(): Boolean = textLayout().getParagraphDirection(0) == ResolvedTextDirection.Rtl
+
+    /**
+     * Whether not all of its text shows: a line is wider, or all are higher, than its place, or
+     * there was no line for the last words.
+     */
+    fun isCutOff(): Boolean = textLayout().run {
+        val place = node.boundsInRoot
+        (0 until lineCount).any { isLineEllipsized(it) || getLineRight(it) - getLineLeft(it) > place.width + 1 } ||
+            multiParagraph.height > place.height + 1 ||
+            getLineEnd(lineCount - 1) < layoutInput.text.length
+    }
+
+    /** Whether a part of it does not show: it goes on outside its window, or what it is in. */
+    fun isPartlyHidden(): Boolean = node.run {
+        size.width > boundsInRoot.width + 1 || size.height > boundsInRoot.height + 1
+    }
 
     /** The link that is its whole text. */
     fun link(): Link {
@@ -522,6 +601,11 @@ class Node internal constructor(
         intArrayOf(it.left.toInt(), it.top.toInt(), it.right.toInt(), it.bottom.toInt())
     }
 
+    /** The part of its window where a tap is one on it, in the order of [bounds]. */
+    fun touchBounds(): IntArray = node.touchBoundsInRoot.let {
+        intArrayOf(it.left.toInt(), it.top.toInt(), it.right.toInt(), it.bottom.toInt())
+    }
+
     /**
      * Where its top is in its window, in pixels, also when what it is in has scrolled that
      * edge out of view: [bounds] are of the part that shows.
@@ -536,6 +620,9 @@ class Node internal constructor(
 
     /** The texts inside it, from its top down. */
     fun texts(): List<Node> = screen.all(Screen.isText and isInside())
+
+    /** What can be tapped inside it, in the order that it is there. */
+    fun clickables(): List<Node> = screen.all(hasClickAction() and isInside())
 
     private fun isInside(): SemanticsMatcher {
         val id = node.id

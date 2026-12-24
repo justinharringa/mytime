@@ -15,8 +15,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.Duration
 import java.time.LocalDate
-import java.time.LocalDateTime
 import java.time.ZoneId
+import java.time.ZonedDateTime
 
 private const val TAG = "CheckInDays"
 
@@ -67,7 +67,7 @@ class CheckInDays(
         withContext(databaseDispatcher) {
             // Read newest first, and groupBy keeps that order for the days
             checkIns.getAllSaved()
-                .map { ListedCheckIn(it.id, it.moment.atZone(zone).toLocalDateTime()) }
+                .map { ListedCheckIn(it.id, it.moment.atZone(zone)) }
                 .groupBy { it.dateTime.toLocalDate() }
                 .mapValues { (_, day) -> day.earliestFirst() }
         }
@@ -75,16 +75,14 @@ class CheckInDays(
 
 /**
  * The total of [day], the check-ins of one day earliest first, as [TimeCalculator.totalTime]
- * has it. Null when a check-in is missing: one has no pair, on a day other than [today]. Only
- * today's last check-in can be one that is still open.
+ * has it. Null when a check-in is missing: one has no pair, on a day before [today]. The last
+ * check-in of today can be one that is still open. So can one of tomorrow, which there can be
+ * just before midnight.
  *
  * @throws NoSuchElementException if [day] is empty
  */
-fun dayTotal(day: List<LocalDateTime>, today: LocalDate = LocalDate.now()): Duration? {
-    val startOfDay = today.atStartOfDay()
-    val endOfDay = startOfDay.plusDays(1)
-    val first = day.first()
-    val missingCheckIn = (first.isBefore(startOfDay) || first.isAfter(endOfDay)) &&
+fun dayTotal(day: List<ZonedDateTime>, today: LocalDate = LocalDate.now()): Duration? {
+    val missingCheckIn = day.first().toLocalDate().isBefore(today) &&
         TimeCalculator.hasAnInstantWithoutAPair(day)
     return if (missingCheckIn) null else TimeCalculator.totalTime(day)
 }

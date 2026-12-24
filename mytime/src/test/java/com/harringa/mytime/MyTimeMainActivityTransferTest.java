@@ -24,6 +24,7 @@ import androidx.test.core.app.ActivityScenario;
 import androidx.test.core.app.ApplicationProvider;
 
 import com.harringa.mytime.repository.CheckInContentProvider;
+import com.harringa.mytime.testing.CheckIns;
 import com.harringa.mytime.testing.Documents;
 import com.harringa.mytime.testing.Message;
 import com.harringa.mytime.testing.Node;
@@ -85,8 +86,8 @@ public class MyTimeMainActivityTransferTest {
     @Before
     public void saveTwoCheckIns() {
         provider = CheckInContentProvider.getInstance(context);
-        assertTrue(provider.saveCheckIn(NINE_AM));
-        assertTrue(provider.saveCheckIn(FIVE_PM));
+        assertTrue(CheckIns.save(provider, NINE_AM));
+        assertTrue(CheckIns.save(provider, FIVE_PM));
     }
 
     // ---- The menu ----
@@ -985,6 +986,13 @@ public class MyTimeMainActivityTransferTest {
             waitForListRows(1);
 
             assertEquals(1, marks());
+
+            // Both have ended when the test does. The second has yet to open the document,
+            // and would write and read back whatever the next test has there by then, or
+            // nothing that can be read at all.
+            readBack.countDown();
+            final TransferOutcomes outcomes = TransferOutcomes.of((Application) context);
+            waitUntil("both exports to end", () -> outcomes.getUnseen().getValue().size() == 2);
         } finally {
             readBack.countDown();
         }

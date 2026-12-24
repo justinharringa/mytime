@@ -23,10 +23,15 @@ class CheckInContentProvider private constructor(context: Context) {
     private val database: SQLiteDatabase
         get() = databaseHelper.writableDatabase
 
-    /** Saves [checkIn], unless its minute already has one. Returns whether it was saved. */
-    fun saveCheckIn(checkIn: LocalDateTime): Boolean {
+    /**
+     * Saves [checkIn], unless its minute already has one. Returns whether it was saved.
+     *
+     * The moment, not what the clock shows then: when the clocks go back, that is the same for
+     * two moments, an hour apart.
+     */
+    fun saveCheckIn(checkIn: Instant): Boolean {
         Log.d(TAG, "saveCheckIn()")
-        return saveCheckIns(listOf(checkIn.atZone(ZoneId.systemDefault()).toInstant())) == 1
+        return saveCheckIns(listOf(checkIn)) == 1
     }
 
     /**

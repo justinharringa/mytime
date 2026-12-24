@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- A check mark, beside a day's total that has reached the target. Drawn in the colour of
-     that total. -->
+<!-- A check mark: beside a day's total that has reached the target, and on the time that is
+     picked for a check-in. Drawn in the colour of what it is beside. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="18dp"
     android:height="18dp"

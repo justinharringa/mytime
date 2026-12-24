@@ -22,6 +22,7 @@ import androidx.test.core.app.ApplicationProvider;
 
 import com.harringa.mytime.repository.CheckInContentProvider;
 import com.harringa.mytime.repository.SavedCheckIn;
+import com.harringa.mytime.testing.CheckIns;
 import com.harringa.mytime.testing.Databases;
 import com.harringa.mytime.testing.Message;
 import com.harringa.mytime.testing.Node;
@@ -277,14 +278,17 @@ public class MyTimeMainActivityDeleteTest {
             screen.row(MONDAY).longPress();
             final int doubleTap = ViewConfiguration.getDoubleTapTimeout();
 
+            final Node choice = showingDialog().choices().get(2);
             final long picked = SystemClock.uptimeMillis();
-            showingDialog().choices().get(2).click();
+            choice.click();
             final Message question = showingDialog();
             final Node delete = question.button("Delete");
-            letPassSince(picked, lateForASecondTap());
-            delete.fingerDown();
+            // As late as the second tap of a double tap can come
+            final long down = picked + doubleTap - 1;
+            letPassUntil(down);
+            delete.getsAFingerThatWentDownAt(down);
             letPass(doubleTap);
-            delete.fingerUp();
+            delete.getsThatFingerLiftedAt(down, SystemClock.uptimeMillis());
 
             settle();
             assertSame(question, showingDialog());
@@ -297,6 +301,38 @@ public class MyTimeMainActivityDeleteTest {
             waitUntil("the list to show the day without 17:30", () -> "09:00  12:00".equals(shownTimes(MONDAY)));
             assertFalse(question.isShowing());
             assertEquals(List.of(DAY.atTime(12, 0), DAY.atTime(9, 0)), provider.getAll());
+        }
+    }
+
+    // The second tap may reach the app late: it waits while the app is busy, with the list to
+    // read again, say. It is still the second tap of a double tap, by when it was made.
+    @Test
+    public void aTapMadeRightAfterThePickDoesNotAnswerHoweverLateTheAppGetsIt() {
+        save(DAY.atTime(9, 0), DAY.atTime(12, 0), DAY.atTime(17, 30));
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            waitForListRows(1);
+            screen.row(MONDAY).longPress();
+            final int doubleTap = ViewConfiguration.getDoubleTapTimeout();
+
+            final Node choice = showingDialog().choices().get(2);
+            final long picked = SystemClock.uptimeMillis();
+            choice.click();
+            final long asked = SystemClock.uptimeMillis();
+            final Message question = showingDialog();
+            final Node delete = question.button("Delete");
+            letPassSince(picked, 3L * doubleTap);
+            delete.getsATapMadeAt(picked + doubleTap - 1, picked + doubleTap + 50);
+
+            settle();
+            assertSame(question, showingDialog());
+            assertEquals(3, provider.getAll().size());
+
+            // A tap that was made when the question had been there for as long as a double
+            // tap takes answers it
+            delete.getsATapMadeAt(asked + doubleTap, asked + doubleTap + 50);
+
+            waitUntil("the list to show the day without 17:30", () -> "09:00  12:00".equals(shownTimes(MONDAY)));
+            assertFalse(question.isShowing());
         }
     }
 
@@ -364,6 +400,28 @@ public class MyTimeMainActivityDeleteTest {
             waitUntil("the list to show one 09:00", () -> "09:00  17:00".equals(shownTimes(MONDAY)));
             assertEquals(
                     Arrays.asList(before.get(0), picked == 0 ? secondNine : firstNine), provider.getAllSaved());
+        }
+    }
+
+    // The clock has 01:30 twice that night, an hour apart. The question says which one it is
+    // about: there is no way back from the wrong one.
+    @Test
+    public void ofTwoTimesThatTheClockShowsTwiceTheQuestionSaysWhichItIs() {
+        final Instant first = moment(LocalDateTime.of(2026, 11, 1, 1, 30));
+        final Instant second = first.plusSeconds(60 * 60);
+        assertEquals(3, provider.saveCheckIns(List.of(first, second, second.plusSeconds(60 * 60))));
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            waitForListRows(1);
+            screen.row("11/01/26").longPress();
+            assertEquals(List.of("01:30 EDT", "01:30 EST", "02:30"), textsOf(showingDialog().choices()));
+
+            showingDialog().choices().get(1).click();
+            assertEquals("Delete the 01:30 EST check-in on Sunday, November 1, 2026? This cannot be undone.",
+                    showingDialog().text());
+            answer("Delete");
+
+            waitUntil("the list to show one 01:30", () -> "01:30  02:30".equals(shownTimes("11/01/26")));
+            assertEquals(List.of(second.plusSeconds(60 * 60), first), provider.getAllInstants());
         }
     }
 
@@ -1203,7 +1261,7 @@ public class MyTimeMainActivityDeleteTest {
 
     private void save(LocalDateTime... checkIns) {
         for (LocalDateTime checkIn : checkIns) {
-            assertTrue(provider.saveCheckIn(checkIn));
+            assertTrue(CheckIns.save(provider, checkIn));
         }
     }
 
@@ -1301,6 +1359,14 @@ public class MyTimeMainActivityDeleteTest {
         assertEquals(since + millis, SystemClock.uptimeMillis());
     }
 
+    /** Lets time pass until it is {@code time} on the clock of the main thread, if it is not yet. */
+    private static void letPassUntil(long time) {
+        final long left = time - SystemClock.uptimeMillis();
+        if (left > 0) {
+            letPass(left);
+        }
+    }
+
     /** Lets everything that is due on the main thread and the database thread happen. */
     private static void settle() {
         final long[] rounds = {0};
@@ -1335,7 +1401,7 @@ public class MyTimeMainActivityDeleteTest {
      * Gives the app's one database thread something to do that does not end until the latch
      * this returns is counted down. The dispatcher is found by its name in MyTimeMainActivity.kt.
      */
-    private static CountDownLatch occupyTheDatabaseThread() throws Exception {
+    static CountDownLatch occupyTheDatabaseThread() throws Exception {
         final Field field = Class.forName("com.harringa.mytime.MyTimeMainActivityKt")
                 .getDeclaredField("databaseDispatcher");
         field.setAccessible(true);

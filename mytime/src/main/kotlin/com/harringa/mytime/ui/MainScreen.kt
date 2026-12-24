@@ -1,8 +1,9 @@
 package com.harringa.mytime.ui
 
-import android.view.ViewGroup
+import android.text.format.DateFormat
 import android.view.ViewConfiguration
-import android.widget.TimePicker
+import androidx.annotation.StringRes
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -13,31 +14,36 @@ import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.foundation.text.modifiers.TextAutoSizeLayoutScope
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -69,9 +75,13 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
@@ -79,23 +89,41 @@ import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.hideFromAccessibility
 import androidx.compose.ui.semantics.onLongClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
 import com.harringa.mytime.R
 import com.harringa.mytime.transfer.TransferOutcomes
 import com.harringa.mytime.transfer.describe
 import com.harringa.mytime.transfer.title
 import com.harringa.mytime.view.ListedCheckIn
+import com.harringa.mytime.view.fullDate
 import com.harringa.mytime.view.earliestFirst
 import java.time.LocalDate
+import java.time.ZonedDateTime
+import java.util.Date
 import kotlinx.coroutines.withTimeoutOrNull
+import com.harringa.mytime.view.shortDate
 
 /**
  * The check-ins as they were read from the database, one row per day.
@@ -124,15 +152,23 @@ class CheckInList @JvmOverloads constructor(
 }
 
 /**
- * The main screen: the list of days, and under it the time picker and the Check In button.
+ * The main screen: the list of days, and under it the time of the next check-in, what there is
+ * to pick for it, and the Check In button.
  *
  * Edge to edge: the top bar's colour goes up behind the status bar, and nothing that can be
  * read or tapped is under a system bar or a display cutout. Material's Scaffold and top bar
  * see to that for what they place, and the check-in bar does for itself.
  *
  * @param checkIns the list, or null until it has been read for the first time
- * @param timePicker the picker, which belongs to the activity: its time is set there
- * @param checkInIgnoresTouch whether a touch that begins on Check In now is dropped: see
+ * @param checkInTime what the user has picked the check-in to be for
+ * @param now the clock, which says what time that is
+ * @param onPickTime called when the user picks one of the times that need no time picker, or
+ * another day for the one that was set in it
+ * @param onCustom called when the user picks to set the time
+ * @param customTime the time picker while it is open, or null
+ * @param onCustomPicked called when the user has set the time in the picker and confirmed it
+ * @param onCustomClosed called when the user closes the picker without
+ * @param checkInBarIgnoresTouch whether a touch that begins under the list now is dropped: see
  * [ignoringTouchesThatBeginWhile]
  * @param message the outcome of an export or import to tell the user now, or null
  * @param onMessageRead called when the user has dismissed the message about an outcome
@@ -145,10 +181,16 @@ class CheckInList @JvmOverloads constructor(
 @Composable
 fun MainScreen(
     checkIns: CheckInList?,
-    timePicker: TimePicker,
+    checkInTime: CheckInTime,
+    now: ZonedDateTime,
+    onPickTime: (CheckInTime) -> Unit,
+    onCustom: () -> Unit,
+    customTime: CustomTime?,
+    onCustomPicked: (CustomTime) -> Unit,
+    onCustomClosed: (CustomTime) -> Unit,
     checkInEnabled: Boolean,
     onCheckIn: () -> Unit,
-    checkInIgnoresTouch: () -> Boolean,
+    checkInBarIgnoresTouch: () -> Boolean,
     onExport: () -> Unit,
     onImport: () -> Unit,
     onAbout: () -> Unit,
@@ -169,15 +211,29 @@ fun MainScreen(
         },
         bottomBar = {
             CheckInBar(
-                timePicker = timePicker,
+                picked = checkInTime,
+                now = now,
+                onPick = onPickTime,
+                onCustom = onCustom,
                 enabled = checkInEnabled,
                 onCheckIn = onCheckIn,
-                ignoresTouch = checkInIgnoresTouch,
+                ignoresTouch = checkInBarIgnoresTouch,
             )
         },
     ) { padding ->
         if (checkIns != null) {
             DayList(checkIns, padding, onDeleteFrom)
+        }
+    }
+    if (customTime != null) {
+        // A picker of its own each time it opens, and the same one after a rotation: its fields
+        // find their text again by this
+        key(customTime.id) {
+            CustomTimeDialog(
+                customTime,
+                onPick = { onCustomPicked(customTime) },
+                onClose = { onCustomClosed(customTime) },
+            )
         }
     }
     if (deleteQuestion != null) {
@@ -279,7 +335,7 @@ private fun DayList(
             DayRow(
                 // Worked out when the row comes into view, and again when the list has been
                 // read again: today's total counts up to now
-                remember(checkIns, day, resources) { Day.of(day.map { it.dateTime }, resources) },
+                remember(checkIns, day, resources) { Day.of(day.map { it.moment }, resources) },
                 chosenByKeys = showsItsRow && row == rowForKeys,
                 onDelete = { onDeleteFrom(day) },
             )
@@ -298,7 +354,6 @@ private fun DayList(
  */
 @Composable
 private fun DayRow(day: Day, chosenByKeys: Boolean, onDelete: () -> Unit) {
-    val totalColors = LocalTotalColors.current
     val focusColor = MaterialTheme.colorScheme.primary
     val deleteLabel = stringResource(R.string.deleteCheckInTitle)
     // The row as it is now, for a press that began on an earlier one
@@ -367,40 +422,24 @@ private fun DayRow(day: Day, chosenByKeys: Boolean, onDelete: () -> Unit) {
             }
             .padding(dimensionResource(R.dimen.activity_horizontal_margin)),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        // The total goes under the date where there is no room for both on one line, as with large
+        // text. A date that is cut up to make room is hard to read.
+        FlowRow(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
             Text(
                 day.dateText,
                 modifier = Modifier
-                    .weight(1f)
+                    // At least this far from the total
+                    .padding(end = 4.dp)
                     .testTag(TestTags.DAY_DATE)
                     .semantics { hideFromAccessibility() },
+                maxLines = 1,
                 style = MaterialTheme.typography.titleMedium,
             )
-            Text(
-                day.total,
-                modifier = Modifier
-                    .testTag(TestTags.DAY_TOTAL)
-                    .semantics { hideFromAccessibility() },
-                color = if (day.reachedTarget) totalColors.reachedTarget else totalColors.belowTarget,
-                style = MaterialTheme.typography.bodyLarge,
-            )
-            // Colour is not the only sign of a total at the target: it also gets a check mark.
-            // Every row keeps the room for one, so the totals line up.
-            Spacer(Modifier.width(4.dp))
-            if (day.reachedTarget) {
-                Icon(
-                    painterResource(R.drawable.ic_target_reached),
-                    // TalkBack says the total in words
-                    contentDescription = null,
-                    modifier = Modifier
-                        .size(CheckMarkSize)
-                        .testTag(TestTags.TARGET_REACHED)
-                        .semantics { hideFromAccessibility() },
-                    tint = totalColors.reachedTarget,
-                )
-            } else {
-                Spacer(Modifier.size(CheckMarkSize))
-            }
+            TotalOfTheDay(day)
         }
         Text(
             day.times,
@@ -413,27 +452,311 @@ private fun DayRow(day: Day, chosenByKeys: Boolean, onDelete: () -> Unit) {
     }
 }
 
-private val CheckMarkSize = 18.dp
+@Composable
+private fun TotalOfTheDay(day: Day) {
+    val totalColors = LocalTotalColors.current
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            day.total,
+            modifier = Modifier
+                .testTag(TestTags.DAY_TOTAL)
+                .semantics { hideFromAccessibility() },
+            color = if (day.reachedTarget) totalColors.reachedTarget else totalColors.belowTarget,
+            style = MaterialTheme.typography.bodyLarge,
+        )
+        // Colour is not the only sign of a total at the target: it also gets a check mark.
+        // Every row keeps the room for one, so the totals line up.
+        Spacer(Modifier.width(4.dp))
+        if (day.reachedTarget) {
+            Icon(
+                painterResource(R.drawable.ic_check),
+                // TalkBack says the total in words
+                contentDescription = null,
+                modifier = Modifier
+                    .size(CheckMarkSize)
+                    .testTag(TestTags.TARGET_REACHED)
+                    .semantics { hideFromAccessibility() },
+                tint = totalColors.reachedTarget,
+            )
+        } else {
+            Spacer(Modifier.size(CheckMarkSize))
+        }
+    }
+}
 
-private val NarrowScreen = 360.dp
-private val NarrowScreenButtonPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+private val CheckMarkSize = 18.dp
 
 private val FocusBorderWidth = 2.dp
 
-// The framework's time picker, as spinners, until the Material time picker takes its place.
-// It is a view of the activity's, which sets and reads its time; this only gives it its place.
+// What a check-in can be for, in the order of issue #9
+private val PickableTimes = listOf(
+    R.string.customTime to null,
+    R.string.minuteAfter to CheckInTime.FromNow(1),
+    R.string.now to CheckInTime.NOW,
+    R.string.minuteBefore to CheckInTime.FromNow(-1),
+)
+
+// Under the list: what the check-in is for, the time that is, and the button that saves it
 @Composable
 private fun CheckInBar(
-    timePicker: TimePicker,
+    picked: CheckInTime,
+    now: ZonedDateTime,
+    onPick: (CheckInTime) -> Unit,
+    onCustom: () -> Unit,
     enabled: Boolean,
     onCheckIn: () -> Unit,
     ignoresTouch: () -> Boolean,
 ) {
-    // The three spinners of a 12-hour clock and a button of Material's size are wider than a
-    // narrow screen. The button then gives up some of the room around its label.
-    val narrow = with(LocalDensity.current) {
-        LocalWindowInfo.current.containerSize.width.toDp() < NarrowScreen
+    // A surface, in the colour of the bar at the top: the list goes on behind this bar, to the
+    // edge of the screen, and must not show through it
+    Surface(Modifier.fillMaxWidth().testTag(TestTags.CHECK_IN_BAR)) {
+        Column(
+            Modifier
+                // What the screen keeps its content clear of: the system bars and a display cutout
+                .windowInsetsPadding(
+                    ScaffoldDefaults.contentWindowInsets
+                        .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom),
+                )
+                // When the time picker or a question about a delete closes, nothing opens in its
+                // place, and the second tap of a double tap on one of its buttons reaches this
+                // screen. It must not check in, or pick another time than the one just set.
+                .ignoringTouchesThatBeginWhile { ignoresTouch() }
+                .padding(horizontal = dimensionResource(R.dimen.activity_horizontal_margin)),
+        ) {
+            val density = LocalDensity.current
+            val window = with(density) { LocalWindowInfo.current.containerSize.toSize().toDpSize() }
+            // Every row here is one that the list loses
+            val savesHeight = window.height < LowScreen * density.fontScale
+            val at = picked.at(now)
+            // The day of the check-in, if that is not today, which nobody can tell from the time.
+            // Of a time that the user has set it is a guess, which they can put right: always.
+            val anotherDay = at.toLocalDate() != now.toLocalDate()
+            val showsTheDay = anotherDay || picked is CheckInTime.Custom
+            // On a line of its own where it would be cut up between the time and the button
+            val dayBesideTheTime = window.width >= WideScreen
+            TimeOptions(picked, onPick, onCustom, inOneRow = savesHeight)
+            if (showsTheDay && !dayBesideTheTime) {
+                DayOfTheCheckIn(picked, now, onPick)
+            }
+            TimeOfTheCheckIn(at, anotherDay) {
+                if (showsTheDay && dayBesideTheTime) {
+                    DayOfTheCheckIn(picked, now, onPick)
+                }
+                CheckInButton(enabled, onCheckIn)
+            }
+        }
     }
+}
+
+// Times the size of the text: a phone on its side, or a small one that is upright with large text
+private val LowScreen = 300.dp
+private val WideScreen = 500.dp
+
+// "Now" and the minutes around it have the day that the clock gives them. The day of a time that
+// the user has set is a button, which goes on to the next of yesterday, today and tomorrow.
+@Composable
+private fun DayOfTheCheckIn(picked: CheckInTime, now: ZonedDateTime, onPick: (CheckInTime) -> Unit) {
+    val resources = LocalResources.current
+    val day = picked.at(now).toLocalDate()
+    val shown = if (day == now.toLocalDate()) stringResource(R.string.today) else day.shortDate(resources)
+    if (picked !is CheckInTime.Custom) {
+        Text(
+            shown,
+            modifier = Modifier
+                .testTag(TestTags.CHECK_IN_DATE)
+                // TalkBack says it with the time
+                .semantics { hideFromAccessibility() },
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        return
+    }
+    val spoken = if (day == now.toLocalDate()) shown else day.fullDate(resources)
+    val switchTo = stringResource(R.string.switchDayAction, picked.nextDay(now).fullDate(resources))
+    val switch = { onPick(picked.onTheNextDay(now)) }
+    AssistChip(
+        onClick = switch,
+        label = {
+            Text(
+                shown,
+                Modifier.testTag(TestTags.CHECK_IN_DATE).semantics { contentDescription = spoken },
+                maxLines = 1,
+            )
+        },
+        modifier = Modifier.semantics {
+            // "Double-tap to switch to ...", and the new day by itself once it is that
+            onClick(switchTo) {
+                switch()
+                true
+            }
+            liveRegion = LiveRegionMode.Polite
+        },
+        trailingIcon = {
+            Icon(
+                painterResource(R.drawable.ic_switch),
+                contentDescription = null,
+                modifier = Modifier.size(AssistChipDefaults.IconSize),
+            )
+        },
+    )
+}
+
+// One of four. They go on in a second row where the screen is not wide enough for all, or the
+// text is large. Large text on a low screen leaves no room for more rows, which the list would
+// lose: there they are in one that scrolls.
+@Composable
+private fun TimeOptions(
+    picked: CheckInTime,
+    onPick: (CheckInTime) -> Unit,
+    onCustom: () -> Unit,
+    inOneRow: Boolean,
+) {
+    val modifier = Modifier.testTag(TestTags.CHECK_IN_OPTIONS).selectableGroup()
+    val space = Arrangement.spacedBy(8.dp)
+    if (inOneRow) {
+        Row(modifier.horizontalScroll(rememberScrollState()), space) {
+            PickableTimes.forEach { (label, time) -> TimeOption(label, time, picked, onPick, onCustom) }
+        }
+    } else {
+        FlowRow(modifier, space) {
+            PickableTimes.forEach { (label, time) -> TimeOption(label, time, picked, onPick, onCustom) }
+        }
+    }
+}
+
+/** @param time what this one picks, or null for Custom */
+@Composable
+private fun TimeOption(
+    @StringRes label: Int,
+    time: CheckInTime?,
+    picked: CheckInTime,
+    onPick: (CheckInTime) -> Unit,
+    onCustom: () -> Unit,
+) {
+    val selected = if (time == null) picked is CheckInTime.Custom else picked == time
+    // The one that is picked can be out of view, in a row that scrolls. All of it must be in view,
+    // also what the check mark adds to it.
+    val intoView = remember { BringIntoViewRequester() }
+    var size by remember { mutableStateOf(IntSize.Zero) }
+    LaunchedEffect(selected, size) {
+        if (selected) {
+            intoView.bringIntoView()
+        }
+    }
+    FilterChip(
+        selected = selected,
+        // Custom opens the picker also when it is picked already, to change the time
+        onClick = { if (time == null) onCustom() else onPick(time) },
+        label = { Text(stringResource(label), maxLines = 1) },
+        // A chip calls itself a box to tick, of which there can be more than one
+        modifier = Modifier
+            .bringIntoViewRequester(intoView)
+            .onSizeChanged { size = it }
+            .semantics { role = Role.RadioButton },
+        // Colour is not the only sign of the one that is picked
+        leadingIcon = if (selected) {
+            {
+                Icon(
+                    painterResource(R.drawable.ic_check),
+                    // TalkBack says it is selected
+                    contentDescription = null,
+                    modifier = Modifier.size(FilterChipDefaults.IconSize),
+                )
+            }
+        } else {
+            null
+        },
+    )
+}
+
+// The time that Check In saves, as the system's clock shows a time, and the buttons for it.
+// TalkBack is told its day with it if that is not today.
+//
+// The time is on one line: on two, or without its AM or PM, it would be hard to read, or wrong.
+// With large text it gets smaller to stay beside the buttons, down to the size of the totals in
+// the list. Where that is not enough the buttons go under it, all of them, so that the one for the
+// day stays where it was tapped when the next day is shorter. In a window too low for that, the
+// time gets as small as it must.
+@Composable
+private fun TimeOfTheCheckIn(at: ZonedDateTime, anotherDay: Boolean, buttons: @Composable () -> Unit) {
+    val context = LocalContext.current
+    val shown = DateFormat.getTimeFormat(context)
+        .format(Date.from(at.toInstant()))
+    val spoken = if (anotherDay) {
+        stringResource(R.string.checkInTimeAndDayDescription, shown, at.toLocalDate().fullDate(LocalResources.current))
+    } else {
+        stringResource(R.string.checkInTimeDescription, shown)
+    }
+    val style = MaterialTheme.typography.headlineSmall.run {
+        copy(
+            // Its lines get lower with the text. The theme's height in sp stays, or even grows: Android
+            // makes large text grow less than small text.
+            lineHeight = (lineHeight.value / fontSize.value).em,
+            // As the screen, which autoSize does not see to: it goes by the language of the phone,
+            // and has "PM 10:30" at the right in Urdu
+            textDirection = when (LocalLayoutDirection.current) {
+                LayoutDirection.Ltr -> TextDirection.Ltr
+                LayoutDirection.Rtl -> TextDirection.Rtl
+            },
+        )
+    }
+    val measurer = rememberTextMeasurer()
+    val fullHeight = measurer.measure(shown, style, maxLines = 1, softWrap = false).size.height
+    val small = style.copy(fontSize = MaterialTheme.typography.bodyLarge.fontSize)
+    val smallWidth = measurer.measure(shown, small, maxLines = 1, softWrap = false).size.width
+    Layout(
+        content = {
+            Text(
+                shown,
+                modifier = Modifier
+                    .testTag(TestTags.CHECK_IN_TIME)
+                    .semantics { contentDescription = spoken },
+                autoSize = FullSizeOrSmaller(style.fontSize),
+                maxLines = 1,
+                style = style,
+            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                buttons()
+            }
+        },
+        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+    ) { (timeText, buttonRow), constraints ->
+        // First, so that Check In is there whatever the room
+        val row = buttonRow.measure(constraints.copy(minWidth = 0, minHeight = 0))
+        val besideRow = (constraints.maxWidth - row.width - 8.dp.roundToPx()).coerceAtLeast(0)
+        val under = smallWidth > besideRow && fullHeight + row.height <= constraints.maxHeight
+        val timeWidth = if (under) constraints.maxWidth else besideRow
+        val time = timeText.measure(
+            Constraints(minWidth = timeWidth, maxWidth = timeWidth, maxHeight = constraints.maxHeight),
+        )
+        val height = if (under) time.height + row.height else maxOf(time.height, row.height)
+        layout(constraints.maxWidth, height) {
+            val middle = Alignment.CenterVertically
+            time.placeRelative(0, if (under) 0 else middle.align(time.height, height))
+            row.placeRelative(
+                constraints.maxWidth - row.width,
+                if (under) time.height else middle.align(row.height, height),
+            )
+        }
+    }
+}
+
+// StepBased by itself can stop just short of the full size, as its steps begin at the smallest
+private data class FullSizeOrSmaller(private val full: TextUnit) : TextAutoSize {
+    private val smaller = TextAutoSize.StepBased(minFontSize = 4.sp, maxFontSize = full)
+
+    override fun TextAutoSizeLayoutScope.getFontSize(constraints: Constraints, text: AnnotatedString): TextUnit =
+        if (performLayout(constraints, text, full).hasVisualOverflow) {
+            with(smaller) { getFontSize(constraints, text) }
+        } else {
+            full
+        }
+}
+
+@Composable
+private fun CheckInButton(enabled: Boolean, onCheckIn: () -> Unit) {
     // With a keyboard: the button is disabled while a check-in is saved, and what is disabled
     // cannot have the focus, which goes elsewhere. The button gets it back with the next
     // check-in in mind, if the save is what took it away.
@@ -446,57 +769,21 @@ private fun CheckInBar(
             buttonFocus.requestFocus()
         }
     }
-    // A surface, in the colour of the bar at the top: the list goes on behind this bar, to the
-    // edge of the screen, and must not show through it
-    Surface(Modifier.fillMaxWidth().testTag(TestTags.CHECK_IN_BAR)) {
-        Row(
-            // What the screen keeps its content clear of, the system bars and a display
-            // cutout, and the keyboard that a tap on the hour or the minute brings up. The
-            // window draws behind the keyboard too, so nothing else moves the picker and the
-            // button above it. The larger of the two at the bottom: the keyboard's height
-            // has the navigation bar's in it.
-            Modifier.windowInsetsPadding(
-                ScaffoldDefaults.contentWindowInsets
-                    .union(WindowInsets.ime)
-                    .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom),
-            ),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            AndroidView(
-                factory = {
-                    // A view has one parent: the last composition may not have let go of it yet
-                    (timePicker.parent as? ViewGroup)?.removeView(timePicker)
-                    timePicker
-                },
-                // The room the button leaves, and no more: where that is too little the
-                // picker loses its end, some of the AM/PM spinner at worst, and the button
-                // is still not on it. A tap meant for AM or PM must not make a check-in.
-                modifier = Modifier.weight(1f, fill = false).height(120.dp),
-            )
-            // No contentDescription: TalkBack and Voice Access use the label, and "tap Check
-            // In" only works when the spoken name contains the text on the button
-            Button(
-                onClick = onCheckIn,
-                modifier = Modifier
-                    .padding(end = dimensionResource(R.dimen.activity_horizontal_margin))
-                    // When a question about a delete closes, nothing opens in its place, and
-                    // the second tap of a double tap on its Cancel reaches this screen
-                    .ignoringTouchesThatBeginWhile(ignoresTouch)
-                    .focusRequester(buttonFocus)
-                    // Lost while disabled: the user's own Tab leaves an enabled button
-                    .onFocusChanged {
-                        if (!it.isFocused && !enabledNow) {
-                            focusTakenByTheSave = true
-                        }
-                    },
-                enabled = enabled,
-                contentPadding =
-                    if (narrow) NarrowScreenButtonPadding else ButtonDefaults.ContentPadding,
-            ) {
-                Text(stringResource(R.string.checkInButton), maxLines = 1)
-            }
-        }
+    // No contentDescription: TalkBack and Voice Access use the label, and "tap Check In" only
+    // works when the spoken name contains the text on the button
+    Button(
+        onClick = onCheckIn,
+        modifier = Modifier
+            .focusRequester(buttonFocus)
+            // Lost while disabled: the user's own Tab leaves an enabled button
+            .onFocusChanged {
+                if (!it.isFocused && !enabledNow) {
+                    focusTakenByTheSave = true
+                }
+            },
+        enabled = enabled,
+    ) {
+        Text(stringResource(R.string.checkInButton), maxLines = 1)
     }
 }
 

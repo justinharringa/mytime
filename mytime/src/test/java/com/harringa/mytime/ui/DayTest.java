@@ -16,7 +16,9 @@ import org.robolectric.annotation.Config;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.Arrays;
+import java.util.stream.Collectors;
 
 /** What a day's row shows, and the sentence TalkBack reads for it. */
 @RunWith(RobolectricTestRunner.class)
@@ -171,6 +173,8 @@ public class DayTest {
     }
 
     private Day dayOf(LocalDateTime... checkIns) {
-        return Day.of(Arrays.asList(checkIns), context.getResources());
+        return Day.of(
+                Arrays.stream(checkIns).map(checkIn -> checkIn.atZone(ZoneId.systemDefault())).collect(Collectors.toList()),
+                context.getResources());
     }
 }

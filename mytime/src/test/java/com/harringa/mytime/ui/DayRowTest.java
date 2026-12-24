@@ -12,6 +12,7 @@ import androidx.test.core.app.ApplicationProvider;
 
 import com.harringa.mytime.MyTimeMainActivity;
 import com.harringa.mytime.repository.CheckInContentProvider;
+import com.harringa.mytime.testing.CheckIns;
 import com.harringa.mytime.testing.Node;
 import com.harringa.mytime.testing.ResetCheckInContentProviderRule;
 import com.harringa.mytime.testing.Screen;
@@ -48,9 +49,9 @@ public class DayRowTest {
     public void saveTwoDays() {
         CheckInContentProvider provider =
                 CheckInContentProvider.getInstance(ApplicationProvider.getApplicationContext());
-        assertTrue(provider.saveCheckIn(PAST_DAY.atTime(17, 30)));
-        assertTrue(provider.saveCheckIn(PAST_DAY.atTime(9, 0)));
-        assertTrue(provider.saveCheckIn(PAST_DAY.plusDays(1).atTime(10, 0)));
+        assertTrue(CheckIns.save(provider, PAST_DAY.atTime(17, 30)));
+        assertTrue(CheckIns.save(provider, PAST_DAY.atTime(9, 0)));
+        assertTrue(CheckIns.save(provider, PAST_DAY.plusDays(1).atTime(10, 0)));
     }
 
     @Test
