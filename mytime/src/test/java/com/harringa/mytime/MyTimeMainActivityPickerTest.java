@@ -955,6 +955,23 @@ public class MyTimeMainActivityPickerTest {
         }
     }
 
+    // A second tap saves nothing, as the first one has taken the minute. It was used all the same.
+    @Test
+    public void aSecondCheckInForTheSamePickDoesNotKeepItsDay() {
+        clock.moveToWhereItIs(LocalTime.of(17, 5));
+        try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
+            pickTime(screen, 17, 0);
+            day().click();
+            checkIn(2);
+            checkIn(2);
+            assertNotNull(ShadowToast.getTextOfLatestToast());
+
+            pickTime(screen, 9, 0);
+
+            assertEquals("Today", day().text());
+        }
+    }
+
     // The save takes a while, behind an import say. The time that the user sets in the meantime
     // is for the next check-in already, and so it is after a rotation.
     @Test

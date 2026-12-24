@@ -443,7 +443,9 @@ class MyTimeMainActivity : ComponentActivity() {
 
         // What is picked stays, for another tap
         val used = picked as? CheckInTime.Custom
-        usedPick.set(used)
+        val before = usedPick.getAndSet(used)
+        // Not saved: not used, unless an earlier tap has done that
+        val notSaved = { usedPick.compareAndSet(used, before.takeIf { it == used }) }
 
         Log.d(TAG, "Saving $newTime")
 
@@ -457,14 +459,14 @@ class MyTimeMainActivity : ComponentActivity() {
                 try {
                     provider.saveCheckIn(newTime.toInstant()).also { isNew ->
                         if (!isNew) {
-                            usedPick.compareAndSet(used, null)
+                            notSaved()
                         }
                     }
                 } catch (e: SQLiteException) {
                     // A full disk, say. Nothing was saved, and the user must hear of it: also
                     // when this activity is gone by now, so not from the code below.
                     Log.e(TAG, "Could not save the check-in", e.withoutMessages())
-                    usedPick.compareAndSet(used, null)
+                    notSaved()
                     outcomes.add(TransferOutcome.CheckInNotSaved(newTime.toLocalDateTime()))
                     null
                 },
