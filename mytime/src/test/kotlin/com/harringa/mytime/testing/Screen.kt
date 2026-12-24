@@ -40,6 +40,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.style.ResolvedTextDirection
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
 import androidx.test.platform.app.InstrumentationRegistry
 import com.harringa.mytime.MyTimeMainActivity
@@ -386,6 +387,9 @@ class Node internal constructor(
 
     /** How wide its widest line is, in pixels. */
     fun textWidth(): Float = textLayout().run { (0 until lineCount).maxOf { getLineRight(it) - getLineLeft(it) } }
+
+    /** Whether it is laid out from right to left: it begins at the right, and "PM" is left of "10:30". */
+    fun isRightToLeft(): Boolean = textLayout().getParagraphDirection(0) == ResolvedTextDirection.Rtl
 
     /**
      * Whether not all of its text shows: a line is wider, or all are higher, than its place, or

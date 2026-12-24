@@ -937,6 +937,21 @@ public class ThemeTest {
         }
     }
 
+    // The app is in English, and laid out from left to right in every language of the phone
+    @Test
+    public void theTimeOfTheCheckInIsLeftToRightAsTheRestOfTheScreen() {
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            pickTime(screen, 22, 30);
+            for (String language : List.of("ar-rEG", "iw-rIL", "fa-rIR", "ur-rPK")) {
+                for (float scale : TEXT_SCALES) {
+                    show(scenario, language + "-w360dp-h640dp-port", scale);
+                    final Node time = screen.tagged(TestTags.CHECK_IN_TIME);
+                    assertFalse(language + " at " + scale + ": " + time.text(), time.isRightToLeft());
+                }
+            }
+        }
+    }
+
     private void show(ActivityScenario<MyTimeMainActivity> scenario, String qualifiers, float scale) {
         RuntimeEnvironment.setQualifiers(qualifiers);
         RuntimeEnvironment.setFontScale(scale);

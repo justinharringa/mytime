@@ -81,6 +81,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
@@ -101,8 +102,10 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.unit.dp
@@ -683,10 +686,18 @@ private fun TimeOfTheCheckIn(at: ZonedDateTime, anotherDay: Boolean, buttons: @C
     } else {
         stringResource(R.string.checkInTimeDescription, shown)
     }
-    // Its lines get lower with the text. The theme's height in sp stays, or even grows: Android makes
-    // large text grow less than small text.
     val style = MaterialTheme.typography.headlineSmall.run {
-        copy(lineHeight = (lineHeight.value / fontSize.value).em)
+        copy(
+            // Its lines get lower with the text. The theme's height in sp stays, or even grows: Android
+            // makes large text grow less than small text.
+            lineHeight = (lineHeight.value / fontSize.value).em,
+            // As the screen, which autoSize does not see to: it goes by the language of the phone,
+            // and has "PM 10:30" at the right in Urdu
+            textDirection = when (LocalLayoutDirection.current) {
+                LayoutDirection.Ltr -> TextDirection.Ltr
+                LayoutDirection.Rtl -> TextDirection.Rtl
+            },
+        )
     }
     val measurer = rememberTextMeasurer()
     val fullHeight = measurer.measure(shown, style, maxLines = 1, softWrap = false).size.height
