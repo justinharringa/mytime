@@ -47,8 +47,6 @@ private const val TAG = "MyTimeMainActivity"
 
 private const val RELOAD_DEBOUNCE_MILLIS = 100L
 
-private const val MILLIS_IN_A_MINUTE = 60_000L
-
 private const val STATE_PICKED_TIME = "pickedTime"
 private const val STATE_CUSTOM_TIME = "customTime"
 private const val STATE_PICKED_IN_SESSION = "pickedInSession"
@@ -220,9 +218,12 @@ class MyTimeMainActivity : ComponentActivity() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 while (true) {
-                    now = ZonedDateTime.now()
-                    // To the next full minute, when the clock shows another time
-                    delay(MILLIS_IN_A_MINUTE - System.currentTimeMillis() % MILLIS_IN_A_MINUTE)
+                    // One look at the clock for both. With a second one, which can be in the
+                    // next minute already, the time would stay a minute behind until the one
+                    // after that.
+                    val clock = ZonedDateTime.now()
+                    now = clock
+                    delay(CheckInTime.millisToTheNextMinute(clock))
                 }
             }
         }
@@ -368,7 +369,7 @@ class MyTimeMainActivity : ComponentActivity() {
             return
         }
         customTime = CustomTime(
-            checkInTime.at(ZonedDateTime.now()).toLocalTime(),
+            checkInTime.toStartThePickerWith(ZonedDateTime.now()),
             is24Hour = DateFormat.is24HourFormat(this),
         )
         messagesWaitFor = customTime

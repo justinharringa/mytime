@@ -1,9 +1,11 @@
 package com.harringa.mytime.ui;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
 
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.ZoneId;
@@ -54,6 +56,38 @@ public class CheckInTimeTest {
         assertEquals("2026-01-05T07:30", at(custom, newYork(2026, 1, 5, 0, 0, 0)));
         // Also on the night there are 25 hours, and when that time is yet to come
         assertEquals("2026-11-01T07:30", at(custom, newYork(2026, 11, 1, 1, 30, 0)));
+    }
+
+    // Confirmed as it is, the picker must not move the check-in to another day: what it picks is
+    // always a time of today
+    @Test
+    public void thePickerStartsWithATimeOfToday() {
+        final ZonedDateTime midnight = newYork(2026, 1, 5, 0, 0, 30);
+        assertEquals(LocalTime.of(0, 0), BEFORE.toStartThePickerWith(midnight));
+        assertEquals(LocalTime.of(0, 1), AFTER.toStartThePickerWith(midnight));
+
+        final ZonedDateTime lastMinute = newYork(2026, 1, 5, 23, 59, 30);
+        assertEquals(LocalTime.of(23, 59), AFTER.toStartThePickerWith(lastMinute));
+        assertEquals(LocalTime.of(23, 58), BEFORE.toStartThePickerWith(lastMinute));
+
+        assertEquals(LocalTime.of(7, 30),
+                new CheckInTime.Custom(LocalTime.of(7, 30)).toStartThePickerWith(lastMinute));
+    }
+
+    // The time on the screen is read again then. A moment too early, and it would be the old
+    // minute's once more; more than a moment late, and it is behind the clock.
+    @Test
+    public void theNextMinuteIsNeverMissed() {
+        for (long nanos : new long[] {0, 1, 999_999, 500_000_000, 999_000_000, 999_999_999}) {
+            for (int second : new int[] {0, 30, 59}) {
+                final ZonedDateTime now = newYork(2026, 1, 5, 9, 5, second).withNano((int) nanos);
+
+                final ZonedDateTime then = now.plus(Duration.ofMillis(CheckInTime.millisToTheNextMinute(now)));
+
+                assertEquals(now + " and " + then, "2026-01-05T09:06", at(NOW, then));
+                assertTrue(now + " and " + then, then.getSecond() == 0 && then.getNano() <= 1_000_000);
+            }
+        }
     }
 
     // Saved with the screen, and the same again in the next one

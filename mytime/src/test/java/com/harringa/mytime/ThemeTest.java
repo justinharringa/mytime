@@ -643,6 +643,25 @@ public class ThemeTest {
         }
     }
 
+    // Its colour is not the only sign of the time that is picked: it has a check mark, in front
+    // of its label, and the others have none
+    @Test
+    public void theTimeThatIsPickedHasACheckMark() {
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            waitForListRows(3);
+            for (String picked : List.of("Now", "1 minute after", "1 minute before")) {
+                screen.button(picked).click();
+                for (String option : List.of("Custom", "1 minute after", "Now", "1 minute before")) {
+                    final Node chip = screen.button(option);
+                    assertEquals(option, option.equals(picked), chip.isSelected());
+                    final int beforeTheLabel = chip.texts().get(0).bounds()[0] - chip.bounds()[0];
+                    assertEquals(option + " with " + picked + " picked: " + beforeTheLabel + " before the label",
+                            option.equals(picked), beforeTheLabel >= 18 * density() + 8 * density());
+                }
+            }
+        }
+    }
+
     // Large text, or a narrow screen, has no room for the four times to pick from in one row.
     // They are all there, whole, on one line each and apart from each other and from Check In:
     // a tap meant for one of them must not make a check-in.

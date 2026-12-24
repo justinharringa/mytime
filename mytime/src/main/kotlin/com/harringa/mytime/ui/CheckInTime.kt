@@ -6,6 +6,7 @@ import java.time.ZonedDateTime
 import java.time.temporal.ChronoUnit
 
 private const val SAVED_FROM_NOW = "now"
+private const val MILLIS_IN_A_MINUTE = 60_000L
 
 /** The time a check-in is for, as the user picks it under the list. */
 sealed interface CheckInTime {
@@ -16,6 +17,20 @@ sealed interface CheckInTime {
      * Worked out anew each time: what is shown and what is saved go on with the clock.
      */
     fun at(now: ZonedDateTime): LocalDateTime
+
+    /**
+     * What the time picker starts with at [now]: the time that is shown, which is one of today.
+     * The minute after or before now can be tomorrow's or yesterday's. The picker would make it
+     * today's, almost a day off, so there it starts with now.
+     */
+    fun toStartThePickerWith(now: ZonedDateTime): LocalTime {
+        val shown = at(now)
+        return if (shown.toLocalDate() == now.toLocalDate()) {
+            shown.toLocalTime()
+        } else {
+            now.toLocalTime().truncatedTo(ChronoUnit.MINUTES)
+        }
+    }
 
     /** As a string that [fromSaved] makes the same time of. */
     fun toSaved(): String
@@ -38,6 +53,11 @@ sealed interface CheckInTime {
     }
 
     companion object {
+        /** How long after [now] the clock shows another minute, in milliseconds. */
+        @JvmStatic
+        fun millisToTheNextMinute(now: ZonedDateTime): Long =
+            MILLIS_IN_A_MINUTE - now.toInstant().toEpochMilli() % MILLIS_IN_A_MINUTE
+
         /** What is picked until the user picks something else, so that a check-in is one tap. */
         val NOW: CheckInTime = FromNow(0)
 

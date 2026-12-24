@@ -395,6 +395,29 @@ public class MyTimeMainActivityPickerTest {
         }
     }
 
+    // To Material an empty field is a 12 or a 00, and nothing outside it can tell which it was.
+    // So OK takes it, and what it took shows under the list before Check In saves it.
+    @Test
+    public void anEmptiedFieldIsTwelveOrZeroAndThatShowsBeforeTheCheckIn() {
+        try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
+            final TimePickerDialog picker = openTimePicker(screen);
+            picker.set(16, 45);
+
+            picker.typeMinute("");
+            picker.ok();
+
+            assertEquals(LocalTime.of(16, 0), checkInTime(screen));
+            assertEquals(List.of(EARLIER_CHECK_IN), provider.getAll());
+
+            final TimePickerDialog again = openTimePicker(screen);
+            again.switchToTyping();
+            again.typeHour("");
+            again.ok();
+
+            assertEquals(LocalTime.of(12, 0), checkInTime(screen));
+        }
+    }
+
     // The dial cannot show "75", and goes on from the last minute there was. That one can be
     // confirmed, and typing goes on from it too.
     @Test
