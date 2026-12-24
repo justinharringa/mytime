@@ -10,8 +10,8 @@ import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
+import java.util.List;
 import java.util.stream.Collectors;
-import java.util.stream.Stream;
 
 /** Which moment a check-in is for, at the edges of a minute, a day and a time zone's year. */
 public class CheckInTimeTest {
@@ -49,13 +49,21 @@ public class CheckInTimeTest {
         assertEquals("2026-03-08T01:59", at(BEFORE, newYork(2026, 3, 8, 3, 0, 0)));
     }
 
+    // Picked at ten to midnight and saved at ten past, 23:30 is not almost a day away
     @Test
-    public void aCustomTimeIsThatTimeToday() {
-        final CheckInTime custom = new CheckInTime.Custom(LocalTime.of(7, 30));
-        assertEquals("2026-01-05T07:30", at(custom, newYork(2026, 1, 5, 9, 5, 59)));
-        assertEquals("2026-01-05T07:30", at(custom, newYork(2026, 1, 5, 0, 0, 0)));
-        // Also on the night there are 25 hours, and when that time is yet to come
-        assertEquals("2026-11-01T07:30", at(custom, newYork(2026, 11, 1, 1, 30, 0)));
+    public void aCustomTimeStaysOnTheDayItWasPickedOn() {
+        final CheckInTime custom = custom("2026-01-05T23:30");
+        assertEquals("2026-01-05T23:30", at(custom, newYork(2026, 1, 5, 23, 50, 0)));
+        assertEquals("2026-01-05T23:30", at(custom, newYork(2026, 1, 6, 0, 10, 0)));
+        // Also when it is yet to come, on the night that has 25 hours
+        assertEquals("2026-11-01T07:30", at(custom("2026-11-01T07:30"), newYork(2026, 11, 1, 1, 30, 0)));
+    }
+
+    // The clocks go from 01:59 to 03:00. A check-in at 02:30 is saved as the moment that is
+    // 03:30 there, so that is what it is called before, too.
+    @Test
+    public void aCustomTimeInTheHourThatIsSkippedInSpringIsTheOneThatIsSaved() {
+        assertEquals("2026-03-08T03:30", at(custom("2026-03-08T02:30"), newYork(2026, 3, 8, 9, 0, 0)));
     }
 
     // Confirmed as it is, the picker must not move the check-in to another day: what it picks is
@@ -70,8 +78,8 @@ public class CheckInTimeTest {
         assertEquals(LocalTime.of(23, 59), AFTER.toStartThePickerWith(lastMinute));
         assertEquals(LocalTime.of(23, 58), BEFORE.toStartThePickerWith(lastMinute));
 
-        assertEquals(LocalTime.of(7, 30),
-                new CheckInTime.Custom(LocalTime.of(7, 30)).toStartThePickerWith(lastMinute));
+        assertEquals(LocalTime.of(7, 30), custom("2026-01-05T07:30").toStartThePickerWith(lastMinute));
+        assertEquals(LocalTime.of(23, 59), custom("2026-01-04T07:30").toStartThePickerWith(lastMinute));
     }
 
     // The time on the screen is read again then. A moment too early, and it would be the old
@@ -93,12 +101,14 @@ public class CheckInTimeTest {
     // Saved with the screen, and the same again in the next one
     @Test
     public void isTheSameAgainAfterItWasSaved() {
-        Stream.of(AFTER, NOW, BEFORE,
-                        new CheckInTime.Custom(LocalTime.of(0, 0)), new CheckInTime.Custom(LocalTime.of(23, 59)))
-                .forEach(time -> assertEquals(time, CheckInTime.fromSaved(time.toSaved())));
-        assertEquals(5, Stream.of(AFTER, NOW, BEFORE,
-                        new CheckInTime.Custom(LocalTime.of(0, 0)), new CheckInTime.Custom(LocalTime.of(23, 59)))
-                .map(CheckInTime::toSaved).collect(Collectors.toSet()).size());
+        final List<CheckInTime> times =
+                List.of(AFTER, NOW, BEFORE, custom("2026-01-05T00:00"), custom("2026-01-05T23:59"));
+        times.forEach(time -> assertEquals(time, CheckInTime.fromSaved(time.toSaved())));
+        assertEquals(5, times.stream().map(CheckInTime::toSaved).collect(Collectors.toSet()).size());
+    }
+
+    private static CheckInTime custom(String picked) {
+        return new CheckInTime.Custom(LocalDateTime.parse(picked));
     }
 
     private static ZonedDateTime newYork(int year, int month, int day, int hour, int minute, int second) {

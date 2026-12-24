@@ -47,7 +47,7 @@ private const val TAG = "MyTimeMainActivity"
 
 private const val RELOAD_DEBOUNCE_MILLIS = 100L
 
-private const val STATE_PICKED_TIME = "pickedTime"
+private const val STATE_CHECK_IN_TIME = "checkInTime"
 private const val STATE_CUSTOM_TIME = "customTime"
 private const val STATE_PICKED_IN_SESSION = "pickedInSession"
 
@@ -175,7 +175,7 @@ class MyTimeMainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         foregroundSessions = ForegroundSessions.of(application)
-        savedInstanceState?.getString(STATE_PICKED_TIME)?.let { checkInTime = CheckInTime.fromSaved(it) }
+        savedInstanceState?.getString(STATE_CHECK_IN_TIME)?.let { checkInTime = CheckInTime.fromSaved(it) }
         customTime = savedInstanceState?.getBundle(STATE_CUSTOM_TIME)?.let(CustomTime::fromSaved)
         messagesWaitFor = customTime
         pickedInSession = savedInstanceState?.getString(STATE_PICKED_IN_SESSION)
@@ -248,7 +248,7 @@ class MyTimeMainActivity : ComponentActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        outState.putString(STATE_PICKED_TIME, checkInTime.toSaved())
+        outState.putString(STATE_CHECK_IN_TIME, checkInTime.toSaved())
         outState.putBundle(STATE_CUSTOM_TIME, customTime?.toSaved())
         outState.putString(STATE_PICKED_IN_SESSION, pickedInSession)
     }
@@ -368,8 +368,10 @@ class MyTimeMainActivity : ComponentActivity() {
         if (shownOutcome != null || deleteQuestion != null || customTime != null) {
             return
         }
+        val opened = ZonedDateTime.now()
         customTime = CustomTime(
-            checkInTime.toStartThePickerWith(ZonedDateTime.now()),
+            opened.toLocalDate(),
+            checkInTime.toStartThePickerWith(opened),
             is24Hour = DateFormat.is24HourFormat(this),
         )
         messagesWaitFor = customTime
@@ -378,7 +380,7 @@ class MyTimeMainActivity : ComponentActivity() {
     // The user has confirmed the time that is set in [custom]
     private fun pick(custom: CustomTime) {
         if (customTime === custom) {
-            checkInTime = CheckInTime.Custom(custom.time)
+            checkInTime = CheckInTime.Custom(custom.picked)
             close(custom)
         }
     }

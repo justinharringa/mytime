@@ -19,9 +19,9 @@ sealed interface CheckInTime {
     fun at(now: ZonedDateTime): LocalDateTime
 
     /**
-     * What the time picker starts with at [now]: the time that is shown, which is one of today.
-     * The minute after or before now can be tomorrow's or yesterday's. The picker would make it
-     * today's, almost a day off, so there it starts with now.
+     * What the time picker starts with at [now]: the time that is shown, if it is one of today.
+     * Around midnight it can be yesterday's or tomorrow's. The picker sets a time of today, and
+     * would move it by a day, so there it starts with now.
      */
     fun toStartThePickerWith(now: ZonedDateTime): LocalTime {
         val shown = at(now)
@@ -45,11 +45,18 @@ sealed interface CheckInTime {
         override fun toSaved(): String = SAVED_FROM_NOW + minutes
     }
 
-    /** A [time] of today that the user has set. */
-    data class Custom(val time: LocalTime) : CheckInTime {
-        override fun at(now: ZonedDateTime): LocalDateTime = now.toLocalDate().atTime(time)
+    /**
+     * The time the user has set in the time picker, on the day they did. With the app open past
+     * midnight it stays on that day: on the new one it would be a time that is yet to come.
+     */
+    data class Custom(val picked: LocalDateTime) : CheckInTime {
+        // The clock skips an hour in spring. A time in it is saved as the moment that the clock
+        // calls an hour later, so that is what it is from here on: on the screen, in the
+        // database and in a message.
+        override fun at(now: ZonedDateTime): LocalDateTime =
+            picked.atZone(now.zone).toLocalDateTime()
 
-        override fun toSaved(): String = time.toString()
+        override fun toSaved(): String = picked.toString()
     }
 
     companion object {
@@ -66,7 +73,7 @@ sealed interface CheckInTime {
             if (saved.startsWith(SAVED_FROM_NOW)) {
                 FromNow(saved.removePrefix(SAVED_FROM_NOW).toLong())
             } else {
-                Custom(LocalTime.parse(saved))
+                Custom(LocalDateTime.parse(saved))
             }
     }
 }

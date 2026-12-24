@@ -14,6 +14,7 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.robolectric.Shadows.shadowOf;
 
+import android.app.Activity;
 import android.app.Application;
 import android.os.Bundle;
 import android.os.Looper;
@@ -52,6 +53,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.TimeZone;
+import java.util.function.Consumer;
 
 /**
  * What a check-in is for: the four things to pick from under the list, and the time picker that
@@ -437,6 +439,104 @@ public class MyTimeMainActivityPickerTest {
             picker.ok();
             assertEquals(LocalTime.of(8, 30), checkInTime(screen));
         }
+    }
+
+    // ---- The day it is for ----
+
+    // Picked before midnight and saved after it, with the app open all along: it is still for
+    // the day it was picked on, not for a time tonight that is yet to come
+    @Test
+    public void aTimePickedBeforeMidnightIsNotMovedToTheNextDay() {
+        final LocalDateTime picked = LocalDate.now().minusDays(1).atTime(23, 30);
+        try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
+            pickTime(screen, 23, 30);
+            recreateWith(scenario, state -> {
+                assertEquals(LocalDate.now().atTime(23, 30).toString(), state.getString("checkInTime"));
+                state.putString("checkInTime", picked.toString());
+            });
+
+            assertEquals("Custom", optionPicked(screen));
+            assertEquals(LocalTime.of(23, 30), checkInTime(screen));
+            checkIn(2);
+
+            assertEquals(List.of(picked, EARLIER_CHECK_IN), provider.getAll());
+        }
+    }
+
+    // Nor is one that is confirmed after midnight, in a picker that opened before it
+    @Test
+    public void aPickerThatIsOpenAtMidnightIsForTheDayItOpenedOn() {
+        final LocalDate openedOn = LocalDate.now().minusDays(1);
+        try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
+            openTimePicker(screen).set(23, 30);
+            recreateWith(scenario, state -> {
+                assertEquals(LocalDate.now().toString(), state.getBundle("customTime").getString("day"));
+                state.getBundle("customTime").putString("day", openedOn.toString());
+            });
+
+            readTheDialog();
+            timePicker(screen).ok();
+            checkIn(2);
+
+            assertEquals(List.of(openedOn.atTime(23, 30), EARLIER_CHECK_IN), provider.getAll());
+        }
+    }
+
+    // On the day the clocks go forward there is no 02:30. What is shown is what is saved.
+    @Test
+    public void aTimeThatTheClockSkipsIsShownAsItIsSaved() {
+        final TimeZone originalZone = TimeZone.getDefault();
+        TimeZone.setDefault(TimeZone.getTimeZone("America/New_York"));
+        try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
+            pickTime(screen, 2, 30);
+            recreateWith(scenario, state -> state.putString("checkInTime", "2026-03-08T02:30"));
+
+            assertEquals(LocalTime.of(3, 30), checkInTime(screen));
+            checkIn(2);
+
+            assertEquals(LocalDateTime.of(2026, 3, 8, 3, 30), provider.getAll().get(0));
+        } finally {
+            TimeZone.setDefault(originalZone);
+        }
+    }
+
+    // As a rotation does, with something else in what is saved: the tests cannot set the clock,
+    // but can have had an earlier day in here
+    private void recreateWith(ActivityScenario<MyTimeMainActivity> scenario, Consumer<Bundle> change) {
+        final Application.ActivityLifecycleCallbacks changing = new Application.ActivityLifecycleCallbacks() {
+            @Override
+            public void onActivityPostSaveInstanceState(Activity activity, Bundle state) {
+                change.accept(state);
+            }
+
+            @Override
+            public void onActivityCreated(Activity activity, Bundle state) { }
+
+            @Override
+            public void onActivityStarted(Activity activity) { }
+
+            @Override
+            public void onActivityResumed(Activity activity) { }
+
+            @Override
+            public void onActivityPaused(Activity activity) { }
+
+            @Override
+            public void onActivityStopped(Activity activity) { }
+
+            @Override
+            public void onActivitySaveInstanceState(Activity activity, Bundle state) { }
+
+            @Override
+            public void onActivityDestroyed(Activity activity) { }
+        };
+        context.registerActivityLifecycleCallbacks(changing);
+        try {
+            scenario.recreate();
+        } finally {
+            context.unregisterActivityLifecycleCallbacks(changing);
+        }
+        settle();
     }
 
     // ---- The size of the screen ----
