@@ -1,9 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- The main screen's time picker, which MainScreen gives its place. As spinners: the theme's
-     own choice is a clock face, which has no room under the list. -->
-<TimePicker xmlns:android="http://schemas.android.com/apk/res/android"
-    android:id="@+id/timePicker"
-    android:layout_width="wrap_content"
-    android:layout_height="wrap_content"
-    android:timePickerMode="spinner"
-    android:contentDescription="@string/timePickerDescription" />

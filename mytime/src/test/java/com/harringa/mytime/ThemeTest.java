@@ -2,7 +2,6 @@ package com.harringa.mytime;
 
 import static com.harringa.mytime.MyTimeMainActivityTransferTest.waitForMessage;
 import static com.harringa.mytime.testing.Waits.waitUntil;
-import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotEquals;
@@ -15,11 +14,7 @@ import android.graphics.Insets;
 import android.graphics.Rect;
 import android.os.Build;
 import android.view.View;
-import android.view.ViewGroup;
 import android.view.WindowInsets;
-import android.view.WindowManager;
-import android.widget.NumberPicker;
-import android.widget.TextView;
 
 import androidx.core.graphics.ColorUtils;
 import androidx.core.view.WindowInsetsControllerCompat;
@@ -55,6 +50,7 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.regex.Matcher;
@@ -123,13 +119,13 @@ public class ThemeTest {
         }
     }
 
-    // The bar at the top, the list, a row, and the window that shows before the first frame
-    // and behind the time picker
+    // The bar at the top, the list, a row, and the bar under the list
     private List<Integer> backgroundsOfTheMainScreen() {
         final List<Integer> backgrounds = new ArrayList<>();
         backgrounds.add(screen.tagged(TestTags.SCREEN_TITLE).backgroundColor());
         backgrounds.add(screen.tagged(TestTags.CHECK_IN_LIST).backgroundColor());
         backgrounds.add(screen.allTagged(TestTags.DAY).get(0).backgroundColor());
+        backgrounds.add(screen.tagged(TestTags.CHECK_IN_BAR).backgroundColor());
         return backgrounds;
     }
 
@@ -150,7 +146,7 @@ public class ThemeTest {
         }
     }
 
-    // What shows before the first frame is drawn, and where the keyboard pushes the screen up
+    // What shows before the first frame is drawn
     @Test
     public void theWindowBehindTheScreensIsLightByDay() {
         try (ActivityScenario<MyTimeMainActivity> main = ActivityScenario.launch(MyTimeMainActivity.class)) {
@@ -378,26 +374,13 @@ public class ThemeTest {
     private void assertEveryTextOnTheMainScreenCanBeRead() {
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
             waitForListRows(3);
-            // The title in the bar at the top, three texts in each row, and the button's label
+            // The title in the bar at the top, three texts in each row, what there is to pick
+            // for the check-in, its time, and the button's label
             final List<Node> texts = screen.texts();
-            assertEquals(11, texts.size());
+            assertEquals(1 + 3 * 3 + 4 + 1 + 1, texts.size());
             for (Node text : texts) {
                 assertReadable(text.text(), text.textColor(), text.backgroundColor());
             }
-
-            // The time picker is a view, in the window's own theme, on the screen's background
-            final int background = screen.tagged(TestTags.CHECK_IN_LIST).backgroundColor();
-            scenario.onActivity(activity -> {
-                final List<TextView> numbers = textViewsIn(activity.findViewById(R.id.timePicker));
-                assertTrue("texts in the time picker: " + numbers.size(), numbers.size() >= 2);
-                for (TextView number : numbers) {
-                    // Android's own text colours are black or white that is partly see-through
-                    assertReadable(
-                            "time picker",
-                            ColorUtils.compositeColors(number.getCurrentTextColor(), background),
-                            background);
-                }
-            });
 
             // The menu, which opens on a surface of its own
             final List<Node> menu = screen.openMenu();
@@ -492,22 +475,14 @@ public class ThemeTest {
             final int[] checkIn = screen.button("Check In").bounds();
             assertTrue(checkIn[3] > checkIn[1]);
             assertTrue("the button ends at " + checkIn[3], checkIn[3] <= height - 90);
-            scenario.onActivity(activity -> {
-                View picker = activity.findViewById(R.id.timePicker);
-                assertTrue(picker.getHeight() > 0);
-                assertTrue(bottomOnScreen(picker) <= height - 90);
-            });
             // The rows start under the bar at the top, and the list can be scrolled until the
-            // last one is above the time picker
+            // last one is above the times to pick from
             assertTrue(screen.allTagged(TestTags.DAY).get(0).bounds()[1] >= title[3]);
             final Node list = screen.tagged(TestTags.CHECK_IN_LIST);
             list.scrollDownBy(1_000_000);
             final List<Node> rows = screen.allTagged(TestTags.DAY);
             final int lastRowEndsAt = rows.get(rows.size() - 1).bounds()[3];
-            scenario.onActivity(activity -> {
-                View picker = activity.findViewById(R.id.timePicker);
-                assertTrue(lastRowEndsAt <= bottomOnScreen(picker) - picker.getHeight());
-            });
+            assertTrue(lastRowEndsAt <= screen.tagged(TestTags.CHECK_IN_OPTIONS).bounds()[1]);
             // The list itself is between the two bars, which are as wide as the window
             assertEquals(screen.tagged(TestTags.CHECK_IN_BAR).bounds()[1], list.bounds()[3]);
             assertTrue(list.bounds()[1] >= title[3]);
@@ -576,10 +551,10 @@ public class ThemeTest {
         }
     }
 
-    // The bar that has the time picker and the button hides what is behind it: a row that
-    // showed through would be read with the picker's numbers.
+    // The bar that has the time and the button hides what is behind it: a row that showed
+    // through would be read with the time of the check-in.
     @Test
-    public void rowsDoNotShowThroughTheBarWithTheTimePicker() {
+    public void rowsDoNotShowThroughTheBarWithTheButton() {
         final CheckInContentProvider provider = CheckInContentProvider.getInstance(application);
         for (int day = 3; day < 33; day++) {
             assertTrue(provider.saveCheckIn(PAST_DAY.plusDays(day).atTime(9, 0)));
@@ -668,95 +643,65 @@ public class ThemeTest {
         }
     }
 
-    // A tap on the picker's hour or minute brings up the keyboard, to type the time. The app
-    // draws behind the keyboard as it does behind the system bars, so the bar with the picker
-    // and the button moves up by itself: what is typed can be read, and Check In reached.
+    // Large text, or a narrow screen, has no room for the four times to pick from in one row.
+    // They are all there, whole, on one line each and apart from each other and from Check In:
+    // a tap meant for one of them must not make a check-in.
     @Test
-    public void theTimePickerAndTheButtonAreAboveTheKeyboard() {
-        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
-            waitForListRows(3);
-            final int height = giveSystemBars(scenario, 60, 90);
-            final int[] buttonBefore = screen.button("Check In").bounds();
-            final int[] barBefore = screen.tagged(TestTags.CHECK_IN_BAR).bounds();
-
-            giveSystemBarsAndAKeyboard(scenario, 60, 90, 0, 200);
-
-            // By the keyboard's height, which includes the navigation bar's: not by both
-            final int[] button = screen.button("Check In").bounds();
-            assertEquals(buttonBefore[3] - (200 - 90), button[3]);
-            assertEquals(buttonBefore[1] - (200 - 90), button[1]);
-            scenario.onActivity(activity -> {
-                View picker = activity.findViewById(R.id.timePicker);
-                assertTrue(picker.getHeight() > 0);
-                assertTrue("the picker ends at " + bottomOnScreen(picker), bottomOnScreen(picker) <= height - 200);
-            });
-            // The bar still reaches the bottom of the window, and the list ends where it starts
-            final int[] bar = screen.tagged(TestTags.CHECK_IN_BAR).bounds();
-            assertEquals(barBefore[1] - (200 - 90), bar[1]);
-            assertEquals(height, bar[3]);
-            assertEquals(bar[1], screen.tagged(TestTags.CHECK_IN_LIST).bounds()[3]);
-
-            // And down again when the keyboard goes
-            giveSystemBars(scenario, 60, 90);
-            assertArrayEquals(buttonBefore, screen.button("Check In").bounds());
-        }
-    }
-
-    // Before Android 11 a window is only told of the keyboard if it asks to be resized for it,
-    // and the system's own choice depends on what it finds in the window
-    @Test
-    public void theMainScreenAsksToBeToldOfTheKeyboard() {
-        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
-            scenario.onActivity(activity -> assertEquals(
-                    WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE,
-                    activity.getWindow().getAttributes().softInputMode
-                            & WindowManager.LayoutParams.SOFT_INPUT_MASK_ADJUST));
-        }
-    }
-
-    // A narrow screen, or large text, has no room for the whole time picker and the button
-    // side by side. The button is still beside the picker and never on it: a tap meant for AM
-    // or PM would make a check-in.
-    @Test
-    public void theButtonIsNotOnTheTimePickerOnANarrowScreen() {
-        assertTheButtonIsNotOnTheTimePicker();
+    @Config(qualifiers = "w320dp-h470dp")
+    public void theBarHasRoomForEverythingOnANarrowScreen() {
+        assertTheBarHasRoomForEverything();
     }
 
     @Test
     @Config(qualifiers = "w360dp-h640dp")
-    public void theButtonIsNotOnTheTimePickerWithLargeText() {
+    public void theBarHasRoomForEverythingWithLargeText() {
         RuntimeEnvironment.setFontScale(1.3f);
-        assertTheButtonIsNotOnTheTimePicker();
+        assertTheBarHasRoomForEverything();
     }
 
-    private void assertTheButtonIsNotOnTheTimePicker() {
+    @Test
+    @Config(qualifiers = "w360dp-h640dp")
+    public void theBarHasRoomForEverythingWithTheLargestText() {
+        RuntimeEnvironment.setFontScale(2f);
+        assertTheBarHasRoomForEverything();
+    }
+
+    private void assertTheBarHasRoomForEverything() {
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
             waitForListRows(3);
-            final int[] button = screen.button("Check In").bounds();
             final int[] bar = screen.tagged(TestTags.CHECK_IN_BAR).bounds();
-            // The whole button, with its label on one line
-            assertTrue(button[2] <= bar[2] && button[0] > bar[0]);
-            assertTrue("the button is " + (button[3] - button[1]) + " high",
-                    button[3] - button[1] <= 48 * density() * application.getResources().getConfiguration().fontScale);
-            scenario.onActivity(activity -> {
-                final View picker = activity.findViewById(R.id.timePicker);
-                final int[] location = new int[2];
-                picker.getLocationOnScreen(location);
-                assertTrue(picker.getWidth() > 0);
-                final int pickerEndsAt = location[0] + picker.getWidth();
-                assertTrue("the picker ends at " + pickerEndsAt + ", the button starts at " + button[0],
-                        pickerEndsAt <= button[0]);
-                // What is left of the picker still shows whether it is AM or PM
-                final TextView amOrPm = amOrPmOf(picker);
-                final Rect shown = new Rect();
-                assertTrue(amOrPm.getGlobalVisibleRect(shown));
-                amOrPm.getLocationOnScreen(location);
-                final float textWidth = amOrPm.getPaint().measureText(amOrPm.getText().toString());
-                final float textEndsAt = location[0] + (amOrPm.getWidth() + textWidth) / 2;
-                assertTrue("\"" + amOrPm.getText() + "\" ends at " + textEndsAt + ", what is shown of its field at "
-                        + shown.right, textWidth > 0 && textEndsAt <= shown.right);
-            });
+            for (String option : List.of("Custom", "1 minute after", "Now", "1 minute before")) {
+                // The one that is picked is the widest, as it has a check mark
+                if (!option.equals("Custom")) {
+                    screen.button(option).click();
+                }
+                final List<Node> parts = new ArrayList<>();
+                for (String label : List.of("Custom", "1 minute after", "Now", "1 minute before", "Check In")) {
+                    parts.add(screen.button(label).texts().get(0));
+                    assertEquals(label, parts.get(parts.size() - 1).text());
+                }
+                parts.add(screen.tagged(TestTags.CHECK_IN_TIME));
+                for (Node part : parts) {
+                    final int[] at = part.bounds();
+                    final String what = part.text() + " at " + Arrays.toString(at) + " in " + Arrays.toString(bar);
+                    assertTrue(what, at[0] > bar[0] && at[1] > bar[1] && at[2] < bar[2] && at[3] < bar[3]);
+                    assertEquals(what, 1, part.lines());
+                    assertFalse(what + " is cut off", part.isCutOff());
+                }
+                for (int i = 0; i < parts.size(); i++) {
+                    for (int j = i + 1; j < parts.size(); j++) {
+                        assertFalse(parts.get(i).text() + " is on " + parts.get(j).text(),
+                                overlap(parts.get(i).bounds(), parts.get(j).bounds()));
+                    }
+                }
+            }
+            // And there is still a list to see
+            assertTrue(screen.tagged(TestTags.CHECK_IN_LIST).height() >= 48 * density());
         }
+    }
+
+    static boolean overlap(int[] one, int[] other) {
+        return one[0] < other[2] && other[0] < one[2] && one[1] < other[3] && other[1] < one[3];
     }
 
     // A phone held sideways has its camera cut-out at one end of the screen
@@ -766,15 +711,12 @@ public class ThemeTest {
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
             waitForListRows(3);
             final int rowStartedAt = screen.allTagged(TestTags.DAY_DATE).get(0).bounds()[0];
+            final int optionsStartedAt = screen.tagged(TestTags.CHECK_IN_OPTIONS).bounds()[0];
             giveSystemBars(scenario, 60, 90, 40);
 
             assertTrue(screen.tagged(TestTags.SCREEN_TITLE).bounds()[0] >= 40);
             assertEquals(rowStartedAt + 40, screen.allTagged(TestTags.DAY_DATE).get(0).bounds()[0]);
-            scenario.onActivity(activity -> {
-                int[] location = new int[2];
-                activity.findViewById(R.id.timePicker).getLocationOnScreen(location);
-                assertEquals(40, location[0]);
-            });
+            assertEquals(optionsStartedAt + 40, screen.tagged(TestTags.CHECK_IN_OPTIONS).bounds()[0]);
         }
         try (ActivityScenario<AboutActivity> scenario = ActivityScenario.launch(AboutActivity.class)) {
             final int textStartedAt = screen.tagged(TestTags.ABOUT_VERSION).bounds()[0];
@@ -845,7 +787,7 @@ public class ThemeTest {
 
     // ---- Helpers ----
 
-    private static void assertReadable(String what, int text, int background) {
+    static void assertReadable(String what, int text, int background) {
         assertEquals(what + ": the text colour is see-through", 0xFF, Color.alpha(text));
         assertEquals(what + ": the background is see-through", 0xFF, Color.alpha(background));
         double contrast = ColorUtils.calculateContrast(text, background);
@@ -896,15 +838,9 @@ public class ThemeTest {
     }
 
     /** @param cutoutAtTheStart the width of a display cutout at the left. Android 11 and later. */
+    @SuppressWarnings("deprecation") // replaceSystemWindowInsets: what there is before API 30
     private <A extends Activity> int giveSystemBars(
             ActivityScenario<A> scenario, int statusBar, int navigationBar, int cutoutAtTheStart) {
-        return giveSystemBarsAndAKeyboard(scenario, statusBar, navigationBar, cutoutAtTheStart, 0);
-    }
-
-    /** @param keyboard the height of the keyboard, from the bottom of the window; 0 for none */
-    @SuppressWarnings("deprecation") // replaceSystemWindowInsets: what there is before API 30
-    private <A extends Activity> int giveSystemBarsAndAKeyboard(
-            ActivityScenario<A> scenario, int statusBar, int navigationBar, int cutoutAtTheStart, int keyboard) {
         final int[] windowHeight = new int[1];
         scenario.onActivity(activity -> {
             View decor = activity.getWindow().getDecorView();
@@ -914,8 +850,6 @@ public class ThemeTest {
                         .setInsets(WindowInsets.Type.statusBars(), Insets.of(0, statusBar, 0, 0))
                         .setInsets(WindowInsets.Type.navigationBars(), Insets.of(0, 0, 0, navigationBar))
                         .setInsets(WindowInsets.Type.displayCutout(), Insets.of(cutoutAtTheStart, 0, 0, 0))
-                        .setInsets(WindowInsets.Type.ime(), Insets.of(0, 0, 0, keyboard))
-                        .setVisible(WindowInsets.Type.ime(), keyboard > 0)
                         .build();
             } else {
                 assertEquals(0, cutoutAtTheStart);
@@ -932,7 +866,7 @@ public class ThemeTest {
                 }
                 ReflectionHelpers.setField(window, "mLastWindowInsets", null);
                 insets = decor.getRootWindowInsets()
-                        .replaceSystemWindowInsets(0, statusBar, 0, Math.max(navigationBar, keyboard));
+                        .replaceSystemWindowInsets(0, statusBar, 0, navigationBar);
             }
             assertTrue("the window was not laid out", decor.getWidth() > 0 && decor.getHeight() > 0);
             // Whenever the window hands out insets, which under Robolectric are none: these
@@ -943,41 +877,6 @@ public class ThemeTest {
         });
         screen.settle();
         return windowHeight[0];
-    }
-
-    private static int bottomOnScreen(View view) {
-        int[] location = new int[2];
-        view.getLocationOnScreen(location);
-        return location[1] + view.getHeight();
-    }
-
-    // The field of the spinner that has two values
-    private static TextView amOrPmOf(View view) {
-        if (view instanceof NumberPicker && ((NumberPicker) view).getMaxValue() == 1) {
-            return textViewsIn(view).get(0);
-        }
-        if (view instanceof ViewGroup) {
-            for (int i = 0; i < ((ViewGroup) view).getChildCount(); i++) {
-                final TextView found = amOrPmOf(((ViewGroup) view).getChildAt(i));
-                if (found != null) {
-                    return found;
-                }
-            }
-        }
-        return null;
-    }
-
-    private static List<TextView> textViewsIn(View view) {
-        List<TextView> found = new ArrayList<>();
-        if (view instanceof TextView) {
-            found.add((TextView) view);
-        } else if (view instanceof ViewGroup) {
-            ViewGroup group = (ViewGroup) view;
-            for (int i = 0; i < group.getChildCount(); i++) {
-                found.addAll(textViewsIn(group.getChildAt(i)));
-            }
-        }
-        return found;
     }
 
     private void waitForListRows(int rows) {

@@ -119,9 +119,9 @@ private fun WhichToDelete(
     )
 }
 
-// A question first, rather than a delete at once with an Undo after it: Check In only ever
-// saves a time of today, so a deleted check-in of an earlier day cannot be made again by hand,
-// and an Undo that shows for a few seconds is easy to miss, with TalkBack more so.
+// A question first, rather than a delete at once with an Undo after it: Check In saves a time
+// of today, so a deleted check-in of an earlier day cannot be made again by hand, and an Undo
+// that shows for a few seconds is easy to miss, with TalkBack more so.
 @Composable
 private fun WhetherToDelete(
     question: DeleteQuestion.Whether,

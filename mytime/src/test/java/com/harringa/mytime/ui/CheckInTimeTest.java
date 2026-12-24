@@ -1,0 +1,77 @@
+package com.harringa.mytime.ui;
+
+import static org.junit.Assert.assertEquals;
+
+import org.junit.Test;
+
+import java.time.LocalDateTime;
+import java.time.LocalTime;
+import java.time.ZoneId;
+import java.time.ZonedDateTime;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
+
+/** Which moment a check-in is for, at the edges of a minute, a day and a time zone's year. */
+public class CheckInTimeTest {
+
+    private static final ZoneId NEW_YORK = ZoneId.of("America/New_York");
+    private static final CheckInTime AFTER = new CheckInTime.FromNow(1);
+    private static final CheckInTime NOW = new CheckInTime.FromNow(0);
+    private static final CheckInTime BEFORE = new CheckInTime.FromNow(-1);
+
+    // A check-in is a minute: all of 09:05 is 09:05
+    @Test
+    public void nowIsTheMinuteThatTheClockShows() {
+        assertEquals("2026-01-05T09:05", at(NOW, newYork(2026, 1, 5, 9, 5, 0)));
+        assertEquals("2026-01-05T09:05", at(NOW, newYork(2026, 1, 5, 9, 5, 59)));
+    }
+
+    @Test
+    public void aMinuteAfterAndBeforeAreTheMinutesNextToIt() {
+        final ZonedDateTime now = newYork(2026, 1, 5, 9, 5, 59);
+        assertEquals("2026-01-05T09:06", at(AFTER, now));
+        assertEquals("2026-01-05T09:04", at(BEFORE, now));
+    }
+
+    // A minute after 23:59 is tomorrow's first, not a day that is nearly over
+    @Test
+    public void aMinuteAfterAndBeforeGoOverMidnight() {
+        assertEquals("2026-01-06T00:00", at(AFTER, newYork(2026, 1, 5, 23, 59, 30)));
+        assertEquals("2025-12-31T23:59", at(BEFORE, newYork(2026, 1, 1, 0, 0, 30)));
+    }
+
+    // The clocks go from 01:59 to 03:00: there is no 02:59 or 02:00 that night
+    @Test
+    public void aMinuteAfterAndBeforeGoOverTheHourThatIsSkippedInSpring() {
+        assertEquals("2026-03-08T03:00", at(AFTER, newYork(2026, 3, 8, 1, 59, 0)));
+        assertEquals("2026-03-08T01:59", at(BEFORE, newYork(2026, 3, 8, 3, 0, 0)));
+    }
+
+    @Test
+    public void aCustomTimeIsThatTimeToday() {
+        final CheckInTime custom = new CheckInTime.Custom(LocalTime.of(7, 30));
+        assertEquals("2026-01-05T07:30", at(custom, newYork(2026, 1, 5, 9, 5, 59)));
+        assertEquals("2026-01-05T07:30", at(custom, newYork(2026, 1, 5, 0, 0, 0)));
+        // Also on the night there are 25 hours, and when that time is yet to come
+        assertEquals("2026-11-01T07:30", at(custom, newYork(2026, 11, 1, 1, 30, 0)));
+    }
+
+    // Saved with the screen, and the same again in the next one
+    @Test
+    public void isTheSameAgainAfterItWasSaved() {
+        Stream.of(AFTER, NOW, BEFORE,
+                        new CheckInTime.Custom(LocalTime.of(0, 0)), new CheckInTime.Custom(LocalTime.of(23, 59)))
+                .forEach(time -> assertEquals(time, CheckInTime.fromSaved(time.toSaved())));
+        assertEquals(5, Stream.of(AFTER, NOW, BEFORE,
+                        new CheckInTime.Custom(LocalTime.of(0, 0)), new CheckInTime.Custom(LocalTime.of(23, 59)))
+                .map(CheckInTime::toSaved).collect(Collectors.toSet()).size());
+    }
+
+    private static ZonedDateTime newYork(int year, int month, int day, int hour, int minute, int second) {
+        return LocalDateTime.of(year, month, day, hour, minute, second).atZone(NEW_YORK);
+    }
+
+    private static String at(CheckInTime time, ZonedDateTime now) {
+        return time.at(now).toString();
+    }
+}
