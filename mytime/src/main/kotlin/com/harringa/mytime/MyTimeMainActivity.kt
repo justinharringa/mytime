@@ -73,8 +73,9 @@ private val databaseDispatcher = Dispatchers.IO.limitedParallelism(1)
 // For saves and deletes, and for exports and imports. A save belongs to the process, not to the
 // activity that started it: it still happens if the activity is destroyed first, and a failure
 // the code does not expect reaches the uncaught exception handler (and crash reporting) even
-// then. So does a delete the user has confirmed.
-private val saveScope = CoroutineScope(SupervisorJob() + databaseDispatcher)
+// then. So does a delete the user has confirmed. (The tests look at it, to wait for what is
+// still running on it.)
+internal val saveScope = CoroutineScope(SupervisorJob() + databaseDispatcher)
 
 // For reading and writing the documents of an export or import, which may be on a network
 // drive and take their time: not something to make the database thread, and with it the next

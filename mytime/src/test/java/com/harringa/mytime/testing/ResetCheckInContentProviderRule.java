@@ -12,6 +12,11 @@ import java.lang.reflect.Field;
  * <p>Robolectric gives every test a fresh application and database, but static fields survive
  * between tests, so without this a test would get a provider bound to the previous test's
  * (deleted) database.
+ *
+ * <p>After the test it first waits for the saves, deletes, exports and imports that the test
+ * started and did not see to their end. They belong to the process too, so they would go on into
+ * the next test, where Robolectric has forgotten the documents and the database they use: what
+ * they throw then fails that test, whichever it is.
  */
 public class ResetCheckInContentProviderRule extends ExternalResource {
 
@@ -22,7 +27,11 @@ public class ResetCheckInContentProviderRule extends ExternalResource {
 
     @Override
     protected void after() {
-        reset();
+        try {
+            ProcessWork.waitUntilDone();
+        } finally {
+            reset();
+        }
     }
 
     /** Drops the singleton, as if the app process had been restarted. */
