@@ -13,7 +13,9 @@ object ProcessWork {
     // Longer than any of them takes once nothing holds it up. SQLite alone may wait 2.5 seconds.
     private const val TIMEOUT_MILLIS = 10_000L
 
-    // What a test held up for good, which has failed that test and must not fail the next ones
+    // What a test held up for good. That has failed the test, and later ones do not wait for it
+    // again. One that needs what it still holds (its document's turn, or the database thread)
+    // fails all the same: the first failure is the one to look at.
     private val givenUpOn = mutableSetOf<Job>()
 
     /**

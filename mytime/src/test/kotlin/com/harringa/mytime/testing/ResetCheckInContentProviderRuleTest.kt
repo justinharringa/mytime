@@ -49,9 +49,9 @@ class ResetCheckInContentProviderRuleTest {
         assertTrue(ended.get())
     }
 
-    // Said there and then, by the test that did it, and not by the next one
+    // Said there and then, by the test that did it. The next one does not wait for it as well.
     @Test
-    fun aTestThatHoldsWorkUpForGoodFailsAndTheNextOneDoesNot() {
+    fun aTestThatHoldsWorkUpForGoodFailsAndIsNotWaitedForAgain() {
         val letGo = CountDownLatch(1)
         saveScope.launch(Dispatchers.IO) { letGo.await() }
         try {
