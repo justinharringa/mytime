@@ -706,13 +706,33 @@ public class MyTimeMainActivityPickerTest {
             assertNotNull("no time picker opened", picker);
             letPassSince(tapped, lateForASecondTap());
 
-            picker.cancelButton().fingerDown();
+            final long down = SystemClock.uptimeMillis();
+            picker.cancelButton().getsAFingerThatWentDownAt(down);
             readTheDialog();
-            picker.cancelButton().fingerUp();
+            picker.cancelButton().getsThatFingerLiftedAt(down, SystemClock.uptimeMillis());
 
             assertTrue(picker.isShowing());
 
             picker.cancelButton().click();
+            assertFalse(picker.isShowing());
+        }
+    }
+
+    // It may reach the app late, while that is busy. It is a second tap all the same, by when
+    // it was made.
+    @Test
+    public void aSecondTapOnCustomDoesNotAnswerThePickerHoweverLateTheAppGetsIt() {
+        try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
+            screen.button("Custom").click();
+            final long opened = SystemClock.uptimeMillis();
+            final TimePickerDialog picker = timePicker(screen);
+            final int doubleTap = ViewConfiguration.getDoubleTapTimeout();
+            letPassSince(opened, 3L * doubleTap);
+
+            picker.cancelButton().getsATapMadeAt(opened, opened + 50);
+            assertTrue(picker.isShowing());
+
+            picker.cancelButton().getsATapMadeAt(opened + doubleTap, opened + doubleTap + 50);
             assertFalse(picker.isShowing());
         }
     }

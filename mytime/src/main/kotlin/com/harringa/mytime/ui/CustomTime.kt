@@ -70,11 +70,11 @@ class CustomTime private constructor(
     private val openedAt = SystemClock.uptimeMillis()
 
     /**
-     * Whether it has only just opened, and a tap may be the second of a double tap on what
-     * opened it: see [ignoringTouchesThatBeginWhile]
+     * Whether it had only just opened when a finger went down, at [wentDownAt], and that may be
+     * the second tap of a double tap on what opened it: see [ignoringTouchesThatBeginWhile]
      */
-    internal fun tooSoonToAnswer(): Boolean =
-        SystemClock.uptimeMillis() - openedAt < ViewConfiguration.getDoubleTapTimeout()
+    internal fun tooSoonToAnswer(wentDownAt: Long): Boolean =
+        wentDownAt - openedAt < ViewConfiguration.getDoubleTapTimeout()
 
     /** The time it is set to. The last one there was, while what is typed is none. */
     val time: LocalTime get() = LocalTime.of(state.hour, state.minute)

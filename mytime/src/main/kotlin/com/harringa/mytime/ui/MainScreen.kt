@@ -478,7 +478,7 @@ private fun CheckInBar(
                 // When the time picker or a question about a delete closes, nothing opens in its
                 // place, and the second tap of a double tap on one of its buttons reaches this
                 // screen. It must not check in, or pick another time than the one just set.
-                .ignoringTouchesThatBeginWhile(ignoresTouch)
+                .ignoringTouchesThatBeginWhile { ignoresTouch() }
                 .padding(horizontal = dimensionResource(R.dimen.activity_horizontal_margin)),
         ) {
             TimeOptions(picked, onPick, onCustom)

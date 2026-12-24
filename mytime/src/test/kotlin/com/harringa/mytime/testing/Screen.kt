@@ -2,7 +2,9 @@ package com.harringa.mytime.testing
 
 import android.app.Dialog
 import android.os.SystemClock
+import android.view.InputDevice
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.activity.ComponentDialog
 import androidx.compose.ui.geometry.Offset
@@ -241,8 +243,10 @@ class Node internal constructor(
 
     /** A tap in its middle. */
     fun click() {
-        interaction.performClick()
-        screen.settle()
+        // Not performClick(): Compose's tests tell the time of a touch by a clock of their
+        // own, and the app goes by when a finger went down, on the clock of the main thread
+        val now = SystemClock.uptimeMillis()
+        getsATapMadeAt(now, now)
     }
 
     /** Two taps in its middle, the second before the screen has had the time to change. */
@@ -285,6 +289,35 @@ class Node internal constructor(
     /** The finger that went down on it lifts. */
     fun fingerUp() {
         interaction.performTouchInput { up() }
+        screen.settle()
+    }
+
+    /**
+     * A tap in its middle whose finger went down at [downAt] and lifted at [upAt], on the clock
+     * of the main thread, and which the app gets now. That may be later: a tap waits while the
+     * app is busy, and still says when it was made.
+     */
+    fun getsATapMadeAt(downAt: Long, upAt: Long) =
+        gets(downAt, MotionEvent.ACTION_DOWN to downAt, MotionEvent.ACTION_UP to upAt)
+
+    /** The first half of [getsATapMadeAt]: the finger is down, and stays. */
+    fun getsAFingerThatWentDownAt(downAt: Long) = gets(downAt, MotionEvent.ACTION_DOWN to downAt)
+
+    /** The second half of [getsATapMadeAt]. */
+    fun getsThatFingerLiftedAt(downAt: Long, upAt: Long) = gets(downAt, MotionEvent.ACTION_UP to upAt)
+
+    private fun gets(downAt: Long, vararg touches: Pair<Int, Long>) {
+        val view = (node.root as ViewRootForTest).view
+        // The middle of what can be seen of it, where performClick() taps too
+        val middle = node.boundsInRoot.center
+        screen.onTheMainThread {
+            for ((action, at) in touches) {
+                val touch = MotionEvent.obtain(downAt, at, action, middle.x, middle.y, 0)
+                touch.source = InputDevice.SOURCE_TOUCHSCREEN
+                view.dispatchTouchEvent(touch)
+                touch.recycle()
+            }
+        }
         screen.settle()
     }
 

@@ -985,6 +985,13 @@ public class MyTimeMainActivityTransferTest {
             waitForListRows(1);
 
             assertEquals(1, marks());
+
+            // Both have ended when the test does. The second has yet to open the document,
+            // and would write and read back whatever the next test has there by then, or
+            // nothing that can be read at all.
+            readBack.countDown();
+            final TransferOutcomes outcomes = TransferOutcomes.of((Application) context);
+            waitUntil("both exports to end", () -> outcomes.getUnseen().getValue().size() == 2);
         } finally {
             readBack.countDown();
         }
