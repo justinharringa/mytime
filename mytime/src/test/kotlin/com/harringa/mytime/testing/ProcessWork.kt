@@ -13,6 +13,9 @@ object ProcessWork {
     // Longer than any of them takes once nothing holds it up. SQLite alone may wait 2.5 seconds.
     private const val TIMEOUT_MILLIS = 10_000L
 
+    // What a test held up for good, which has failed that test and must not fail the next ones
+    private val givenUpOn = mutableSetOf<Job>()
+
     /**
      * Returns when none is running or waiting for its turn, and fails if that takes longer than
      * [timeoutMillis]. A test that holds one up must let it go first. None of them needs the main
@@ -31,9 +34,14 @@ object ProcessWork {
             }
         }
         if (done == null) {
-            throw AssertionError("Still running after the test: ${running()}. Did it hold one up and not let it go?")
+            val stuck = running()
+            givenUpOn += stuck
+            // So that it does as little as it can if it is let go after all
+            stuck.forEach { it.cancel() }
+            throw AssertionError("Still running after the test: $stuck. Did it hold one up and not let it go?")
         }
     }
 
-    private fun running(): List<Job> = saveScope.coroutineContext.job.children.toList()
+    private fun running(): List<Job> =
+        saveScope.coroutineContext.job.children.filter { it !in givenUpOn }.toList()
 }

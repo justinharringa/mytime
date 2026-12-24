@@ -51,15 +51,17 @@ class ResetCheckInContentProviderRuleTest {
 
     // Said there and then, by the test that did it, and not by the next one
     @Test
-    fun aTestThatHoldsWorkUpForGoodFails() {
+    fun aTestThatHoldsWorkUpForGoodFailsAndTheNextOneDoesNot() {
         val letGo = CountDownLatch(1)
         saveScope.launch(Dispatchers.IO) { letGo.await() }
         try {
             assertThrows(AssertionError::class.java) { ProcessWork.waitUntilDone(timeoutMillis = 50) }
+
+            // The next one, with that work still held up
+            ProcessWork.waitUntilDone(timeoutMillis = 50)
         } finally {
             letGo.countDown()
         }
-        ProcessWork.waitUntilDone()
     }
 
     private fun runAsATest(test: () -> Unit) {
