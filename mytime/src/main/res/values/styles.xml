@@ -3,9 +3,8 @@
     <!-- The windows of the app's screens, before and around what they draw themselves.
          The screens are drawn with Jetpack Compose, in the theme of
          com.harringa.mytime.ui.MyTimeTheme: the colours and the type are there. What comes from
-         here is the window's background until the first frame, and the look of the one framework
-         view the app still uses, the time picker of the main screen. Light here, dark in
-         values-night. No title or action bar: each screen has a top bar of its own. -->
+         here is the window's background until the first frame. Light here, dark in values-night.
+         No title or action bar: each screen has a top bar of its own. -->
     <style name="AppTheme" parent="android:Theme.Material.Light.NoActionBar" />
 
 </resources>

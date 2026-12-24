@@ -17,7 +17,6 @@ import org.robolectric.annotation.Config;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.time.LocalTime;
 
 /** What the user is told, word for word: TalkBack reads these out. */
 @RunWith(RobolectricTestRunner.class)
@@ -162,8 +161,16 @@ public class TransferMessagesTest {
     public void aCheckInThatWasNotSavedIsNamedByItsTime() {
         assertEquals(
                 "The check-in at 07:30 could not be saved.",
-                describe(new TransferOutcome.CheckInNotSaved(LocalTime.of(7, 30))));
-        assertEquals("Check In", title(new TransferOutcome.CheckInNotSaved(LocalTime.of(7, 30))));
+                describe(new TransferOutcome.CheckInNotSaved(LocalDate.now().atTime(7, 30))));
+        assertEquals("Check In", title(new TransferOutcome.CheckInNotSaved(LocalDate.now().atTime(7, 30))));
+    }
+
+    // The user makes it again, and must not take it for one of today
+    @Test
+    public void aCheckInOfAnotherDayThatWasNotSavedIsNamedByItsDayToo() {
+        assertEquals(
+                "The check-in at 17:00 on Monday, January 5, 2026 could not be saved.",
+                describe(new TransferOutcome.CheckInNotSaved(LocalDateTime.of(2026, 1, 5, 17, 0))));
     }
 
     // By its day as well: a check-in of any day can be deleted, and the list has many 09:00s

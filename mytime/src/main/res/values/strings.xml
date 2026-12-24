@@ -4,9 +4,29 @@
     <string name="app_name">My Time</string>
 
     <string name="checkInButton">Check In</string>
+    <!-- What a check-in is for, which the user picks from these four. Custom opens a time
+         picker; the other three go by the clock. -->
+    <string name="customTime">Custom</string>
+    <string name="minuteAfter">1 minute after</string>
+    <string name="now">Now</string>
+    <string name="minuteBefore">1 minute before</string>
+    <!-- What TalkBack reads for the time that Check In would save. %1$s is that time as the
+         screen shows it: 9:05 AM -->
+    <string name="checkInTimeDescription">Check-in time: %1$s</string>
+    <!-- The same for a time that is not today's. %2$s is its day: Monday, January 5, 2026 -->
+    <string name="checkInTimeAndDayDescription">Check-in time: %1$s on %2$s</string>
+    <!-- The day of a time set with Custom, in place of its date -->
+    <string name="today">Today</string>
+    <!-- What a tap on that day does, which TalkBack reads after "Double-tap to". %1$s is the day
+         that it goes to: Monday, January 5, 2026 -->
+    <string name="switchDayAction">switch to %1$s</string>
     <string name="missingCheckInText">Missing Check In</string>
     <string name="duplicateCheckInMessage">Already checked in at %1$s</string>
     <string name="checkInNotSavedMessage">The check-in at %1$s could not be saved.</string>
+    <!-- The same two for a check-in that is not for today. %2$s is its day in full: Monday,
+         January 5, 2026 -->
+    <string name="duplicateCheckInOnDayMessage">Already checked in at %1$s on %2$s</string>
+    <string name="checkInNotSavedOnDayMessage">The check-in at %1$s on %2$s could not be saved.</string>
     <string name="checkInListDescription">List of check-in times grouped by date</string>
 
     <!-- Deleting a check-in, which a long press on its day in the list starts. The title of
@@ -17,7 +37,6 @@
     <string name="deleteCheckInQuestion">Delete the %1$s check-in on %2$s? This cannot be undone.</string>
     <string name="deleteCheckInButton">Delete</string>
     <string name="checkInNotDeletedMessage">The %1$s check-in on %2$s could not be deleted. It is still saved.</string>
-    <string name="timePickerDescription">Select check-in time</string>
 
     <!-- What TalkBack reads for one day in the list. ^1 is the date, ^2 the total, ^3 the
          check-in times. TextUtils.expandTemplate fills these in. -->

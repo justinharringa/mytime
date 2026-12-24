@@ -8,7 +8,7 @@ import com.harringa.mytime.view.fullDate
 import com.harringa.mytime.view.listedTime
 import java.time.Duration
 import java.time.LocalDate
-import java.time.LocalDateTime
+import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.util.Locale
@@ -57,13 +57,13 @@ class Day(
          * @param resources for the texts, in the language of their configuration
          */
         @JvmStatic
-        fun of(checkIns: List<LocalDateTime>, resources: Resources): Day {
+        fun of(checkIns: List<ZonedDateTime>, resources: Resources): Day {
             val first = checkIns.first()
             val totalTime = dayTotal(checkIns)
             return Day(
                 date = first.toLocalDate(),
                 dateText = first.format(DATE_FORMATTER),
-                times = checkIns.joinToString("  ") { it.listedTime() },
+                times = checkIns.joinToString("  ") { it.toLocalDateTime().listedTime() },
                 total = if (totalTime == null) {
                     resources.getString(R.string.missingCheckInText)
                 } else {
@@ -78,18 +78,18 @@ class Day(
 
         /** @param totalTime the day's total, or null when the day is missing a check-in */
         private fun describe(
-            checkIns: List<LocalDateTime>,
+            checkIns: List<ZonedDateTime>,
             totalTime: Duration?,
             resources: Resources,
         ): String {
-            val date = checkIns.first().fullDate(resources)
+            val date = checkIns.first().toLocalDate().fullDate(resources)
             val inWords = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT)
                 .withLocale(resources.configuration.locales[0])
             val times = checkIns.joinToString(", ") {
                 if (checkIns.size <= MOST_SPOKEN_TIMES) {
                     it.format(inWords).replace(NO_BREAK_SPACES, " ")
                 } else {
-                    it.listedTime()
+                    it.toLocalDateTime().listedTime()
                 }
             }
             val description = if (totalTime == null) {

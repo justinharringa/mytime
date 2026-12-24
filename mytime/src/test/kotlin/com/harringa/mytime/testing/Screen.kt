@@ -35,6 +35,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
@@ -102,6 +103,9 @@ class Screen : TestRule {
     internal fun one(matcher: SemanticsMatcher): Node =
         Node(this, compose.onNode(matcher, useUnmergedTree = true))
 
+    /** What takes the taps: a button is one with what is on it. */
+    internal fun clickable(matcher: SemanticsMatcher): Node = Node(this, compose.onNode(matcher))
+
     internal fun all(matcher: SemanticsMatcher): List<Node> {
         // A list keeps a row that has scrolled out of view for a while, without a place on the
         // screen: it is not shown, and TalkBack is not told of it
@@ -160,13 +164,16 @@ class Screen : TestRule {
      * none was. The same object for as long as it is the same dialog.
      */
     fun latestMessage(): Message? {
-        settle()
-        return ShadowDialog.getLatestDialog()?.let { dialog ->
+        timePicker()
+        return ShadowDialog.getShownDialogs().lastOrNull { it !in timePickers }?.let { dialog ->
             messages.getOrPut(dialog) { Message(this, dialog) }
         }
     }
 
     private val messages = mutableMapOf<Dialog, Message>()
+
+    /** The dialogs that were a time picker when they were looked at, which are no message. */
+    internal val timePickers = mutableSetOf<Dialog>()
 
     /**
      * Does [steps] one right after the other, with no frame drawn in between: the second finds
@@ -352,6 +359,19 @@ class Node internal constructor(
         return Runnable { action() }
     }
 
+    /** Types [digits] over what is in the field it is. */
+    fun type(digits: String) {
+        interaction.performTextReplacement(digits)
+        screen.settle()
+    }
+
+    /** What has been typed into the field it is. */
+    fun typed(): String = node.config[SemanticsProperties.EditableText].text
+
+    /** Whether it is in a dialog, not on the screen under it. */
+    internal fun isInADialog(): Boolean =
+        generateSequence(node) { it.parent }.any { it.config.contains(SemanticsProperties.IsDialog) }
+
     /** The click of TalkBack, Switch Access or Voice Access, which is not a touch. */
     fun accessibilityClick() {
         interaction.performSemanticsAction(SemanticsActions.OnClick)
@@ -360,6 +380,21 @@ class Node internal constructor(
 
     /** The colour its text is drawn in, as an ARGB int. */
     fun textColor(): Int = textLayout().layoutInput.style.color.toArgb()
+
+    /** How many lines its text takes. */
+    fun lines(): Int = textLayout().lineCount
+
+    /** Whether not all of its text shows: a line is wider, or all are higher, than its place. */
+    fun isCutOff(): Boolean = textLayout().run {
+        val place = node.boundsInRoot
+        (0 until lineCount).any { isLineEllipsized(it) || getLineRight(it) - getLineLeft(it) > place.width + 1 } ||
+            multiParagraph.height > place.height + 1
+    }
+
+    /** Whether a part of it does not show: it goes on outside its window, or what it is in. */
+    fun isPartlyHidden(): Boolean = node.run {
+        size.width > boundsInRoot.width + 1 || size.height > boundsInRoot.height + 1
+    }
 
     /** The link that is its whole text. */
     fun link(): Link {
@@ -555,6 +590,11 @@ class Node internal constructor(
         intArrayOf(it.left.toInt(), it.top.toInt(), it.right.toInt(), it.bottom.toInt())
     }
 
+    /** The part of its window where a tap is one on it, in the order of [bounds]. */
+    fun touchBounds(): IntArray = node.touchBoundsInRoot.let {
+        intArrayOf(it.left.toInt(), it.top.toInt(), it.right.toInt(), it.bottom.toInt())
+    }
+
     /**
      * Where its top is in its window, in pixels, also when what it is in has scrolled that
      * edge out of view: [bounds] are of the part that shows.
@@ -569,6 +609,9 @@ class Node internal constructor(
 
     /** The texts inside it, from its top down. */
     fun texts(): List<Node> = screen.all(Screen.isText and isInside())
+
+    /** What can be tapped inside it, in the order that it is there. */
+    fun clickables(): List<Node> = screen.all(hasClickAction() and isInside())
 
     private fun isInside(): SemanticsMatcher {
         val id = node.id

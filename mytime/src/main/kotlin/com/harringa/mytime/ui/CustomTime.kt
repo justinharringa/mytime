@@ -1,0 +1,290 @@
+package com.harringa.mytime.ui
+
+import android.os.Bundle
+import android.os.SystemClock
+import android.view.ViewConfiguration
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.wrapContentSize
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ScaffoldDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TimeInput
+import androidx.compose.material3.TimePicker
+import androidx.compose.material3.TimePickerDialog
+import androidx.compose.material3.TimePickerDialogDefaults
+import androidx.compose.material3.TimePickerDisplayMode
+import androidx.compose.material3.TimePickerLayoutType
+import androidx.compose.material3.TimePickerSelectionMode
+import androidx.compose.material3.TimePickerState
+import androidx.compose.material3.isInputValid
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZonedDateTime
+import java.util.UUID
+
+private const val ID = "id"
+private const val DAY = "day"
+private const val OPENED_WITH = "openedWith"
+private const val HOUR = "hour"
+private const val MINUTE = "minute"
+private const val HOUR_INPUT = "hourInput"
+private const val MINUTE_INPUT = "minuteInput"
+private const val SETS_MINUTE = "setsMinute"
+private const val IS_24_HOUR = "is24Hour"
+private const val TYPED = "typed"
+private const val TIMES_ON_THE_DIAL = "timesOnTheDial"
+
+/**
+ * The time picker while it is open. Another one each time it opens.
+ *
+ * It belongs to the activity, which says how long it stays: `rememberTimePickerState` would
+ * bring its time back by itself in the next activity, also in one that starts another stay in
+ * the app.
+ */
+class CustomTime private constructor(
+    /** Which one it is, also after a rotation, when another object stands for it. */
+    internal val id: String,
+    private val openedOn: LocalDate,
+    private val openedWith: CheckInTime.Custom,
+    internal val state: TimePickerState,
+    typed: Boolean,
+) {
+
+    /** Opens at [now] with the time that [shown] is then, on a clock of 24 hours or of 12. */
+    constructor(shown: CheckInTime, now: ZonedDateTime, is24Hour: Boolean) :
+        this(
+            id = UUID.randomUUID().toString(),
+            openedOn = now.toLocalDate(),
+            openedWith = CheckInTime.custom(shown, now),
+            state = shown.at(now).let { TimePickerState(it.hour, it.minute, is24Hour) },
+            typed = false,
+        )
+
+    /** Whether the user would rather type the time than set it on the dial. */
+    internal var typed by mutableStateOf(typed)
+
+    /** How often the dial has been there: what was typed before it is out of date. */
+    internal var timesOnTheDial by mutableIntStateOf(0)
+
+    private val openedAt = SystemClock.uptimeMillis()
+
+    /**
+     * Whether it had only just opened when a finger went down, at [wentDownAt], and that may be
+     * the second tap of a double tap on what opened it: see [ignoringTouchesThatBeginWhile]
+     */
+    internal fun tooSoonToAnswer(wentDownAt: Long): Boolean =
+        wentDownAt - openedAt < ViewConfiguration.getDoubleTapTimeout()
+
+    /** The time it is set to. The last one there was, while what is typed is none. */
+    private val time: LocalTime get() = LocalTime.of(state.hour, state.minute)
+
+    /**
+     * What the user picks with OK at [now].
+     *
+     * @param isUsed whether there is a check-in for a pick already. If this opened with such a one,
+     * the user sets the time of another check-in, also if it is the same time, and its day is
+     * guessed anew.
+     */
+    fun picked(now: ZonedDateTime, isUsed: (CheckInTime.Custom) -> Boolean): CheckInTime.Custom =
+        if (isUsed(openedWith)) {
+            CheckInTime.confirmed(time, openedOn, now)
+        } else {
+            openedWith.changedTo(time, openedOn, now)
+        }
+
+    /** What [fromSaved] opens the same picker from. */
+    fun toSaved() = Bundle().apply {
+        putString(ID, id)
+        putString(DAY, openedOn.toString())
+        putString(OPENED_WITH, openedWith.toSaved())
+        putInt(HOUR, state.hour)
+        putInt(MINUTE, state.minute)
+        // What is typed, which may be no time ("75"). The fields bring their text back by
+        // themselves, and the picker must know as well that it cannot be confirmed.
+        putInt(HOUR_INPUT, state.hourInput)
+        putInt(MINUTE_INPUT, state.minuteInput)
+        putBoolean(SETS_MINUTE, state.selection == TimePickerSelectionMode.Minute)
+        putBoolean(IS_24_HOUR, state.is24hour)
+        putBoolean(TYPED, typed)
+        putInt(TIMES_ON_THE_DIAL, timesOnTheDial)
+    }
+
+    companion object {
+        fun fromSaved(saved: Bundle): CustomTime {
+            val state = TimePickerState(
+                initialHour = saved.getInt(HOUR),
+                initialMinute = saved.getInt(MINUTE),
+                is24Hour = saved.getBoolean(IS_24_HOUR),
+                initialSelection =
+                    if (saved.getBoolean(SETS_MINUTE)) {
+                        TimePickerSelectionMode.Minute
+                    } else {
+                        TimePickerSelectionMode.Hour
+                    },
+            )
+            state.hourInput = saved.getInt(HOUR_INPUT)
+            state.minuteInput = saved.getInt(MINUTE_INPUT)
+            return CustomTime(
+                id = checkNotNull(saved.getString(ID)),
+                openedOn = LocalDate.parse(saved.getString(DAY)),
+                openedWith = CheckInTime.fromSaved(checkNotNull(saved.getString(OPENED_WITH))) as CheckInTime.Custom,
+                state = state,
+                typed = saved.getBoolean(TYPED),
+            ).apply { timesOnTheDial = saved.getInt(TIMES_ON_THE_DIAL) }
+        }
+    }
+}
+
+/**
+ * The dialog of [custom]: a dial to set the time on, or two fields to type it in, where the
+ * user would rather or the screen is too small for the dial.
+ *
+ * @param onPick called when the user confirms the time that is set
+ * @param onClose called when the user closes it without: with Cancel or with Back
+ */
+@Composable
+internal fun CustomTimeDialog(custom: CustomTime, onPick: () -> Unit, onClose: () -> Unit) {
+    val room = roomForADialog()
+    val dial = dialFor(room)
+    val mode =
+        if (dial == null || custom.typed) TimePickerDisplayMode.Input else TimePickerDisplayMode.Picker
+    // By the size of the screen and not by whether the keyboard is there: a field that moves to
+    // another place in the dialog loses the focus, and the keyboard with it
+    val buttonsBesideTheFields = mode == TimePickerDisplayMode.Input &&
+        room.height < RoomForTheFieldsAndAKeyboard.height && room.width >= RoomForTheFieldsAndAKeyboard.width
+    val cancel = @Composable {
+        TextButton(onClick = onClose) { Text(stringResource(android.R.string.cancel)) }
+    }
+    val ok = @Composable {
+        // While "75" is typed the picker's time is still the last one there was, which nothing
+        // on the screen shows
+        TextButton(onClick = onPick, enabled = custom.state.isInputValid) {
+            Text(stringResource(android.R.string.ok))
+        }
+    }
+    TimePickerDialog(
+        onDismissRequest = onClose,
+        // The picker opens under the finger that tapped Custom, and the second tap of a double
+        // tap there is on what the picker has in that place
+        modifier = Modifier
+            .ignoringTouchesThatBeginWhile(custom::tooSoonToAnswer)
+            .inTheRoomAboveTheKeyboard(scrolls = mode == TimePickerDisplayMode.Input),
+        properties = DialogProperties(
+            // A tap beside the dial must not throw away the time that has been set so far
+            dismissOnClickOutside = false,
+            usePlatformDefaultWidth = false,
+            // The window is the whole screen, and is told of the keyboard
+            decorFitsSystemWindows = false,
+        ),
+        title = { TimePickerDialogDefaults.Title(mode) },
+        modeToggleButton = {
+            if (dial != null) {
+                TimePickerDialogDefaults.DisplayModeToggle(
+                    onDisplayModeChange = { custom.typed = !custom.typed },
+                    displayMode = mode,
+                )
+            }
+        },
+        dismissButton = if (buttonsBesideTheFields) null else cancel,
+        confirmButton = if (buttonsBesideTheFields) ({}) else ok,
+    ) {
+        if (dial != null && mode == TimePickerDisplayMode.Picker) {
+            // The dial cannot show what is not a time, and shows the last one there was. That is
+            // then what is set, not what was typed before.
+            LaunchedEffect(custom) {
+                custom.state.hour = custom.state.hour
+                custom.state.minute = custom.state.minute
+                custom.timesOnTheDial++
+            }
+            TimePicker(custom.state, layoutType = dial)
+        } else {
+            // Fields of their own after each time on the dial. A rotation brings back the text of
+            // the ones there were, which is not the time any more that the dial was set to since.
+            key(custom.timesOnTheDial) {
+                Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    // The same one, whether the buttons are beside it or not. What is typed is saved
+                    // for the place in the code: one of each would bring back a text of its own.
+                    TimeInput(custom.state)
+                    if (buttonsBesideTheFields) {
+                        Column(horizontalAlignment = Alignment.End) {
+                            ok()
+                            cancel()
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Puts the dialog in the middle of what the system bars, a display cutout and the keyboard leave
+ * of the window. Material's dialog makes no room for the keyboard, which covered OK.
+ *
+ * @param scrolls whether what still has no room can be scrolled to. The dial is only shown where
+ * there is room for it, and needs no keyboard.
+ */
+@Composable
+private fun Modifier.inTheRoomAboveTheKeyboard(scrolls: Boolean): Modifier {
+    val room = fillMaxSize()
+        // As the dialog's window is told of them. WindowInsets.ime, read here, would be those of the
+        // screen under it.
+        .safeDrawingPadding()
+        .wrapContentSize()
+    return if (scrolls) room.verticalScroll(rememberScrollState()) else room
+}
+
+// The window, less the system bars and a display cutout: what a dialog has to itself
+@Composable
+private fun roomForADialog(): DpSize {
+    val direction = LocalLayoutDirection.current
+    val bars = ScaffoldDefaults.contentWindowInsets.asPaddingValues()
+    val size = LocalWindowInfo.current.containerSize
+    val window = with(LocalDensity.current) { DpSize(size.width.toDp(), size.height.toDp()) }
+    return DpSize(
+        window.width - bars.calculateStartPadding(direction) - bars.calculateEndPadding(direction),
+        window.height - bars.calculateTopPadding() - bars.calculateBottomPadding(),
+    )
+}
+
+// With less height than this, and a keyboard, OK has no room under the fields. It goes beside them
+// where the width allows it, with large text too: on a phone on its side.
+private val RoomForTheFieldsAndAKeyboard = DpSize(500.dp, 480.dp)
+
+// What Material's picker and the dialog around it take: the dial under the time, or beside it
+private val DialUnderTheTime = DpSize(304.dp, 560.dp)
+private val DialBesideTheTime = DpSize(556.dp, TimePickerDialogDefaults.MinHeightForTimePicker)
+
+/** How the dial fits into [room], or null if it does not and the time has to be typed. */
+private fun dialFor(room: DpSize): TimePickerLayoutType? = when {
+    room.fits(DialUnderTheTime) -> TimePickerLayoutType.Vertical
+    room.fits(DialBesideTheTime) -> TimePickerLayoutType.Horizontal
+    else -> null
+}
+
+private fun DpSize.fits(what: DpSize): Boolean = width >= what.width && height >= what.height

@@ -151,6 +151,8 @@ android {
 // Robolectric's FileDescriptor shadow reads JDK internals that JDK 17+ doesn't export
 tasks.withType(Test).configureEach {
     jvmArgs '--add-exports=java.base/jdk.internal.access=ALL-UNNAMED'
+    // TimeZoneRule makes a time zone in which the clocks change today
+    jvmArgs '--add-opens=java.base/java.time=ALL-UNNAMED'
 }
 
 // enableUnitTestCoverage makes AGP apply the jacoco plugin, which adds its extension to test

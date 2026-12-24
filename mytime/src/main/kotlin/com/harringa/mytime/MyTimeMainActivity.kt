@@ -7,10 +7,9 @@ import android.database.sqlite.SQLiteException
 import android.net.Uri
 import android.os.Bundle
 import android.os.SystemClock
+import android.text.format.DateFormat
 import android.util.Log
 import android.view.ViewConfiguration
-import android.widget.FrameLayout
-import android.widget.TimePicker
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -19,20 +18,25 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import com.harringa.mytime.repository.CheckInContentProvider
 import com.harringa.mytime.transfer.CheckInTransfer
 import com.harringa.mytime.transfer.TransferOutcome
 import com.harringa.mytime.transfer.TransferOutcomes
 import com.harringa.mytime.ui.CheckInList
+import com.harringa.mytime.ui.CheckInTime
+import com.harringa.mytime.ui.CustomTime
 import com.harringa.mytime.ui.DeleteQuestion
 import com.harringa.mytime.ui.MainScreen
 import com.harringa.mytime.ui.MyTimeTheme
 import com.harringa.mytime.view.ListedCheckIn
+import com.harringa.mytime.view.fullDate
 import com.harringa.mytime.view.listedTime
 import java.time.LocalDate
 import java.time.LocalDateTime
-import java.time.LocalTime
+import java.time.ZonedDateTime
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -45,7 +49,8 @@ private const val TAG = "MyTimeMainActivity"
 
 private const val RELOAD_DEBOUNCE_MILLIS = 100L
 
-private const val STATE_PICKED_TIME = "pickedTime"
+private const val STATE_CHECK_IN_TIME = "checkInTime"
+private const val STATE_CUSTOM_TIME = "customTime"
 private const val STATE_PICKED_IN_SESSION = "pickedInSession"
 
 private const val EXPORT_MIME_TYPE = "text/csv"
@@ -75,6 +80,8 @@ private val databaseDispatcher = Dispatchers.IO.limitedParallelism(1)
 // the code does not expect reaches the uncaught exception handler (and crash reporting) even
 // then. So does a delete the user has confirmed.
 private val saveScope = CoroutineScope(SupervisorJob() + databaseDispatcher)
+
+private val usedPicks = UsedPicks()
 
 // For reading and writing the documents of an export or import, which may be on a network
 // drive and take their time: not something to make the database thread, and with it the next
@@ -111,28 +118,31 @@ class MyTimeMainActivity : ComponentActivity() {
     // What the screen shows (com.harringa.mytime.ui.MainScreen), which follows these as they
     // change: the list, null until it has been read (the tests look at it, to wait for it to
     // be read again); whether Check In can be tapped; the outcome its message is about; and
-    // what it asks about a delete. The time picker is a view, which the screen only places.
+    // what it asks about a delete.
     internal var checkIns by mutableStateOf<CheckInList?>(null)
         private set
     private var checkInEnabled by mutableStateOf(true)
     private var shownOutcome by mutableStateOf<TransferOutcomes.Unseen?>(null)
     private var deleteQuestion by mutableStateOf<DeleteQuestion?>(null)
 
-    // The question about a delete that messages wait for: the one that is open, and still
-    // that one for a moment after the user has closed it (see closed())
-    private var messagesWaitFor: DeleteQuestion? = null
-    private lateinit var timePicker: TimePicker
+    // What the user has opened that messages wait for, the time picker or a question about a
+    // delete: the one that is open, and still that one for a moment after the user has closed
+    // it (see letMessagesThroughAfter())
+    private var messagesWaitFor: Any? = null
 
     private lateinit var foregroundSessions: ForegroundSessions
 
-    // The time the user has set the picker to, and the stay in the app during which they did
-    // (ForegroundSessions.current). Null while the picker shows the current time that onResume
-    // put there. Saved with the activity: a recreated one has a new picker showing the current
-    // time, as this picker does not save its own. (One that did would report its restored time
-    // to the listener in onCreate as a pick, and would get it back only once the screen is
-    // drawn, after onResume has set the time.)
-    private var pickedTime: LocalTime? = null
+    // What the next check-in is for, and the time picker while it is open; and the stay in the
+    // app that both belong to (ForegroundSessions.current). All three are saved with the
+    // activity, and onResume drops the first two when the user is in another stay by then. The
+    // picker's own state is in here too, not remembered by the screen, which would bring it
+    // back whatever the stay.
+    private var checkInTime by mutableStateOf(CheckInTime.NOW)
+    private var customTime by mutableStateOf<CustomTime?>(null)
     private var pickedInSession: String? = null
+
+    // The time on the clock, as of the last full minute, while the screen is there to show it
+    private var now by mutableStateOf(ZonedDateTime.now())
 
     // The system's file pickers, which need no storage permission: the user picks where the
     // export goes and which file to import, and the app gets access to that one document. Each
@@ -169,33 +179,31 @@ class MyTimeMainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         foregroundSessions = ForegroundSessions.of(application)
-        pickedTime = savedInstanceState?.getString(STATE_PICKED_TIME)?.let(LocalTime::parse)
+        savedInstanceState?.getString(STATE_CHECK_IN_TIME)?.let { checkInTime = CheckInTime.fromSaved(it) }
+        customTime = savedInstanceState?.getBundle(STATE_CUSTOM_TIME)?.let(CustomTime::fromSaved)
+        messagesWaitFor = customTime
         pickedInSession = savedInstanceState?.getString(STATE_PICKED_IN_SESSION)
 
         checkInContentProvider = CheckInContentProvider.getInstance(this)
-
-        timePicker =
-            layoutInflater.inflate(R.layout.time_picker, FrameLayout(this), false) as TimePicker
-        // The picker does not keep its own time: see pickedTime. (The fields inside it never do.)
-        timePicker.isSaveEnabled = false
-        // Also called, before they return, by the calls in onResume that set the picker
-        timePicker.setOnTimeChangedListener { _, hour, minute ->
-            pickedTime = LocalTime.of(hour, minute)
-            pickedInSession = foregroundSessions.current
-        }
 
         setContent {
             MyTimeTheme {
                 MainScreen(
                     checkIns = checkIns,
-                    timePicker = timePicker,
+                    checkInTime = checkInTime,
+                    now = now,
+                    onPickTime = ::pick,
+                    onCustom = ::openCustomTime,
+                    customTime = customTime,
+                    onCustomPicked = ::pick,
+                    onCustomClosed = ::close,
                     checkInEnabled = checkInEnabled,
                     onCheckIn = ::checkIn,
-                    // When a question about a delete closes, nothing opens in its place, and
-                    // the second tap of a double tap on its Cancel reaches the screen under
-                    // it. A touch that begins on Check In while a question is open, or was a
-                    // moment ago, is that tap.
-                    checkInIgnoresTouch = { messagesWaitFor != null },
+                    // When the time picker or a question about a delete closes, nothing opens
+                    // in its place, and the second tap of a double tap on its OK or Cancel
+                    // reaches the screen under it. A touch that begins there while either is
+                    // open, or was a moment ago, is that tap.
+                    checkInBarIgnoresTouch = { messagesWaitFor != null },
                     onExport = ::export,
                     onImport = ::import,
                     onAbout = { startActivity(Intent(this, AboutActivity::class.java)) },
@@ -208,6 +216,19 @@ class MyTimeMainActivity : ComponentActivity() {
                     onDelete = ::delete,
                     onDeleteQuestionClosed = ::closed,
                 )
+            }
+        }
+
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                while (true) {
+                    // One look at the clock for both. With a second one, which can be in the
+                    // next minute already, the time would stay a minute behind until the one
+                    // after that.
+                    val clock = ZonedDateTime.now()
+                    now = clock
+                    delay(CheckInTime.millisToTheNextMinute(clock))
+                }
             }
         }
 
@@ -231,32 +252,24 @@ class MyTimeMainActivity : ComponentActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        outState.putString(STATE_PICKED_TIME, pickedTime?.toString())
+        outState.putString(STATE_CHECK_IN_TIME, checkInTime.toSaved())
+        outState.putBundle(STATE_CUSTOM_TIME, customTime?.toSaved())
         outState.putString(STATE_PICKED_IN_SESSION, pickedInSession)
     }
 
-    // The picker shows the current time whenever the user comes back to the app, so a check-in
-    // is one tap. While the app stays in front, a time the user picked stays: through a visit to
-    // About or to the file picker of an export or import, a rotation, and the system resuming
-    // the activity more than once in a row.
+    // A check-in is for now whenever the user comes back to the app, so it is one tap. While the
+    // app stays in front, what the user picked stays, and the time picker if it is open: through
+    // a visit to About or to the file picker of an export or import, a rotation, and the system
+    // resuming the activity more than once in a row.
     override fun onResume() {
         super.onResume()
         updateCheckInList()
-        val picked = pickedTime.takeIf { pickedInSession == foregroundSessions.current }
-        val time = picked ?: LocalTime.now()
-        timePicker.hour = time.hour
-        timePicker.minute = time.minute
-        // After setting the picker, which its listener took for a pick
-        pickedTime = picked
+        if (pickedInSession != foregroundSessions.current) {
+            pickedInSession = foregroundSessions.current
+            pick(CheckInTime.NOW)
+            customTime?.let(::close)
+        }
     }
-
-    override fun onPause() {
-        super.onPause()
-        commitTypedTime()
-    }
-
-    // Digits typed into the picker only become its time when their field loses focus
-    private fun commitTypedTime() = timePicker.clearFocus()
 
     // The name the picker suggests, which the user can change: mytime-2026-01-05.csv
     private fun export() =
@@ -304,9 +317,9 @@ class MyTimeMainActivity : ComponentActivity() {
     // message goes with the screen when the activity is destroyed, and its outcome stays
     // unseen then, too.
     //
-    // Not on top of a question about a delete, or where one was a moment ago: the tap on its
-    // way to Delete or Cancel would land on the message's OK, and count as having read it. The
-    // message shows when the question has been answered.
+    // Not on top of a question about a delete or the time picker, or where one was a moment
+    // ago: the tap on its way to Delete or Cancel would land on the message's OK, and count as
+    // having read it. The message shows when the question has been answered.
     private fun show(unseen: TransferOutcomes.Unseen?) {
         shownOutcome = unseen.takeUnless { isFinishing || messagesWaitFor != null }
     }
@@ -315,9 +328,9 @@ class MyTimeMainActivity : ComponentActivity() {
     // unless it has only one. [day] is earliest first, as the row shows it, and two check-ins
     // at the same time are two entries: each is its own row in the database.
     private fun askWhichToDelete(day: List<ListedCheckIn>) {
-        // Not on top of a message either, as show() has it the other way round. A long press
-        // that began before the message opened ends here all the same.
-        if (shownOutcome != null) {
+        // Not on top of a message either, as show() has it the other way round, or of the time
+        // picker. A long press that began before it opened ends here all the same.
+        if (shownOutcome != null || customTime != null) {
             return
         }
         if (day.size == 1) {
@@ -345,18 +358,57 @@ class MyTimeMainActivity : ComponentActivity() {
         messagesWaitFor = question
     }
 
-    // The user has closed [question], whichever way. It goes on holding messages back for a
-    // moment: one would open where its buttons were, and the second tap of a double tap on
-    // Delete or Cancel would land on the message's OK. Then the message that waited shows, if
-    // there is one, unless another question has been asked since.
+    // The user has closed [question], whichever way
     private fun closed(question: DeleteQuestion) {
-        if (deleteQuestion !== question) {
+        if (deleteQuestion === question) {
+            deleteQuestion = null
+            letMessagesThroughAfter(question)
+        }
+    }
+
+    // Opens the time picker, at the time that Check In would save now. One thing at a time, as
+    // in askWhichToDelete(): the tap may have been on its way when the other opened.
+    private fun openCustomTime() {
+        if (shownOutcome != null || deleteQuestion != null || customTime != null) {
             return
         }
-        deleteQuestion = null
+        val opened = ZonedDateTime.now()
+        customTime = CustomTime(
+            checkInTime,
+            opened,
+            is24Hour = DateFormat.is24HourFormat(this),
+        )
+        messagesWaitFor = customTime
+    }
+
+    private fun pick(time: CheckInTime) {
+        checkInTime = time
+        usedPicks.forgetTheLast()
+    }
+
+    // The user has confirmed the time that is set in [custom]
+    private fun pick(custom: CustomTime) {
+        if (customTime === custom) {
+            pick(custom.picked(ZonedDateTime.now(), usedPicks::contains))
+            close(custom)
+        }
+    }
+
+    private fun close(custom: CustomTime) {
+        if (customTime === custom) {
+            customTime = null
+            letMessagesThroughAfter(custom)
+        }
+    }
+
+    // What has just closed, [closed], goes on holding messages back for a moment: one would
+    // open where its buttons were, and the second tap of a double tap on them would land on the
+    // message's OK. Then the message that waited shows, if there is one, unless something else
+    // has been opened since.
+    private fun letMessagesThroughAfter(closed: Any) {
         lifecycleScope.launch {
             delay(ViewConfiguration.getDoubleTapTimeout().toLong())
-            if (messagesWaitFor === question) {
+            if (messagesWaitFor === closed) {
                 messagesWaitFor = null
                 show(knownOutcomes.firstOrNull())
             }
@@ -380,13 +432,13 @@ class MyTimeMainActivity : ComponentActivity() {
         }
         checkInEnabled = false
 
-        commitTypedTime()
+        // By the clock at this moment, not the one of the last full minute
+        val picked = checkInTime
+        val newTime = picked.at(ZonedDateTime.now())
 
-        val newTime = LocalDateTime.now()
-            .withHour(timePicker.hour)
-            .withMinute(timePicker.minute)
-            .withSecond(0)
-            .withNano(0)
+        // It stays picked, for another tap
+        val custom = picked as? CheckInTime.Custom
+        custom?.let(usedPicks::saveBegins)
 
         Log.d(TAG, "Saving $newTime")
 
@@ -398,12 +450,14 @@ class MyTimeMainActivity : ComponentActivity() {
         saveScope.launch {
             saved.complete(
                 try {
-                    provider.saveCheckIn(newTime)
+                    provider.saveCheckIn(newTime.toInstant())
+                        .also { isSaved -> custom?.let { usedPicks.saveEnds(it, isSaved) } }
                 } catch (e: SQLiteException) {
                     // A full disk, say. Nothing was saved, and the user must hear of it: also
                     // when this activity is gone by now, so not from the code below.
                     Log.e(TAG, "Could not save the check-in", e.withoutMessages())
-                    outcomes.add(TransferOutcome.CheckInNotSaved(newTime.toLocalTime()))
+                    custom?.let { usedPicks.saveEnds(it, isSaved = false) }
+                    outcomes.add(TransferOutcome.CheckInNotSaved(newTime.toLocalDateTime()))
                     null
                 },
             )
@@ -414,16 +468,23 @@ class MyTimeMainActivity : ComponentActivity() {
             if (saved.await() == false) {
                 Toast.makeText(
                     this@MyTimeMainActivity,
-                    getString(
-                        R.string.duplicateCheckInMessage,
-                        newTime.listedTime(),
-                    ),
+                    duplicateMessage(newTime.toLocalDateTime()),
                     Toast.LENGTH_SHORT,
                 ).show()
             }
             updateCheckInList()
             // Re-enable button after operation completes
             checkInEnabled = true
+        }
+    }
+
+    // With its day if that is not today, which the time does not say
+    private fun duplicateMessage(checkIn: LocalDateTime): String {
+        val day = checkIn.toLocalDate()
+        return if (day == LocalDate.now()) {
+            getString(R.string.duplicateCheckInMessage, checkIn.listedTime())
+        } else {
+            getString(R.string.duplicateCheckInOnDayMessage, checkIn.listedTime(), day.fullDate(resources))
         }
     }
 

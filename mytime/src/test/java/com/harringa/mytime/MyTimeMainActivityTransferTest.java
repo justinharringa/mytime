@@ -24,6 +24,7 @@ import androidx.test.core.app.ActivityScenario;
 import androidx.test.core.app.ApplicationProvider;
 
 import com.harringa.mytime.repository.CheckInContentProvider;
+import com.harringa.mytime.testing.CheckIns;
 import com.harringa.mytime.testing.Documents;
 import com.harringa.mytime.testing.Message;
 import com.harringa.mytime.testing.Node;
@@ -85,8 +86,8 @@ public class MyTimeMainActivityTransferTest {
     @Before
     public void saveTwoCheckIns() {
         provider = CheckInContentProvider.getInstance(context);
-        assertTrue(provider.saveCheckIn(NINE_AM));
-        assertTrue(provider.saveCheckIn(FIVE_PM));
+        assertTrue(CheckIns.save(provider, NINE_AM));
+        assertTrue(CheckIns.save(provider, FIVE_PM));
     }
 
     // ---- The menu ----

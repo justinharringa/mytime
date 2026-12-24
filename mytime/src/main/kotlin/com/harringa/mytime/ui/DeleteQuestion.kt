@@ -87,6 +87,7 @@ private fun WhichToDelete(
     onPick: (ListedCheckIn) -> Unit,
     onClose: () -> Unit,
 ) {
+    val resources = LocalResources.current
     AlertDialog(
         onDismissRequest = onClose,
         modifier = Modifier.ignoringClickKeysHeldFromBefore(),
@@ -104,7 +105,7 @@ private fun WhichToDelete(
                 // By its row in the database, which is what tells two at the same time apart
                 items(question.day, key = { it.id }) { checkIn ->
                     Text(
-                        checkIn.time,
+                        checkIn.time(resources),
                         Modifier
                             .fillMaxWidth()
                             .testTag(TestTags.DELETE_CHOICE)
@@ -120,9 +121,9 @@ private fun WhichToDelete(
     )
 }
 
-// A question first, rather than a delete at once with an Undo after it: Check In only ever
-// saves a time of today, so a deleted check-in of an earlier day cannot be made again by hand,
-// and an Undo that shows for a few seconds is easy to miss, with TalkBack more so.
+// A question first, rather than a delete at once with an Undo after it: Check In goes
+// back no further than yesterday, so an older check-in cannot be made again by hand, and an Undo
+// that shows for a few seconds is easy to miss, with TalkBack more so.
 @Composable
 private fun WhetherToDelete(
     question: DeleteQuestion.Whether,
@@ -154,8 +155,8 @@ private fun WhetherToDelete(
             Text(
                 stringResource(
                     R.string.deleteCheckInQuestion,
-                    question.checkIn.time,
-                    question.checkIn.dateTime.fullDate(resources),
+                    question.checkIn.time(resources),
+                    question.checkIn.dateTime.toLocalDate().fullDate(resources),
                 ),
                 // A long date in large type on a small screen held sideways
                 Modifier.testTag(TestTags.MESSAGE_TEXT).verticalScroll(rememberScrollState()),

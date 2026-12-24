@@ -3,6 +3,11 @@ package com.harringa.mytime;
 import static com.harringa.mytime.MyTimeMainActivityTransferTest.EXPORT;
 import static com.harringa.mytime.MyTimeMainActivityTransferTest.IMPORT;
 import static com.harringa.mytime.MyTimeMainActivityTransferTest.waitForMessage;
+import static com.harringa.mytime.testing.TimePickerDialogKt.checkInTime;
+import static com.harringa.mytime.testing.TimePickerDialogKt.openTimePicker;
+import static com.harringa.mytime.testing.TimePickerDialogKt.optionPicked;
+import static com.harringa.mytime.testing.TimePickerDialogKt.pickTime;
+import static com.harringa.mytime.testing.TimePickerDialogKt.timePicker;
 import static com.harringa.mytime.testing.Waits.waitUntil;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -17,17 +22,13 @@ import android.app.Application;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
-import android.view.View;
-import android.view.ViewGroup;
-import android.widget.EditText;
-import android.widget.NumberPicker;
-import android.widget.TimePicker;
 
 import androidx.lifecycle.Lifecycle;
 import androidx.test.core.app.ActivityScenario;
 import androidx.test.core.app.ApplicationProvider;
 
 import com.harringa.mytime.repository.CheckInContentProvider;
+import com.harringa.mytime.testing.CheckIns;
 import com.harringa.mytime.testing.Databases;
 import com.harringa.mytime.testing.Documents;
 import com.harringa.mytime.testing.Node;
@@ -59,7 +60,6 @@ import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.TimeZone;
 import java.util.ArrayList;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 
 @RunWith(RobolectricTestRunner.class)
@@ -81,7 +81,7 @@ public class MyTimeMainActivityTest {
     @Before
     public void saveAnEarlierCheckIn() {
         provider = CheckInContentProvider.getInstance(ApplicationProvider.getApplicationContext());
-        assertTrue(provider.saveCheckIn(EARLIER_CHECK_IN));
+        assertTrue(CheckIns.save(provider, EARLIER_CHECK_IN));
     }
 
     // TalkBack and Voice Access use the visible label: a contentDescription would replace it,
@@ -176,7 +176,7 @@ public class MyTimeMainActivityTest {
     @Test
     public void listShowsTheNewestDayFirst() {
         final LocalDateTime nextDay = EARLIER_CHECK_IN.plusDays(1);
-        assertTrue(provider.saveCheckIn(nextDay));
+        assertTrue(CheckIns.save(provider, nextDay));
 
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
             waitForListRows(scenario, 2);
@@ -192,7 +192,7 @@ public class MyTimeMainActivityTest {
     @Test
     public void listShowsItsStartAgainAfterACheckIn() {
         for (int day = 1; day <= 30; day++) {
-            assertTrue(provider.saveCheckIn(EARLIER_CHECK_IN.minusDays(day)));
+            assertTrue(CheckIns.save(provider, EARLIER_CHECK_IN.minusDays(day)));
         }
         final String today = LocalDate.now().format(DateTimeFormatter.ofPattern("MM/dd/yy"));
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
@@ -261,11 +261,7 @@ public class MyTimeMainActivityTest {
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
             waitForListRows(scenario, 1);
 
-            scenario.onActivity(activity -> {
-                TimePicker timePicker = activity.findViewById(R.id.timePicker);
-                timePicker.setHour(7);
-                timePicker.setMinute(30);
-            });
+            pickTime(screen, 7, 30);
             screen.button("Check In").click();
             scenario.recreate();
 
@@ -274,15 +270,15 @@ public class MyTimeMainActivityTest {
         }
     }
 
-    // So that a check-in is one tap: the picker does not show the time of the last visit
+    // So that a check-in is one tap: the time is not the one of the last visit
     @Test
-    public void timePickerShowsNowWhenTheUserComesBackToTheApp() {
+    public void theTimeIsNowWhenTheUserComesBackToTheApp() {
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
-            pickAnHourThatIsNotNow(scenario);
+            pickAnHourThatIsNotNow();
 
             leaveTheAppAndComeBack(scenario);
 
-            assertTimePickerShowsNow(scenario);
+            assertTimeShownIsNow();
         }
     }
 
@@ -291,11 +287,11 @@ public class MyTimeMainActivityTest {
     @Test
     public void pickedTimeIsStillThereAfterAVisitToAbout() {
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
-            final int pickedHour = pickAnHourThatIsNotNow(scenario);
+            final int pickedHour = pickAnHourThatIsNotNow();
 
             visitAbout(scenario, about -> ShadowSystemClock.advanceBy(Duration.ofHours(1)));
 
-            assertEquals(pickedHour, pickedHour(scenario));
+            assertEquals(pickedHour, pickedHour());
         }
     }
 
@@ -304,23 +300,23 @@ public class MyTimeMainActivityTest {
     @Test
     public void pickedTimeIsDroppedWhenTheUserLeavesTheAppFromAbout() {
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
-            pickAnHourThatIsNotNow(scenario);
+            pickAnHourThatIsNotNow();
 
             visitAbout(scenario, MyTimeMainActivityTest::leaveTheAppAndComeBack);
 
-            assertTimePickerShowsNow(scenario);
+            assertTimeShownIsNow();
         }
     }
 
     @Test
     public void pickedTimeIsDroppedWhenTheUserLeavesTheAppAfterAVisitToAbout() {
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
-            pickAnHourThatIsNotNow(scenario);
+            pickAnHourThatIsNotNow();
             visitAbout(scenario, about -> { });
 
             leaveTheAppAndComeBack(scenario);
 
-            assertTimePickerShowsNow(scenario);
+            assertTimeShownIsNow();
         }
     }
 
@@ -330,13 +326,13 @@ public class MyTimeMainActivityTest {
     public void pickedTimeIsStillThereAfterAnExport() {
         Documents.writable(ApplicationProvider.getApplicationContext(), DOCUMENT);
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
-            final int pickedHour = pickAnHourThatIsNotNow(scenario);
+            final int pickedHour = pickAnHourThatIsNotNow();
 
             visitFilePicker(scenario, EXPORT, DOCUMENT, () -> ShadowSystemClock.advanceBy(FIVE_MINUTES));
 
-            assertEquals(pickedHour, pickedHour(scenario));
+            assertEquals(pickedHour, pickedHour());
             assertEquals("Exported 1 check-in", waitForMessage(screen).text());
-            assertEquals(pickedHour, pickedHour(scenario));
+            assertEquals(pickedHour, pickedHour());
         }
     }
 
@@ -348,29 +344,29 @@ public class MyTimeMainActivityTest {
                         "mytime-check-ins-v1\r\n2026-01-06T09:00\r\nmytime-check-ins-end-1\r\n"
                                 .getBytes(StandardCharsets.UTF_8)));
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
-            final int pickedHour = pickAnHourThatIsNotNow(scenario);
+            final int pickedHour = pickAnHourThatIsNotNow();
 
             visitFilePicker(scenario, IMPORT, DOCUMENT, () -> ShadowSystemClock.advanceBy(FIVE_MINUTES));
 
-            assertEquals(pickedHour, pickedHour(scenario));
+            assertEquals(pickedHour, pickedHour());
             assertEquals("Imported 1 check-in", waitForMessage(screen).text());
             // Also once the list has been loaded again, and the message read
             waitForListRows(scenario, 2);
             screen.latestMessage().ok();
-            assertEquals(pickedHour, pickedHour(scenario));
+            assertEquals(pickedHour, pickedHour());
         }
     }
 
     @Test
     public void pickedTimeIsStillThereAfterBackingOutOfAFilePicker() {
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
-            final int pickedHour = pickAnHourThatIsNotNow(scenario);
+            final int pickedHour = pickAnHourThatIsNotNow();
 
             visitFilePicker(scenario, EXPORT, null, () -> ShadowSystemClock.advanceBy(FIVE_MINUTES));
-            assertEquals(pickedHour, pickedHour(scenario));
+            assertEquals(pickedHour, pickedHour());
 
             visitFilePicker(scenario, IMPORT, null, () -> ShadowSystemClock.advanceBy(FIVE_MINUTES));
-            assertEquals(pickedHour, pickedHour(scenario));
+            assertEquals(pickedHour, pickedHour());
         }
     }
 
@@ -380,12 +376,12 @@ public class MyTimeMainActivityTest {
     @Test
     public void pickedTimeIsDroppedWhenTheUserComesBackFromAFilePickerTheNextDay() {
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
-            pickAnHourThatIsNotNow(scenario);
+            pickAnHourThatIsNotNow();
 
             visitFilePicker(
                     scenario, IMPORT, null, () -> ShadowSystemClock.advanceBy(Duration.ofHours(20)));
 
-            assertTimePickerShowsNow(scenario);
+            assertTimeShownIsNow();
         }
     }
 
@@ -393,24 +389,24 @@ public class MyTimeMainActivityTest {
     @Test
     public void pickedTimeIsDroppedWhenTheUserLeavesTheAppAfterAnExport() {
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
-            pickAnHourThatIsNotNow(scenario);
+            pickAnHourThatIsNotNow();
             visitFilePicker(scenario, EXPORT, null, () -> { });
 
             leaveTheAppAndComeBack(scenario);
 
-            assertTimePickerShowsNow(scenario);
+            assertTimeShownIsNow();
         }
     }
 
     @Test
     public void pickedTimeIsDroppedWhenTheUserLeavesTheAppAfterAnImport() {
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
-            pickAnHourThatIsNotNow(scenario);
+            pickAnHourThatIsNotNow();
             visitFilePicker(scenario, IMPORT, null, () -> { });
 
             leaveTheAppAndComeBack(scenario);
 
-            assertTimePickerShowsNow(scenario);
+            assertTimeShownIsNow();
         }
     }
 
@@ -419,20 +415,20 @@ public class MyTimeMainActivityTest {
     @Test
     public void pickedTimeIsStillThereWhenTheScreenWasResumedUnderTheFilePicker() {
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
-            final int pickedHour = pickAnHourThatIsNotNow(scenario);
+            final int pickedHour = pickAnHourThatIsNotNow();
 
             visitFilePicker(scenario, EXPORT, null, () -> {
                 scenario.moveToState(Lifecycle.State.RESUMED);
                 scenario.moveToState(Lifecycle.State.CREATED);
             });
 
-            assertEquals(pickedHour, pickedHour(scenario));
+            assertEquals(pickedHour, pickedHour());
         }
     }
 
-    // A picker the user had not touched offers the current time for a one-tap check-in
+    // Without a pick, the time is the current one, for a one-tap check-in
     @Test
-    public void untouchedTimePickerShowsNowAfterAVisitToAFilePicker() {
+    public void anUntouchedTimeIsStillNowAfterAVisitToAFilePicker() {
         final TimeZone originalZone = TimeZone.getDefault();
         TimeZone.setDefault(TimeZone.getTimeZone("GMT"));
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
@@ -441,21 +437,9 @@ public class MyTimeMainActivityTest {
             visitFilePicker(
                     scenario, IMPORT, null, () -> TimeZone.setDefault(TimeZone.getTimeZone("GMT+05:00")));
 
-            assertTimePickerShowsNow(scenario);
+            assertTimeShownIsNow();
         } finally {
             TimeZone.setDefault(originalZone);
-        }
-    }
-
-    @Test
-    public void minuteTypedIntoThePickerIsStillThereAfterAVisitToAFilePicker() {
-        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
-            final int typedMinute = typeAMinuteThatIsNotNow(scenario);
-
-            visitFilePicker(scenario, EXPORT, null, () -> { });
-
-            scenario.onActivity(activity -> assertEquals(typedMinute,
-                    ((TimePicker) activity.findViewById(R.id.timePicker)).getMinute()));
         }
     }
 
@@ -467,7 +451,7 @@ public class MyTimeMainActivityTest {
         final int pickedHour = (LocalTime.now().getHour() + 3) % 24;
         final ActivityController<MyTimeMainActivity> stopped =
                 Robolectric.buildActivity(MyTimeMainActivity.class).setup();
-        stopped.get().<TimePicker>findViewById(R.id.timePicker).setHour(pickedHour);
+        pickTime(screen, pickedHour, 30);
         screen.chooseFromMenu(EXPORT);
         final int requestCode = shadowOf(stopped.get()).getNextStartedActivityForResult().requestCode;
         final Bundle savedState = new Bundle();
@@ -481,10 +465,9 @@ public class MyTimeMainActivityTest {
             recreated.restoreInstanceState(savedState).postCreate(savedState);
             shadowOf(recreated.get()).callOnActivityResult(requestCode, Activity.RESULT_CANCELED, null);
             recreated.resume().visible();
-            // The screen places the picker when it is first drawn
             screen.settle();
 
-            assertEquals(pickedHour, recreated.get().<TimePicker>findViewById(R.id.timePicker).getHour());
+            assertEquals(LocalTime.of(pickedHour, 30), checkInTime(screen));
         } finally {
             recreated.pause().stop().destroy();
         }
@@ -495,24 +478,24 @@ public class MyTimeMainActivityTest {
     @Test
     public void pickedTimeIsStillThereAfterResumingMoreThanOnce() {
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
-            final int pickedHour = pickAnHourThatIsNotNow(scenario);
+            final int pickedHour = pickAnHourThatIsNotNow();
 
             pauseAndResume(scenario);
             pauseAndResume(scenario);
 
-            assertEquals(pickedHour, pickedHour(scenario));
+            assertEquals(pickedHour, pickedHour());
         }
     }
 
-    // Rotation. The recreated activity has a new picker, which starts at the current time.
+    // Rotation. The recreated activity starts at the current time, and is told of the pick.
     @Test
     public void pickedTimeSurvivesRecreation() {
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
-            final int pickedHour = pickAnHourThatIsNotNow(scenario);
+            final int pickedHour = pickAnHourThatIsNotNow();
 
             scenario.recreate();
 
-            assertEquals(pickedHour, pickedHour(scenario));
+            assertEquals(pickedHour, pickedHour());
         }
     }
 
@@ -520,18 +503,18 @@ public class MyTimeMainActivityTest {
     @Test
     public void pickedTimeSurvivesRecreationUnderAbout() {
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
-            final int pickedHour = pickAnHourThatIsNotNow(scenario);
+            final int pickedHour = pickAnHourThatIsNotNow();
 
             visitAbout(scenario, about -> scenario.recreate());
 
-            assertEquals(pickedHour, pickedHour(scenario));
+            assertEquals(pickedHour, pickedHour());
         }
     }
 
-    // The user may read About for a while. A picker they had not touched would then offer a
-    // stale time for a one-tap check-in.
+    // The user may read About for a while. The time they had not touched must not be a stale
+    // one by then, for a one-tap check-in.
     @Test
-    public void untouchedTimePickerShowsNowAfterAVisitToAbout() {
+    public void anUntouchedTimeIsStillNowAfterAVisitToAbout() {
         final TimeZone originalZone = TimeZone.getDefault();
         TimeZone.setDefault(TimeZone.getTimeZone("GMT"));
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
@@ -539,22 +522,22 @@ public class MyTimeMainActivityTest {
             // time zone changes instead)
             visitAbout(scenario, about -> TimeZone.setDefault(TimeZone.getTimeZone("GMT+05:00")));
 
-            assertTimePickerShowsNow(scenario);
+            assertTimeShownIsNow();
         } finally {
             TimeZone.setDefault(originalZone);
         }
     }
 
-    // The picker is a view, which would save its time and take it back in the next activity, and
-    // only once the screen is drawn, after onResume. It must not: whether a pick is kept is for
-    // the activity to say (pickedTime), and this one was made in a stay that is over.
+    // Material's own state of a picker saves its time and takes it back in the next activity,
+    // whatever onResume says. It must not: whether a pick is kept is for the activity to say
+    // (pickedInSession), and this one was made in a stay that is over.
     @Test
     public void aPickFromAnEarlierStayIsNotBroughtBackByTheRecreatedPicker() {
         final ActivityController<MyTimeMainActivity> first =
                 Robolectric.buildActivity(MyTimeMainActivity.class).setup();
         screen.settle();
         final int pickedHour = (LocalTime.now().getHour() + 3) % 24;
-        first.get().<TimePicker>findViewById(R.id.timePicker).setHour(pickedHour);
+        pickTime(screen, pickedHour, 30);
         // Behind another app, where the system destroys the activity to have its memory
         final Bundle savedState = new Bundle();
         first.pause().stop().saveInstanceState(savedState).destroy();
@@ -565,10 +548,8 @@ public class MyTimeMainActivityTest {
             recreated.restoreInstanceState(savedState).postCreate(savedState).resume().visible();
             screen.settle();
 
-            final TimePicker timePicker = recreated.get().findViewById(R.id.timePicker);
-            assertNotEquals(pickedHour, timePicker.getHour());
-            // And it is not a pick of this stay either: the next visit shows the time it is then
-            assertEquals(LocalTime.now().getHour(), timePicker.getHour());
+            assertNotEquals(pickedHour, pickedHour());
+            assertTimeShownIsNow();
         } finally {
             recreated.pause().stop().destroy();
         }
@@ -580,12 +561,12 @@ public class MyTimeMainActivityTest {
         final TimeZone originalZone = TimeZone.getDefault();
         TimeZone.setDefault(TimeZone.getTimeZone("GMT"));
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
-            pickAnHourThatIsNotNow(scenario);
+            pickAnHourThatIsNotNow();
             leaveTheAppAndComeBack(scenario);
 
             visitAbout(scenario, about -> TimeZone.setDefault(TimeZone.getTimeZone("GMT+05:00")));
 
-            assertTimePickerShowsNow(scenario);
+            assertTimeShownIsNow();
         } finally {
             TimeZone.setDefault(originalZone);
         }
@@ -598,44 +579,17 @@ public class MyTimeMainActivityTest {
         final TimeZone originalZone = TimeZone.getDefault();
         TimeZone.setDefault(TimeZone.getTimeZone("GMT"));
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
-            final int hourFirstShown = pickedHour(scenario);
-            pickAnHourThatIsNotNow(scenario);
-            scenario.onActivity(activity ->
-                    ((TimePicker) activity.findViewById(R.id.timePicker)).setHour(hourFirstShown));
+            final int hourFirstShown = pickedHour();
+            pickAnHourThatIsNotNow();
+            openTimePicker(screen).set(hourFirstShown, 30);
+            timePicker(screen).ok();
 
             // So that "now" is no longer the hour first shown
             visitAbout(scenario, about -> TimeZone.setDefault(TimeZone.getTimeZone("GMT+05:00")));
 
-            assertEquals(hourFirstShown, pickedHour(scenario));
+            assertEquals(hourFirstShown, pickedHour());
         } finally {
             TimeZone.setDefault(originalZone);
-        }
-    }
-
-    // The picker only takes typed digits as its time when their field loses focus, which
-    // opening the menu does not make it do
-    @Test
-    public void minuteTypedIntoThePickerIsStillThereAfterAVisitToAbout() {
-        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
-            final int typedMinute = typeAMinuteThatIsNotNow(scenario);
-
-            visitAbout(scenario, about -> { });
-
-            scenario.onActivity(activity -> assertEquals(typedMinute,
-                    ((TimePicker) activity.findViewById(R.id.timePicker)).getMinute()));
-        }
-    }
-
-    @Test
-    public void checkInSavesAMinuteTypedIntoThePicker() {
-        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
-            waitForListRows(scenario, 1);
-            final int typedMinute = typeAMinuteThatIsNotNow(scenario);
-
-            screen.button("Check In").click();
-            waitForListRows(scenario, 2);
-
-            assertEquals(typedMinute, provider.getAll().get(0).getMinute());
         }
     }
 
@@ -674,11 +628,11 @@ public class MyTimeMainActivityTest {
     // A keyboard or a D-pad reaches the days that are further down, as it did in the old list:
     // the list takes the focus, the arrow keys go from day to day and Page Up and Page Down by
     // what is in view, the day they are on shows it, and at the list's end Down goes on, to
-    // the time picker and the button under it
+    // the times to pick from and the button under it
     @Test
     public void theListIsGoneThroughWithAKeyboard() {
         for (int day = 1; day <= 30; day++) {
-            assertTrue(provider.saveCheckIn(EARLIER_CHECK_IN.minusDays(day)));
+            assertTrue(CheckIns.save(provider, EARLIER_CHECK_IN.minusDays(day)));
         }
         screen.isUsedWithAKeyboard();
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
@@ -765,7 +719,7 @@ public class MyTimeMainActivityTest {
     @Test
     public void arrowKeyPressesThatComeTogetherEachGoOneDayOn() {
         for (int day = 1; day <= 30; day++) {
-            assertTrue(provider.saveCheckIn(EARLIER_CHECK_IN.minusDays(day)));
+            assertTrue(CheckIns.save(provider, EARLIER_CHECK_IN.minusDays(day)));
         }
         screen.isUsedWithAKeyboard();
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
@@ -803,7 +757,7 @@ public class MyTimeMainActivityTest {
     @Test
     public void thePageKeysReachTheFirstAndTheLastDayAndThenLeaveTheList() {
         for (int day = 1; day <= 30; day++) {
-            assertTrue(provider.saveCheckIn(EARLIER_CHECK_IN.minusDays(day)));
+            assertTrue(CheckIns.save(provider, EARLIER_CHECK_IN.minusDays(day)));
         }
         screen.isUsedWithAKeyboard();
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
@@ -855,8 +809,8 @@ public class MyTimeMainActivityTest {
             aLongDay.add(start.plusMinutes(minute).atZone(ZoneId.systemDefault()).toInstant());
         }
         assertEquals(600, provider.saveCheckIns(aLongDay));
-        assertTrue(provider.saveCheckIn(EARLIER_CHECK_IN.minusDays(1)));
-        assertTrue(provider.saveCheckIn(EARLIER_CHECK_IN.minusDays(3)));
+        assertTrue(CheckIns.save(provider, EARLIER_CHECK_IN.minusDays(1)));
+        assertTrue(CheckIns.save(provider, EARLIER_CHECK_IN.minusDays(3)));
         screen.isUsedWithAKeyboard();
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
             waitUntil("the list to show its rows", () -> screen.rowCount() > 1);
@@ -914,7 +868,7 @@ public class MyTimeMainActivityTest {
     @Test
     public void theKeysGoOnFromADayThatIsInViewAfterTheListWasScrolledWithAFinger() {
         for (int day = 1; day <= 30; day++) {
-            assertTrue(provider.saveCheckIn(EARLIER_CHECK_IN.minusDays(day)));
+            assertTrue(CheckIns.save(provider, EARLIER_CHECK_IN.minusDays(day)));
         }
         screen.isUsedWithAKeyboard();
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
@@ -949,7 +903,7 @@ public class MyTimeMainActivityTest {
             assertFalse(screen.icon("More options").hasFocus());
 
             // With its first day it is one
-            assertTrue(provider.saveCheckIn(EARLIER_CHECK_IN));
+            assertTrue(CheckIns.save(provider, EARLIER_CHECK_IN));
             pauseAndResume(scenario);
             waitForListRows(scenario, 1);
             list.focus();
@@ -984,10 +938,7 @@ public class MyTimeMainActivityTest {
     public void checkInCannotBeTappedWhileACheckInIsBeingSaved() {
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
             waitForListRows(scenario, 1);
-            scenario.onActivity(activity -> {
-                ((TimePicker) activity.findViewById(R.id.timePicker)).setHour(7);
-                ((TimePicker) activity.findViewById(R.id.timePicker)).setMinute(30);
-            });
+            pickTime(screen, 7, 30);
 
             try (Databases.Hold hold = Databases.holdUpSaves(ApplicationProvider.getApplicationContext())) {
                 screen.button("Check In").click();
@@ -1011,10 +962,7 @@ public class MyTimeMainActivityTest {
         screen.isUsedWithAKeyboard();
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
             waitForListRows(scenario, 1);
-            scenario.onActivity(activity -> {
-                ((TimePicker) activity.findViewById(R.id.timePicker)).setHour(7);
-                ((TimePicker) activity.findViewById(R.id.timePicker)).setMinute(30);
-            });
+            pickTime(screen, 7, 30);
             screen.button("Check In").focus();
             assertTrue(screen.button("Check In").hasFocus());
 
@@ -1027,7 +975,8 @@ public class MyTimeMainActivityTest {
             assertTrue(screen.button("Check In").hasFocus());
             assertEquals(2, provider.getAll().size());
             // And Enter is a check-in again
-            scenario.onActivity(activity -> ((TimePicker) activity.findViewById(R.id.timePicker)).setMinute(45));
+            pickTime(screen, 7, 45);
+            screen.button("Check In").focus();
             try (Databases.Hold hold = Databases.holdUpSaves(ApplicationProvider.getApplicationContext())) {
                 screen.button("Check In").press("Enter");
                 assertFalse(screen.button("Check In").isEnabled());
@@ -1045,10 +994,7 @@ public class MyTimeMainActivityTest {
         screen.isUsedWithAKeyboard();
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
             waitForListRows(scenario, 1);
-            scenario.onActivity(activity -> {
-                ((TimePicker) activity.findViewById(R.id.timePicker)).setHour(7);
-                ((TimePicker) activity.findViewById(R.id.timePicker)).setMinute(30);
-            });
+            pickTime(screen, 7, 30);
             // A check-in with Enter, after which the button has the focus again
             screen.button("Check In").focus();
             try (Databases.Hold hold = Databases.holdUpSaves(ApplicationProvider.getApplicationContext())) {
@@ -1058,13 +1004,13 @@ public class MyTimeMainActivityTest {
             waitUntil("the check-in to be saved", () -> provider.getAll().size() == 2);
             waitUntil("the button to be enabled again", () -> screen.button("Check In").isEnabled());
             assertTrue(screen.button("Check In").hasFocus());
-            // The user goes on to the list
+            // The user sets the next time, and goes on to the list
+            pickTime(screen, 7, 45);
             screen.tagged(TestTags.CHECK_IN_LIST).focus();
             assertTrue(screen.tagged(TestTags.CHECK_IN_LIST).hasFocus());
             assertFalse(screen.button("Check In").hasFocus());
 
             // A check-in that is not made with the keyboard: Voice Access, say
-            scenario.onActivity(activity -> ((TimePicker) activity.findViewById(R.id.timePicker)).setMinute(45));
             try (Databases.Hold hold = Databases.holdUpSaves(ApplicationProvider.getApplicationContext())) {
                 screen.button("Check In").accessibilityClick();
                 assertFalse(screen.button("Check In").isEnabled());
@@ -1083,10 +1029,7 @@ public class MyTimeMainActivityTest {
     public void aCheckInTheDatabaseRefusesIsReportedAlsoAfterTheActivityIsClosed() {
         Databases.refuseToSaveAnything(ApplicationProvider.getApplicationContext());
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
-            scenario.onActivity(activity -> {
-                ((TimePicker) activity.findViewById(R.id.timePicker)).setHour(7);
-                ((TimePicker) activity.findViewById(R.id.timePicker)).setMinute(30);
-            });
+            pickTime(screen, 7, 30);
             screen.button("Check In").click();
             scenario.onActivity(Activity::finish);
         }
@@ -1096,17 +1039,16 @@ public class MyTimeMainActivityTest {
         }
     }
 
-    /** Sets the time picker three hours ahead, and returns that hour. */
-    private static int pickAnHourThatIsNotNow(ActivityScenario<MyTimeMainActivity> scenario) {
+    /** Picks a time three hours ahead of now, with Custom, and returns its hour. */
+    private int pickAnHourThatIsNotNow() {
         final int hour = (LocalTime.now().getHour() + 3) % 24;
-        scenario.onActivity(activity -> ((TimePicker) activity.findViewById(R.id.timePicker)).setHour(hour));
+        pickTime(screen, hour, LocalTime.now().getMinute());
         return hour;
     }
 
-    private static int pickedHour(ActivityScenario<MyTimeMainActivity> scenario) {
-        AtomicInteger hour = new AtomicInteger();
-        scenario.onActivity(activity -> hour.set(((TimePicker) activity.findViewById(R.id.timePicker)).getHour()));
-        return hour.get();
+    /** The hour of the time that Check In would save. */
+    private int pickedHour() {
+        return checkInTime(screen).getHour();
     }
 
     /**
@@ -1151,60 +1093,18 @@ public class MyTimeMainActivityTest {
         scenario.moveToState(Lifecycle.State.RESUMED);
     }
 
-    /** Types a minute, 30 away from the current one, into the picker's minute field, and returns it. */
-    private static int typeAMinuteThatIsNotNow(ActivityScenario<MyTimeMainActivity> scenario) {
-        AtomicInteger typed = new AtomicInteger();
-        scenario.onActivity(activity -> {
-            TimePicker timePicker = activity.findViewById(R.id.timePicker);
-            final int minute = (timePicker.getMinute() + 30) % 60;
-            EditText minuteField = minuteFieldOf(timePicker);
-            assertTrue("the minute field did not take focus", minuteField.requestFocus());
-            minuteField.setText(String.valueOf(minute));
-            // Typed, but not the picker's time yet
-            assertTrue(timePicker.getMinute() != minute);
-            typed.set(minute);
-        });
-        return typed.get();
-    }
-
-    private static EditText minuteFieldOf(View view) {
-        if (view instanceof NumberPicker && ((NumberPicker) view).getMaxValue() == 59) {
-            NumberPicker minutes = (NumberPicker) view;
-            for (int i = 0; i < minutes.getChildCount(); i++) {
-                if (minutes.getChildAt(i) instanceof EditText) {
-                    return (EditText) minutes.getChildAt(i);
-                }
-            }
-        } else if (view instanceof ViewGroup) {
-            ViewGroup group = (ViewGroup) view;
-            for (int i = 0; i < group.getChildCount(); i++) {
-                EditText found = minuteFieldOf(group.getChildAt(i));
-                if (found != null) {
-                    return found;
-                }
-            }
-        }
-        return null;
-    }
-
-    private static void assertTimePickerShowsNow(ActivityScenario<MyTimeMainActivity> scenario) {
-        scenario.onActivity(activity -> {
-            TimePicker timePicker = activity.findViewById(R.id.timePicker);
-            final LocalTime shown = LocalTime.of(timePicker.getHour(), timePicker.getMinute());
-            // Allow for the minute changing, also across midnight
-            final long secondsBehindNow = Math.floorMod(
-                    Duration.between(shown, LocalTime.now()).getSeconds(), 24 * 60 * 60);
-            assertTrue("picker shows " + shown, secondsBehindNow < 120);
-        });
+    private void assertTimeShownIsNow() {
+        final LocalTime shown = checkInTime(screen);
+        // Allow for the minute changing, also across midnight
+        final long secondsBehindNow = Math.floorMod(
+                Duration.between(shown, LocalTime.now()).getSeconds(), 24 * 60 * 60);
+        assertTrue("the time shown is " + shown, secondsBehindNow < 120);
+        assertEquals("Now", optionPicked(screen));
     }
 
     /** Picks a time, taps Check In, and waits for the save to finish (the button re-enables). */
     private void checkInAt(ActivityScenario<MyTimeMainActivity> scenario, int hour, int minute) {
-        scenario.onActivity(activity -> {
-            TimePicker timePicker = activity.findViewById(R.id.timePicker);
-            timePicker.setHour(hour);
-            timePicker.setMinute(minute);
-        });
+        pickTime(screen, hour, minute);
         screen.button("Check In").click();
         waitUntil("the check-in to be saved", () -> screen.button("Check In").isEnabled());
     }
