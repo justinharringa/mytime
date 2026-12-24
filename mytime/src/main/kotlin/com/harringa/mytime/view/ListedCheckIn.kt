@@ -1,6 +1,7 @@
 package com.harringa.mytime.view
 
 import android.content.res.Resources
+import android.text.format.DateFormat
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
@@ -33,3 +34,9 @@ fun LocalDateTime.listedTime(): String = format(LISTED_TIME)
 fun LocalDateTime.fullDate(resources: Resources): String = toLocalDate().format(
     DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL).withLocale(resources.configuration.locales[0]),
 )
+
+/** The day of a check-in where there is little room, in the phone's language: Mon, Jan 5. */
+fun LocalDateTime.shortDate(resources: Resources): String {
+    val locale = resources.configuration.locales[0]
+    return format(DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(locale, "EEEMMMd"), locale))
+}

@@ -236,7 +236,17 @@ public class CheckInDaysTest {
     @Test
     public void aDayThatIsOverHasNoTotalWhileACheckInIsMissing() {
         assertNull(dayTotal(List.of(DAY.atTime(9, 0), DAY.atTime(12, 0), DAY.atTime(17, 30)), DAY.plusDays(1)));
-        assertNull(dayTotal(List.of(DAY.atTime(9, 0)), DAY.minusDays(1)));
+        assertNull(dayTotal(List.of(DAY.atTime(9, 0)), DAY.plusDays(1)));
+        assertNull(dayTotal(List.of(DAY.atTime(0, 0)), DAY.plusDays(1)));
+    }
+
+    // Just before midnight a check-in can be for the first minutes of tomorrow. Nothing is
+    // missing on a day that has yet to come.
+    @Test
+    public void aDayThatIsYetToComeIsNotMissingACheckIn() {
+        for (LocalDateTime first : List.of(DAY.atTime(0, 0), DAY.atTime(0, 5))) {
+            assertEquals(Duration.ZERO, dayTotal(List.of(first), DAY.minusDays(1)));
+        }
     }
 
     // The last check-in of today may be the one that is still open

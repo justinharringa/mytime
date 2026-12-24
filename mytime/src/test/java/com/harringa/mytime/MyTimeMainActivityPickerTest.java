@@ -31,6 +31,7 @@ import com.harringa.mytime.testing.Message;
 import com.harringa.mytime.testing.Node;
 import com.harringa.mytime.testing.ResetCheckInContentProviderRule;
 import com.harringa.mytime.testing.Screen;
+import com.harringa.mytime.testing.SystemInsets;
 import com.harringa.mytime.testing.TimeZoneRule;
 import com.harringa.mytime.testing.TimePickerDialog;
 import com.harringa.mytime.transfer.TransferOutcome;
@@ -45,6 +46,7 @@ import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.Config;
+import org.robolectric.annotation.GraphicsMode;
 
 import java.time.Duration;
 import java.time.LocalDate;
@@ -542,7 +544,7 @@ public class MyTimeMainActivityPickerTest {
             theNextMinuteStarts();
 
             assertEquals(LocalTime.of(9, 0), checkInTime(screen));
-            assertEquals(inFull(monday), shownDay());
+            assertEquals(inShort(monday), shownDay());
             checkIn(2);
             assertEquals(monday.atTime(9, 0), provider.getAll().get(0));
         }
@@ -579,7 +581,7 @@ public class MyTimeMainActivityPickerTest {
             pickTime(screen, 23, 30);
 
             assertEquals(LocalTime.of(23, 30), checkInTime(screen));
-            assertEquals(inFull(yesterday), shownDay());
+            assertEquals(inShort(yesterday), shownDay());
             assertEquals("Check-in time: 11:30 PM on " + inFull(yesterday), spokenTime());
             checkIn(2);
             assertEquals(yesterday.atTime(23, 30), provider.getAll().get(0));
@@ -598,14 +600,29 @@ public class MyTimeMainActivityPickerTest {
         try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
             screen.button("1 minute after").click();
             assertEquals(LocalTime.MIDNIGHT, checkInTime(screen));
-            assertEquals(inFull(monday.plusDays(1)), shownDay());
+            assertEquals(inShort(monday.plusDays(1)), shownDay());
             screen.button("1 minute before").click();
             assertNull(shownDay());
 
             clock.letPassOnTheClock(Duration.ofMinutes(1));
             theNextMinuteStarts();
             assertEquals(LocalTime.of(23, 59), checkInTime(screen));
-            assertEquals(inFull(monday), shownDay());
+            assertEquals(inShort(monday), shownDay());
+        }
+    }
+
+    // And is saved on that day, which is not missing a check-in before it has begun
+    @Test
+    public void aCheckInForTomorrowIsNotMissingAnother() {
+        clock.moveToWhereItIs(LocalTime.of(23, 58));
+        try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
+            pickTime(screen, 0, 5);
+            checkIn(2);
+
+            assertEquals(LocalDate.now().plusDays(1).atTime(0, 5), provider.getAll().get(0));
+            waitUntil("tomorrow's row", () -> screen.rowCount() == 2);
+            final String total = screen.allTagged(com.harringa.mytime.ui.TestTags.DAY_TOTAL).get(0).text();
+            assertTrue(total, total.matches("\\d\\dh \\d\\dm"));
         }
     }
 
@@ -622,7 +639,7 @@ public class MyTimeMainActivityPickerTest {
             theNextMinuteStarts();
 
             assertEquals(LocalTime.of(23, 30), checkInTime(screen));
-            assertEquals(inFull(monday), shownDay());
+            assertEquals(inShort(monday), shownDay());
         }
     }
 
@@ -640,6 +657,10 @@ public class MyTimeMainActivityPickerTest {
 
     private static String inFull(LocalDate day) {
         return day.format(DateTimeFormatter.ofPattern("EEEE, MMMM d, yyyy", Locale.US));
+    }
+
+    private static String inShort(LocalDate day) {
+        return day.format(DateTimeFormatter.ofPattern("EEE, MMM d", Locale.US));
     }
 
     /** The screen looks at the clock again then, which a test sets while no time passes for it. */
@@ -724,6 +745,40 @@ public class MyTimeMainActivityPickerTest {
             picker.ok();
             assertEquals(LocalTime.of(21, 20), checkInTime(screen));
         }
+    }
+
+    // Large text on a small screen, or on a phone on its side, leaves little room. The bar must
+    // not take all of it: the list has room for a day, and the option that is picked is in view.
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    public void theBarLeavesRoomForTheListWhereTextIsLargeAndTheScreenSmall() {
+        clock.moveToWhereItIs(LocalTime.of(0, 10));
+        for (String size : List.of("w320dp-h480dp-port-mdpi", "w360dp-h560dp-port-mdpi", "w569dp-h320dp-land-mdpi")) {
+            RuntimeEnvironment.setQualifiers(size);
+            RuntimeEnvironment.setFontScale(2f);
+            try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
+                scenario.onActivity(activity -> SystemInsets.give(activity.getWindow(), 24, 24, 0, 0));
+                screen.settle();
+                assertPickedOptionIsInView(size);
+                screen.button("1 minute before").scrollIntoView();
+                screen.button("1 minute before").click();
+                assertPickedOptionIsInView(size);
+                screen.button("Custom").scrollIntoView();
+                pickTime(screen, 23, 30);
+
+                assertPickedOptionIsInView(size);
+                assertNotNull(shownDay());
+                final int bar = screen.tagged(com.harringa.mytime.ui.TestTags.CHECK_IN_BAR).bounds()[1];
+                final int list = screen.tagged(com.harringa.mytime.ui.TestTags.CHECK_IN_LIST).bounds()[1];
+                assertTrue(size + ": the list has " + (bar - list), bar - list >= 80);
+                assertFalse(screen.button("Check In").isPartlyHidden());
+            }
+        }
+    }
+
+    private void assertPickedOptionIsInView(String size) {
+        final Node picked = screen.button(optionPicked(screen));
+        assertFalse(size + ": " + picked.text() + " is partly hidden", picked.isPartlyHidden());
     }
 
     // ---- Rotation, and leaving the app ----

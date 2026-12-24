@@ -46,9 +46,16 @@ private val isRadioButton = SemanticsMatcher("is a radio button") {
 internal fun letADoubleTapPass() = shadowOf(Looper.getMainLooper())
     .idleFor(Duration.ofMillis(ViewConfiguration.getDoubleTapTimeout().toLong()))
 
-/** Taps Custom, and returns the time picker that opens, once it takes taps. */
+/**
+ * Taps Custom, and returns the time picker that opens, once it takes taps. Where large text puts
+ * the options in a row that scrolls, scrolls there first.
+ */
 fun Screen.openTimePicker(): TimePickerDialog {
-    button("Custom").click()
+    val custom = button("Custom")
+    if (custom.isPartlyHidden()) {
+        custom.scrollIntoView()
+    }
+    custom.click()
     letADoubleTapPass()
     return checkNotNull(timePicker()) { "no time picker opened" }
 }

@@ -2,6 +2,8 @@ package com.harringa.mytime.ui
 
 import android.text.format.DateFormat
 import android.view.ViewConfiguration
+import androidx.annotation.StringRes
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -27,6 +29,8 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
@@ -67,11 +71,13 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.painterResource
@@ -85,6 +91,8 @@ import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import com.harringa.mytime.R
@@ -99,6 +107,7 @@ import java.time.LocalDateTime
 import java.time.ZoneId
 import java.util.Date
 import kotlinx.coroutines.withTimeoutOrNull
+import com.harringa.mytime.view.shortDate
 
 /**
  * The check-ins as they were read from the database, one row per day.
@@ -486,78 +495,128 @@ private fun CheckInBar(
                 .ignoringTouchesThatBeginWhile { ignoresTouch() }
                 .padding(horizontal = dimensionResource(R.dimen.activity_horizontal_margin)),
         ) {
-            TimeOptions(picked, onPick, onCustom)
-            // The day of the check-in, if that is not today, which nobody can tell from the time.
-            // On a line of its own: beside the button it would be cut up where text is large.
-            val day = if (at.toLocalDate() == today) null else at.fullDate(LocalResources.current)
-            if (day != null) {
-                Text(
-                    day,
-                    modifier = Modifier
-                        .testTag(TestTags.CHECK_IN_DATE)
-                        // TalkBack says it with the time
-                        .semantics { hideFromAccessibility() },
-                    style = MaterialTheme.typography.bodyMedium,
-                )
+            val density = LocalDensity.current
+            val window = with(density) { LocalWindowInfo.current.containerSize.toSize().toDpSize() }
+            // Every row here is one that the list loses
+            val savesHeight = window.height < LowScreen * density.fontScale
+            // The day of the check-in, if that is not today, which nobody can tell from the time
+            val anotherDay = at.toLocalDate() != today
+            // On a line of its own where it would be cut up between the time and the button
+            val dayBesideTheTime = savesHeight && window.width >= WideScreen
+            TimeOptions(picked, onPick, onCustom, inOneRow = savesHeight)
+            if (anotherDay && !dayBesideTheTime) {
+                DayOfTheCheckIn(at)
             }
             Row(
                 Modifier.fillMaxWidth().padding(bottom = 8.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                TimeOfTheCheckIn(at, day, Modifier.weight(1f))
+                TimeOfTheCheckIn(at, anotherDay, Modifier.weight(1f))
+                if (anotherDay && dayBesideTheTime) {
+                    DayOfTheCheckIn(at)
+                }
                 CheckInButton(enabled, onCheckIn)
             }
         }
     }
 }
 
-// One of four. They go on in a second row where the screen is not wide enough for all, or the
-// text is large.
+// Times the size of the text: a phone on its side, or a small one that is upright with large text
+private val LowScreen = 300.dp
+private val WideScreen = 500.dp
+
 @Composable
-private fun TimeOptions(picked: CheckInTime, onPick: (CheckInTime) -> Unit, onCustom: () -> Unit) {
-    FlowRow(
-        Modifier.testTag(TestTags.CHECK_IN_OPTIONS).selectableGroup(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        for ((label, time) in PickableTimes) {
-            val selected = if (time == null) picked is CheckInTime.Custom else picked == time
-            FilterChip(
-                selected = selected,
-                // Custom opens the picker also when it is picked already, to change the time
-                onClick = { if (time == null) onCustom() else onPick(time) },
-                label = { Text(stringResource(label)) },
-                // A chip calls itself a box to tick, of which there can be more than one
-                modifier = Modifier.semantics { role = Role.RadioButton },
-                // Colour is not the only sign of the one that is picked
-                leadingIcon = if (selected) {
-                    {
-                        Icon(
-                            painterResource(R.drawable.ic_check),
-                            // TalkBack says it is selected
-                            contentDescription = null,
-                            modifier = Modifier.size(FilterChipDefaults.IconSize),
-                        )
-                    }
-                } else {
-                    null
-                },
-            )
+private fun DayOfTheCheckIn(at: LocalDateTime) {
+    Text(
+        at.shortDate(LocalResources.current),
+        modifier = Modifier
+            .testTag(TestTags.CHECK_IN_DATE)
+            // TalkBack says it with the time
+            .semantics { hideFromAccessibility() },
+        style = MaterialTheme.typography.bodyMedium,
+    )
+}
+
+// One of four. They go on in a second row where the screen is not wide enough for all, or the
+// text is large. Large text on a low screen leaves no room for more rows, which the list would
+// lose: there they are in one that scrolls.
+@Composable
+private fun TimeOptions(
+    picked: CheckInTime,
+    onPick: (CheckInTime) -> Unit,
+    onCustom: () -> Unit,
+    inOneRow: Boolean,
+) {
+    val modifier = Modifier.testTag(TestTags.CHECK_IN_OPTIONS).selectableGroup()
+    val space = Arrangement.spacedBy(8.dp)
+    if (inOneRow) {
+        Row(modifier.horizontalScroll(rememberScrollState()), space) {
+            PickableTimes.forEach { (label, time) -> TimeOption(label, time, picked, onPick, onCustom) }
+        }
+    } else {
+        FlowRow(modifier, space) {
+            PickableTimes.forEach { (label, time) -> TimeOption(label, time, picked, onPick, onCustom) }
         }
     }
 }
 
-// The time that Check In saves, as the system's clock shows a time. TalkBack is told its [day] with
-// it, which is null for today.
+/** @param time what this one picks, or null for Custom */
 @Composable
-private fun TimeOfTheCheckIn(at: LocalDateTime, day: String?, modifier: Modifier) {
+private fun TimeOption(
+    @StringRes label: Int,
+    time: CheckInTime?,
+    picked: CheckInTime,
+    onPick: (CheckInTime) -> Unit,
+    onCustom: () -> Unit,
+) {
+    val selected = if (time == null) picked is CheckInTime.Custom else picked == time
+    // The one that is picked can be out of view, in a row that scrolls. All of it must be in view,
+    // also what the check mark adds to it.
+    val intoView = remember { BringIntoViewRequester() }
+    var size by remember { mutableStateOf(IntSize.Zero) }
+    LaunchedEffect(selected, size) {
+        if (selected) {
+            intoView.bringIntoView()
+        }
+    }
+    FilterChip(
+        selected = selected,
+        // Custom opens the picker also when it is picked already, to change the time
+        onClick = { if (time == null) onCustom() else onPick(time) },
+        label = { Text(stringResource(label), maxLines = 1) },
+        // A chip calls itself a box to tick, of which there can be more than one
+        modifier = Modifier
+            .bringIntoViewRequester(intoView)
+            .onSizeChanged { size = it }
+            .semantics { role = Role.RadioButton },
+        // Colour is not the only sign of the one that is picked
+        leadingIcon = if (selected) {
+            {
+                Icon(
+                    painterResource(R.drawable.ic_check),
+                    // TalkBack says it is selected
+                    contentDescription = null,
+                    modifier = Modifier.size(FilterChipDefaults.IconSize),
+                )
+            }
+        } else {
+            null
+        },
+    )
+}
+
+// The time that Check In saves, as the system's clock shows a time. TalkBack is told its day with
+// it if that is not today.
+@Composable
+private fun TimeOfTheCheckIn(at: LocalDateTime, anotherDay: Boolean, modifier: Modifier) {
     val context = LocalContext.current
     val shown = DateFormat.getTimeFormat(context)
         .format(Date.from(at.atZone(ZoneId.systemDefault()).toInstant()))
-    val spoken = if (day == null) {
-        stringResource(R.string.checkInTimeDescription, shown)
+    val spoken = if (anotherDay) {
+        stringResource(R.string.checkInTimeAndDayDescription, shown, at.fullDate(LocalResources.current))
     } else {
-        stringResource(R.string.checkInTimeAndDayDescription, shown, day)
+        stringResource(R.string.checkInTimeDescription, shown)
     }
     Text(
         shown,
