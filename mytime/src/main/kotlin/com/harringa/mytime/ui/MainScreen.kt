@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
@@ -107,6 +106,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
 import com.harringa.mytime.R
@@ -674,7 +674,7 @@ private fun TimeOption(
 // day stays where it was tapped when the next day is shorter. In a window too low for that, the
 // time gets as small as it must.
 @Composable
-private fun TimeOfTheCheckIn(at: ZonedDateTime, anotherDay: Boolean, buttons: @Composable RowScope.() -> Unit) {
+private fun TimeOfTheCheckIn(at: ZonedDateTime, anotherDay: Boolean, buttons: @Composable () -> Unit) {
     val context = LocalContext.current
     val shown = DateFormat.getTimeFormat(context)
         .format(Date.from(at.toInstant()))
@@ -683,7 +683,11 @@ private fun TimeOfTheCheckIn(at: ZonedDateTime, anotherDay: Boolean, buttons: @C
     } else {
         stringResource(R.string.checkInTimeDescription, shown)
     }
-    val style = MaterialTheme.typography.headlineSmall
+    // Its lines get lower with the text. The theme's height in sp stays, or even grows: Android makes
+    // large text grow less than small text.
+    val style = MaterialTheme.typography.headlineSmall.run {
+        copy(lineHeight = (lineHeight.value / fontSize.value).em)
+    }
     val measurer = rememberTextMeasurer()
     val fullHeight = measurer.measure(shown, style, maxLines = 1, softWrap = false).size.height
     val small = style.copy(fontSize = MaterialTheme.typography.bodyLarge.fontSize)
@@ -702,8 +706,9 @@ private fun TimeOfTheCheckIn(at: ZonedDateTime, anotherDay: Boolean, buttons: @C
             Row(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                content = buttons,
-            )
+            ) {
+                buttons()
+            }
         },
         modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
     ) { (timeText, buttonRow), constraints ->
@@ -717,8 +722,12 @@ private fun TimeOfTheCheckIn(at: ZonedDateTime, anotherDay: Boolean, buttons: @C
         )
         val height = if (under) time.height + row.height else maxOf(time.height, row.height)
         layout(constraints.maxWidth, height) {
-            time.placeRelative(0, if (under) 0 else (height - time.height) / 2)
-            row.placeRelative(constraints.maxWidth - row.width, if (under) time.height else (height - row.height) / 2)
+            val middle = Alignment.CenterVertically
+            time.placeRelative(0, if (under) 0 else middle.align(time.height, height))
+            row.placeRelative(
+                constraints.maxWidth - row.width,
+                if (under) time.height else middle.align(row.height, height),
+            )
         }
     }
 }

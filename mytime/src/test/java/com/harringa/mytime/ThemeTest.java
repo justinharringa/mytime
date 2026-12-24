@@ -789,7 +789,7 @@ public class ThemeTest {
         }
     }
 
-    // There it has always been: under the date it would cost the list a line. The totals line up.
+    // Under the date it would cost the list a line. The totals line up.
     @Test
     @Config(qualifiers = "w411dp-h891dp")
     public void theTotalOfADayIsBesideTheDateWhereThereIsRoom() {
@@ -821,6 +821,7 @@ public class ThemeTest {
                 for (float scale : TEXT_SCALES) {
                     show(scenario, language + "-w900dp-h900dp-port", scale);
                     final float full = screen.tagged(TestTags.CHECK_IN_TIME).textWidth();
+                    final int fullHeight = screen.tagged(TestTags.CHECK_IN_TIME).height();
                     final float smallest = scale == 1f ? 0.66f : 0.77f;
                     final List<String> sizes = new ArrayList<>(NARROW_SCREENS);
                     // Here "10:30 PM" at 200% would fit beside the button if it were a little smaller still
@@ -835,6 +836,7 @@ public class ThemeTest {
                         assertFalse(what, time.isCutOff());
                         assertTrue(what, time.text().endsWith(language.equals("en-rUS") ? "PM" : "pasdites"));
                         assertTrue(what, time.textWidth() / full >= smallest);
+                        assertTrue(what, time.height() <= fullHeight);
                         final int[] timeAt = time.bounds();
                         final int[] buttonAt = button.bounds();
                         assertEquals(what, screen.tagged(TestTags.CHECK_IN_BAR).bounds()[2] - 16 * density(), buttonAt[2], 1);
@@ -889,6 +891,9 @@ public class ThemeTest {
                     screen.settle();
                     final Node day = screen.tagged(TestTags.CHECK_IN_DATE);
                     final int[] at = screen.button(day.text()).bounds();
+                    // Whatever the lengths of the dates are today: it is on the button's line, which is the last
+                    final int[] button = screen.button("Check In").bounds();
+                    assertEquals(day.text() + ", " + width + "dp wide", button[1] + button[3], at[1] + at[3], 2);
                     assertTrue(day.text() + " at " + Arrays.toString(at) + " after tap " + tap + " at " + x + ", " + y
                             + ", " + width + "dp wide", at[0] <= x && x < at[2] && at[1] <= y && y < at[3]);
                 }
@@ -901,7 +906,7 @@ public class ThemeTest {
     public void theButtonIsThereInTheLowestWindow() {
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
             pickTime(screen, 22, 30);
-            for (String window : List.of("en-rUS-w280dp", "sq-rAL-w360dp")) {
+            for (String window : List.of("en-rUS-w280dp", "sq-rAL-w280dp", "sq-rAL-w360dp")) {
                 for (int height = 170; height <= 260; height += 10) {
                     show(scenario, window + "-h" + height + "dp", 2f);
                     final String what = window + " " + height + "dp high";
