@@ -55,7 +55,6 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -246,7 +245,6 @@ private fun DayList(
     // For a keyboard or a D-pad the list is one stop, as the old list was: it takes the focus,
     // and the keys then go from row to row. The row they have chosen shows it, and holding
     // Enter down on it is what a long press is for a finger.
-    val scope = rememberCoroutineScope()
     val interactions = remember { MutableInteractionSource() }
     val focused by interactions.collectIsFocusedAsState()
     var chosen by remember { mutableIntStateOf(0) }
@@ -265,7 +263,6 @@ private fun DayList(
             .semantics { contentDescription = listDescription }
             .rowsChosenByKeys(
                 state,
-                scope,
                 step = step,
                 chosen = { rowForKeys },
                 choose = { chosen = it },
@@ -512,6 +509,9 @@ private fun OutcomeMessage(message: TransferOutcomes.Unseen, onRead: () -> Unit)
         // Back, or OK. Not what takes the message away when another takes its place, or when
         // the screen is closed: the user has not read it then.
         onDismissRequest = onRead,
+        // Enter may be down when the message opens, held on a day or on Check In. OK has the
+        // focus then, and the key's release must not be the user's OK.
+        modifier = Modifier.ignoringClickKeysHeldFromBefore(),
         confirmButton = {
             TextButton(onClick = onRead) { Text(stringResource(android.R.string.ok)) }
         },

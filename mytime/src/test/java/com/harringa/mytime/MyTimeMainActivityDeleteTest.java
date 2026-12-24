@@ -967,6 +967,38 @@ public class MyTimeMainActivityDeleteTest {
         }
     }
 
+    // Enter may be down when a message opens: held on a day, or on Check In, while an import
+    // ends. The message's one button has the focus, and what comes of the key from then on
+    // must not be a click on it, which would count as having read the message.
+    @Test
+    public void aKeyHeldSinceBeforeAMessageOpenedDoesNotReadIt() {
+        save(DAY.atTime(9, 0));
+        screen.isUsedWithAKeyboard();
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            waitForListRows(1);
+            anExportFails();
+            waitUntil("the message", () -> {
+                final Message dialog = screen.latestMessage();
+                return dialog != null && dialog.isShowing();
+            });
+            final Message message = showingDialog();
+            final Node ok = message.button("OK");
+            ok.focus();
+            assertTrue(ok.hasFocus());
+
+            ok.getsTheRestOfAHeldKey("Enter");
+
+            settle();
+            assertSame(message, showingDialog());
+            assertEquals(1, outcomes().getUnseen().getValue().size());
+
+            // A key that goes down on OK is the user's OK
+            ok.press("Enter");
+            waitUntil("the message to close", () -> !message.isShowing());
+            assertTrue(outcomes().getUnseen().getValue().isEmpty());
+        }
+    }
+
     // And the other way round. A long press that began before a message opened ends under it.
     @Test
     public void aLongPressThatEndsUnderAMessageAsksNothing() {

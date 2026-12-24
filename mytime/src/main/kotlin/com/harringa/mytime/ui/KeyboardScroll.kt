@@ -62,12 +62,15 @@ internal fun Modifier.scrolledByKeys(
  * At the first or last row an arrow key is left alone, as is a Page key where the list ends:
  * the key then moves the focus on, out of the list. Put this before `focusable()`.
  *
+ * Each key has done all it does when the next one is looked at: the list is scrolled at once,
+ * not in a coroutine. A key that is held down repeats, and the next press goes on from where
+ * this one went to, also if the app was too busy to draw in between.
+ *
  * @param chosen the row the keys act on: see [rowForKeys]
  * @param choose called with the row that is chosen from now on
  */
 internal fun Modifier.rowsChosenByKeys(
     state: LazyListState,
-    scope: CoroutineScope,
     step: Float,
     chosen: () -> Int,
     choose: (Int) -> Unit,
@@ -85,10 +88,10 @@ internal fun Modifier.rowsChosenByKeys(
             val next = row + direction
             when {
                 // The rest of this row first
-                hidden > 0 -> scope.launch { state.scrollBy(direction * minOf(step, hidden.toFloat())) }
+                hidden > 0 -> state.dispatchRawDelta(direction * minOf(step, hidden.toFloat()))
                 next in 0 until rows -> {
+                    state.bringIntoView(next, direction)
                     choose(next)
-                    scope.launch { state.bringIntoView(next, direction) }
                 }
                 else -> return@onPreviewKeyEvent false
             }
@@ -99,9 +102,9 @@ internal fun Modifier.rowsChosenByKeys(
             val canScroll = if (direction > 0) state.canScrollForward else state.canScrollBackward
             val end = if (direction > 0) rows - 1 else 0
             when {
-                canScroll -> scope.launch {
+                canScroll -> {
                     val page = state.layoutInfo.viewportSize.height - step
-                    state.scrollBy(direction * page.coerceAtLeast(step))
+                    state.dispatchRawDelta(direction * page.coerceAtLeast(step))
                     choose(state.rowAfterAPage(row))
                 }
                 row != end -> choose(end)
@@ -171,17 +174,17 @@ private fun LazyListState.hiddenOf(row: Int, direction: Int): Int {
 
 // Scrolls no further than it takes to show the row. If not all of it fits, the end of it that
 // comes first on the way there: the arrow keys bring up the rest.
-private suspend fun LazyListState.bringIntoView(row: Int, direction: Int) {
+private fun LazyListState.bringIntoView(row: Int, direction: Int) {
     if (layoutInfo.visibleItemsInfo.none { it.index == row }) {
         // It begins right where the view ends: a pixel of it tells how high it is
-        scrollBy(direction.toFloat())
+        dispatchRawDelta(direction.toFloat())
     }
     val item = layoutInfo.visibleItemsInfo.firstOrNull { it.index == row } ?: return
     val above = layoutInfo.viewportStartOffset - item.offset
     val below = item.offset + item.size - layoutInfo.viewportEndOffset
     if (direction > 0 && below > 0) {
-        scrollBy(minOf(below, -above).toFloat())
+        dispatchRawDelta(minOf(below, -above).toFloat())
     } else if (direction < 0 && above > 0) {
-        scrollBy(-minOf(above, -below).toFloat())
+        dispatchRawDelta(-minOf(above, -below).toFloat())
     }
 }

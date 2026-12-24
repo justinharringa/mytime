@@ -759,6 +759,45 @@ public class MyTimeMainActivityTest {
         }
     }
 
+    // An arrow key that is held down repeats, and the app may be busy when it does. Each
+    // press goes on from the day the one before went to, also when that day had yet to come
+    // into view.
+    @Test
+    public void arrowKeyPressesThatComeTogetherEachGoOneDayOn() {
+        for (int day = 1; day <= 30; day++) {
+            assertTrue(provider.saveCheckIn(EARLIER_CHECK_IN.minusDays(day)));
+        }
+        screen.isUsedWithAKeyboard();
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            waitUntil("the list to show its rows", () -> screen.rowCount() > 1);
+            final Node list = screen.tagged(TestTags.CHECK_IN_LIST);
+            list.press("Tab");
+            // To the last day that is in view, which takes a little scrolling: the day after
+            // it is then right under the list's edge
+            for (int presses = 0; list.scrolledBy() == 0; presses++) {
+                assertTrue(presses < 30);
+                list.press("Down");
+            }
+            final String lastInView = screen.chosenDays().get(0);
+            assertEquals(lastInView, last(screen.shownDates()));
+            final LocalDate from = LocalDate.parse(lastInView, DateTimeFormatter.ofPattern("MM/dd/yy"));
+
+            list.pressAtOnce("Down", 2);
+
+            assertEquals(
+                    List.of(from.minusDays(2).format(DateTimeFormatter.ofPattern("MM/dd/yy"))),
+                    screen.chosenDays());
+            final Node chosen = screen.row(screen.chosenDays().get(0));
+            assertEquals(list.bounds()[3], chosen.top() + chosen.height());
+
+            list.pressAtOnce("Up", 3);
+
+            assertEquals(
+                    List.of(from.plusDays(1).format(DateTimeFormatter.ofPattern("MM/dd/yy"))),
+                    screen.chosenDays());
+        }
+    }
+
     // Page Down at the end of the list goes to the last day, and then leaves the list as Down
     // does; Page Up at its start likewise
     @Test

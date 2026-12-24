@@ -416,6 +416,27 @@ class Node internal constructor(
     }
 
     /**
+     * As [press], [times] times, each before the screen has had the time to do anything about
+     * the one before: a key that repeats while the app is busy.
+     */
+    fun pressAtOnce(key: String, times: Int) {
+        val code = when (key) {
+            "Down" -> KeyEvent.KEYCODE_DPAD_DOWN
+            "Up" -> KeyEvent.KEYCODE_DPAD_UP
+            else -> error("no key $key")
+        }
+        val view = (node.root as ViewRootForTest).view
+        screen.onTheMainThread {
+            repeat(times) {
+                val now = SystemClock.uptimeMillis()
+                view.dispatchKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, code, 0))
+                view.dispatchKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, code, 0))
+            }
+        }
+        screen.settle()
+    }
+
+    /**
      * A key that is held down for as long as a long press takes, and then let go: "Enter",
      * "NumPadEnter" or "Center", the middle of a D-pad.
      */
