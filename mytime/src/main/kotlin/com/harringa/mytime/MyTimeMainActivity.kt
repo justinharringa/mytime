@@ -330,8 +330,8 @@ class MyTimeMainActivity : ComponentActivity() {
     private fun askWhetherToDelete(checkIn: ListedCheckIn) {
         val askedAt = SystemClock.uptimeMillis()
         ask(
-            DeleteQuestion.Whether(checkIn) {
-                SystemClock.uptimeMillis() - askedAt < ViewConfiguration.getDoubleTapTimeout()
+            DeleteQuestion.Whether(checkIn) { wentDownAt ->
+                wentDownAt - askedAt < ViewConfiguration.getDoubleTapTimeout()
             },
         )
     }

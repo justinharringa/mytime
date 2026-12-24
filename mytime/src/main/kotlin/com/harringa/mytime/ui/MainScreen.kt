@@ -482,7 +482,7 @@ private fun CheckInBar(
                     .padding(end = dimensionResource(R.dimen.activity_horizontal_margin))
                     // When a question about a delete closes, nothing opens in its place, and
                     // the second tap of a double tap on its Cancel reaches this screen
-                    .ignoringTouchesThatBeginWhile(ignoresTouch)
+                    .ignoringTouchesThatBeginWhile { ignoresTouch() }
                     .focusRequester(buttonFocus)
                     // Lost while disabled: the user's own Tab leaves an enabled button
                     .onFocusChanged {
