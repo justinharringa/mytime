@@ -75,6 +75,10 @@ public class ThemeTest {
     /** WCAG AA for text */
     private static final double READABLE = 4.5;
 
+    private static final List<Path> LAUNCHER_ICON = List.of(
+            Paths.get("src/main/res/drawable/ic_launcher_background.xml"),
+            Paths.get("src/main/res/drawable/ic_launcher_foreground.xml"));
+
     private static final LocalDate PAST_DAY = LocalDate.of(2026, 1, 5);
 
     @Rule
@@ -750,7 +754,8 @@ public class ThemeTest {
 
     // A colour written into a screen is right for day or for night, not both. The colours the
     // app names itself are in Theme.kt, and the screens take theirs from the theme. A vector
-    // drawable has to name a colour: white, which the screen that shows it replaces.
+    // drawable has to name a colour: white, which the screen that shows it replaces. The launcher
+    // icon's two vectors name their own: a launcher draws them, outside the app and its theme.
     @Test
     @Config(sdk = 36)
     public void noColourIsWrittenOutsideTheTheme() throws IOException {
@@ -760,7 +765,7 @@ public class ThemeTest {
         List<String> found = new ArrayList<>();
         int files = 0;
         for (Path file : filesUnder("src/main/res")) {
-            if (!file.toString().endsWith(".xml")) {
+            if (!file.toString().endsWith(".xml") || LAUNCHER_ICON.contains(file)) {
                 continue;
             }
             files++;
