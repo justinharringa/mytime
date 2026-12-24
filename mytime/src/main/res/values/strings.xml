@@ -15,6 +15,11 @@
     <string name="checkInTimeDescription">Check-in time: %1$s</string>
     <!-- The same for a time that is not today's. %2$s is its day: Monday, January 5, 2026 -->
     <string name="checkInTimeAndDayDescription">Check-in time: %1$s on %2$s</string>
+    <!-- The day of a time set with Custom, in place of its date -->
+    <string name="today">Today</string>
+    <!-- What a tap on that day does, which TalkBack reads after "Double-tap to". %1$s is the day
+         that it goes to: Monday, January 5, 2026 -->
+    <string name="switchDayAction">switch to %1$s</string>
     <string name="missingCheckInText">Missing Check In</string>
     <string name="duplicateCheckInMessage">Already checked in at %1$s</string>
     <string name="checkInNotSavedMessage">The check-in at %1$s could not be saved.</string>

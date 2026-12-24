@@ -2,7 +2,7 @@ package com.harringa.mytime.math
 
 import java.time.Clock
 import java.time.Duration
-import java.time.LocalDateTime
+import java.time.ZonedDateTime
 import java.time.temporal.ChronoUnit
 
 /**
@@ -24,10 +24,13 @@ object TimeCalculator {
      * last one has no pair, is from today and is in the past, the time from it until now counts
      * too.
      *
+     * It is the time that passes, not the difference between what the clock shows: on the day the
+     * clocks change, that is an hour off.
+     *
      * @throws NoSuchElementException if [dateTimes] is empty
      */
     @JvmStatic
-    fun totalTime(dateTimes: List<LocalDateTime>): Duration {
+    fun totalTime(dateTimes: List<ZonedDateTime>): Duration {
         var totalDuration = Duration.ZERO
         var index = 0
         while (index + 1 < dateTimes.size) {
@@ -38,7 +41,7 @@ object TimeCalculator {
             index += 2
         }
         val lastDateTime = dateTimes.last()
-        val now = LocalDateTime.now(clock)
+        val now = clock.instant().atZone(lastDateTime.zone)
         if (hasAnInstantWithoutAPair(dateTimes) &&
             lastDateTime.toLocalDate() == now.toLocalDate() &&
             lastDateTime.isBefore(now)
@@ -49,9 +52,9 @@ object TimeCalculator {
     }
 
     @JvmStatic
-    fun hasAnInstantWithoutAPair(dateTimes: List<LocalDateTime>): Boolean = dateTimes.size % 2 == 1
+    fun hasAnInstantWithoutAPair(dateTimes: List<ZonedDateTime>): Boolean = dateTimes.size % 2 == 1
 
     @JvmStatic
-    fun roundFloorOfMinute(dateTime: LocalDateTime): LocalDateTime =
+    fun roundFloorOfMinute(dateTime: ZonedDateTime): ZonedDateTime =
         dateTime.truncatedTo(ChronoUnit.MINUTES)
 }

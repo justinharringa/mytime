@@ -15,8 +15,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.time.Duration
 import java.time.LocalDate
-import java.time.LocalDateTime
 import java.time.ZoneId
+import java.time.ZonedDateTime
 
 private const val TAG = "CheckInDays"
 
@@ -67,7 +67,7 @@ class CheckInDays(
         withContext(databaseDispatcher) {
             // Read newest first, and groupBy keeps that order for the days
             checkIns.getAllSaved()
-                .map { ListedCheckIn(it.id, it.moment.atZone(zone).toLocalDateTime()) }
+                .map { ListedCheckIn(it.id, it.moment.atZone(zone)) }
                 .groupBy { it.dateTime.toLocalDate() }
                 .mapValues { (_, day) -> day.earliestFirst() }
         }
@@ -81,7 +81,7 @@ class CheckInDays(
  *
  * @throws NoSuchElementException if [day] is empty
  */
-fun dayTotal(day: List<LocalDateTime>, today: LocalDate = LocalDate.now()): Duration? {
+fun dayTotal(day: List<ZonedDateTime>, today: LocalDate = LocalDate.now()): Duration? {
     val missingCheckIn = day.first().toLocalDate().isBefore(today) &&
         TimeCalculator.hasAnInstantWithoutAPair(day)
     return if (missingCheckIn) null else TimeCalculator.totalTime(day)

@@ -22,6 +22,7 @@ import androidx.test.core.app.ApplicationProvider;
 
 import com.harringa.mytime.repository.CheckInContentProvider;
 import com.harringa.mytime.repository.SavedCheckIn;
+import com.harringa.mytime.testing.CheckIns;
 import com.harringa.mytime.testing.Databases;
 import com.harringa.mytime.testing.Message;
 import com.harringa.mytime.testing.Node;
@@ -1238,7 +1239,7 @@ public class MyTimeMainActivityDeleteTest {
 
     private void save(LocalDateTime... checkIns) {
         for (LocalDateTime checkIn : checkIns) {
-            assertTrue(provider.saveCheckIn(checkIn));
+            assertTrue(CheckIns.save(provider, checkIn));
         }
     }
 

@@ -155,7 +155,7 @@ private fun WhetherToDelete(
                 stringResource(
                     R.string.deleteCheckInQuestion,
                     question.checkIn.time,
-                    question.checkIn.dateTime.fullDate(resources),
+                    question.checkIn.dateTime.toLocalDate().fullDate(resources),
                 ),
                 // A long date in large type on a small screen held sideways
                 Modifier.testTag(TestTags.MESSAGE_TEXT).verticalScroll(rememberScrollState()),

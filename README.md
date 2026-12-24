@@ -19,9 +19,11 @@ Under the list are four times to pick from, the time that is, and the **Check In
 
 - **Now** is what is picked when you open the app or come back to it. The time under it follows the clock.
 - **1 minute after** and **1 minute before** go by the clock too, and are for the check-in that is a minute off, or whose minute is taken: two check-ins cannot be saved in the same minute. Around midnight, that minute can be one of tomorrow or of yesterday.
-- **Custom** opens a time picker, on the time that is shown: a dial, or two fields to type in where you would rather or the screen has no room for the dial. **OK** picks the time, and **Check In** then saves it. The day is the one that puts the time nearest to now: today or yesterday, so 23:30 picked at 00:10 is yesterday's. Just before midnight, a time that comes within the hour is tomorrow's. If midnight passes while the time picker is open, a time that is further ahead than an hour is of the day that has ended. With the app open past midnight, a time that was picked stays on its day.
+- **Custom** opens a time picker, on the time that is shown: a dial, or two fields to type in where you would rather or the screen has no room for the dial. **OK** picks the time, and **Check In** then saves it. The day starts as the one that puts the time nearest to now: today or yesterday, so 23:30 picked at 00:10 is yesterday's. Just before midnight, a time that comes within the hour is tomorrow's. If midnight passes while the time picker is open, a time that is further ahead than an hour is of the day that has ended. With the app open past midnight, a time that was picked stays on its day. The day is shown as a button, and a tap on it goes from today to yesterday, tomorrow, and today again: for the 17:00 that was forgotten yesterday, tap it once.
 
 A time that is not today's is shown with its day.
+
+When the clocks go back, they show an hour twice. A check-in is saved at the moment it is for, so the two are an hour apart and a day's total is the time that passed. A **Custom** time in that hour is the one of the two that is nearest to now.
 
 What you pick stays for as long as you stay in the app, also through a check-in, a rotation, and a visit to About or to a file picker.
 

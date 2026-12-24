@@ -187,8 +187,7 @@ class MyTimeMainActivity : ComponentActivity() {
                 MainScreen(
                     checkIns = checkIns,
                     checkInTime = checkInTime,
-                    checkInAt = checkInTime.at(now),
-                    today = now.toLocalDate(),
+                    now = now,
                     onPickTime = { checkInTime = it },
                     onCustom = ::openCustomTime,
                     customTime = customTime,
@@ -371,8 +370,8 @@ class MyTimeMainActivity : ComponentActivity() {
         }
         val opened = ZonedDateTime.now()
         customTime = CustomTime(
-            opened.toLocalDate(),
-            checkInTime.toStartThePickerWith(opened),
+            checkInTime,
+            opened,
             is24Hour = DateFormat.is24HourFormat(this),
         )
         messagesWaitFor = customTime
@@ -381,7 +380,7 @@ class MyTimeMainActivity : ComponentActivity() {
     // The user has confirmed the time that is set in [custom]
     private fun pick(custom: CustomTime) {
         if (customTime === custom) {
-            checkInTime = CheckInTime.confirmed(custom.time, custom.openedOn, ZonedDateTime.now())
+            checkInTime = custom.picked(ZonedDateTime.now())
             close(custom)
         }
     }
@@ -437,7 +436,7 @@ class MyTimeMainActivity : ComponentActivity() {
         saveScope.launch {
             saved.complete(
                 try {
-                    provider.saveCheckIn(newTime)
+                    provider.saveCheckIn(newTime.toInstant())
                 } catch (e: SQLiteException) {
                     // A full disk, say. Nothing was saved, and the user must hear of it: also
                     // when this activity is gone by now, so not from the code below.
@@ -455,7 +454,7 @@ class MyTimeMainActivity : ComponentActivity() {
                     this@MyTimeMainActivity,
                     getString(
                         R.string.duplicateCheckInMessage,
-                        newTime.listedTime(),
+                        newTime.toLocalDateTime().listedTime(),
                     ),
                     Toast.LENGTH_SHORT,
                 ).show()

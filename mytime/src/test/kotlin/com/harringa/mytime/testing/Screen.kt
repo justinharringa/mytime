@@ -590,6 +590,11 @@ class Node internal constructor(
         intArrayOf(it.left.toInt(), it.top.toInt(), it.right.toInt(), it.bottom.toInt())
     }
 
+    /** The part of its window where a tap is one on it, in the order of [bounds]. */
+    fun touchBounds(): IntArray = node.touchBoundsInRoot.let {
+        intArrayOf(it.left.toInt(), it.top.toInt(), it.right.toInt(), it.bottom.toInt())
+    }
+
     /**
      * Where its top is in its window, in pixels, also when what it is in has scrolled that
      * edge out of view: [bounds] are of the part that shows.

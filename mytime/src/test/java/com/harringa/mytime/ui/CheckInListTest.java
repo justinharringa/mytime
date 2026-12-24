@@ -9,6 +9,8 @@ import com.harringa.mytime.view.ListedCheckIn;
 import org.junit.Test;
 
 import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -22,10 +24,10 @@ public class CheckInListTest {
 
     @Test
     public void hasOneRowPerDate() {
-        final ListedCheckIn in = new ListedCheckIn(1, DAY.atTime(9, 0));
-        final ListedCheckIn out = new ListedCheckIn(2, DAY.atTime(17, 0));
-        final ListedCheckIn nextIn = new ListedCheckIn(3, DAY.plusDays(1).atTime(9, 0));
-        final ListedCheckIn nextOut = new ListedCheckIn(4, DAY.plusDays(1).atTime(17, 0));
+        final ListedCheckIn in = listed(1, DAY.atTime(9, 0));
+        final ListedCheckIn out = listed(2, DAY.atTime(17, 0));
+        final ListedCheckIn nextIn = listed(3, DAY.plusDays(1).atTime(9, 0));
+        final ListedCheckIn nextOut = listed(4, DAY.plusDays(1).atTime(17, 0));
         Map<LocalDate, List<ListedCheckIn>> byDate = new LinkedHashMap<>();
         byDate.put(DAY, Arrays.asList(in, out));
         byDate.put(DAY.plusDays(1), Arrays.asList(nextIn, nextOut));
@@ -38,8 +40,8 @@ public class CheckInListTest {
 
     @Test
     public void rowsFollowTheOrderOfTheMap() {
-        final ListedCheckIn later = new ListedCheckIn(1, DAY.plusDays(1).atTime(9, 0));
-        final ListedCheckIn earlier = new ListedCheckIn(2, DAY.atTime(9, 0));
+        final ListedCheckIn later = listed(1, DAY.plusDays(1).atTime(9, 0));
+        final ListedCheckIn earlier = listed(2, DAY.atTime(9, 0));
         Map<LocalDate, List<ListedCheckIn>> byDate = new LinkedHashMap<>();
         byDate.put(DAY.plusDays(1), Collections.singletonList(later));
         byDate.put(DAY, Collections.singletonList(earlier));
@@ -52,7 +54,7 @@ public class CheckInListTest {
 
     @Test
     public void dayWithoutCheckInsGetsNoRow() {
-        final ListedCheckIn only = new ListedCheckIn(1, DAY.plusDays(1).atTime(9, 0));
+        final ListedCheckIn only = listed(1, DAY.plusDays(1).atTime(9, 0));
         Map<LocalDate, List<ListedCheckIn>> byDate = new LinkedHashMap<>();
         byDate.put(DAY, Collections.emptyList());
         byDate.put(DAY.plusDays(1), Collections.singletonList(only));
@@ -67,9 +69,9 @@ public class CheckInListTest {
     // The database gives the newest first. Each is still the row of the database it was.
     @Test
     public void eachRowHasItsCheckInsEarliestFirst() {
-        final ListedCheckIn evening = new ListedCheckIn(1, DAY.atTime(17, 30));
-        final ListedCheckIn morning = new ListedCheckIn(2, DAY.atTime(9, 0));
-        final ListedCheckIn noon = new ListedCheckIn(3, DAY.atTime(12, 0));
+        final ListedCheckIn evening = listed(1, DAY.atTime(17, 30));
+        final ListedCheckIn morning = listed(2, DAY.atTime(9, 0));
+        final ListedCheckIn noon = listed(3, DAY.atTime(12, 0));
         Map<LocalDate, List<ListedCheckIn>> byDate = new LinkedHashMap<>();
         byDate.put(DAY, Arrays.asList(evening, morning, noon));
 
@@ -80,9 +82,9 @@ public class CheckInListTest {
     // the order they were saved in, or "the second 09:00" would not be the same one twice
     @Test
     public void checkInsAtTheSameTimeAreListedInTheOrderTheyWereSaved() {
-        final ListedCheckIn first = new ListedCheckIn(3, DAY.atTime(9, 0));
-        final ListedCheckIn second = new ListedCheckIn(7, DAY.atTime(9, 0));
-        final ListedCheckIn earlier = new ListedCheckIn(9, DAY.atTime(8, 0));
+        final ListedCheckIn first = listed(3, DAY.atTime(9, 0));
+        final ListedCheckIn second = listed(7, DAY.atTime(9, 0));
+        final ListedCheckIn earlier = listed(9, DAY.atTime(8, 0));
         Map<LocalDate, List<ListedCheckIn>> byDate = new LinkedHashMap<>();
         byDate.put(DAY, Arrays.asList(second, earlier, first));
 
@@ -93,9 +95,13 @@ public class CheckInListTest {
     @Test
     public void aListGoesToItsStartUnlessItIsToldToKeepItsPlace() {
         Map<LocalDate, List<ListedCheckIn>> byDate = new LinkedHashMap<>();
-        byDate.put(DAY, Collections.singletonList(new ListedCheckIn(1, DAY.atTime(9, 0))));
+        byDate.put(DAY, Collections.singletonList(listed(1, DAY.atTime(9, 0))));
 
         assertFalse(new CheckInList(byDate).getKeepsItsPlace());
         assertTrue(new CheckInList(byDate, true).getKeepsItsPlace());
+    }
+
+    private static ListedCheckIn listed(long id, LocalDateTime time) {
+        return new ListedCheckIn(id, time.atZone(ZoneOffset.UTC));
     }
 }

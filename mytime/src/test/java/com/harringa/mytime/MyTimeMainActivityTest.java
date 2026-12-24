@@ -28,6 +28,7 @@ import androidx.test.core.app.ActivityScenario;
 import androidx.test.core.app.ApplicationProvider;
 
 import com.harringa.mytime.repository.CheckInContentProvider;
+import com.harringa.mytime.testing.CheckIns;
 import com.harringa.mytime.testing.Databases;
 import com.harringa.mytime.testing.Documents;
 import com.harringa.mytime.testing.Node;
@@ -80,7 +81,7 @@ public class MyTimeMainActivityTest {
     @Before
     public void saveAnEarlierCheckIn() {
         provider = CheckInContentProvider.getInstance(ApplicationProvider.getApplicationContext());
-        assertTrue(provider.saveCheckIn(EARLIER_CHECK_IN));
+        assertTrue(CheckIns.save(provider, EARLIER_CHECK_IN));
     }
 
     // TalkBack and Voice Access use the visible label: a contentDescription would replace it,
@@ -175,7 +176,7 @@ public class MyTimeMainActivityTest {
     @Test
     public void listShowsTheNewestDayFirst() {
         final LocalDateTime nextDay = EARLIER_CHECK_IN.plusDays(1);
-        assertTrue(provider.saveCheckIn(nextDay));
+        assertTrue(CheckIns.save(provider, nextDay));
 
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
             waitForListRows(scenario, 2);
@@ -191,7 +192,7 @@ public class MyTimeMainActivityTest {
     @Test
     public void listShowsItsStartAgainAfterACheckIn() {
         for (int day = 1; day <= 30; day++) {
-            assertTrue(provider.saveCheckIn(EARLIER_CHECK_IN.minusDays(day)));
+            assertTrue(CheckIns.save(provider, EARLIER_CHECK_IN.minusDays(day)));
         }
         final String today = LocalDate.now().format(DateTimeFormatter.ofPattern("MM/dd/yy"));
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
@@ -631,7 +632,7 @@ public class MyTimeMainActivityTest {
     @Test
     public void theListIsGoneThroughWithAKeyboard() {
         for (int day = 1; day <= 30; day++) {
-            assertTrue(provider.saveCheckIn(EARLIER_CHECK_IN.minusDays(day)));
+            assertTrue(CheckIns.save(provider, EARLIER_CHECK_IN.minusDays(day)));
         }
         screen.isUsedWithAKeyboard();
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
@@ -718,7 +719,7 @@ public class MyTimeMainActivityTest {
     @Test
     public void arrowKeyPressesThatComeTogetherEachGoOneDayOn() {
         for (int day = 1; day <= 30; day++) {
-            assertTrue(provider.saveCheckIn(EARLIER_CHECK_IN.minusDays(day)));
+            assertTrue(CheckIns.save(provider, EARLIER_CHECK_IN.minusDays(day)));
         }
         screen.isUsedWithAKeyboard();
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
@@ -756,7 +757,7 @@ public class MyTimeMainActivityTest {
     @Test
     public void thePageKeysReachTheFirstAndTheLastDayAndThenLeaveTheList() {
         for (int day = 1; day <= 30; day++) {
-            assertTrue(provider.saveCheckIn(EARLIER_CHECK_IN.minusDays(day)));
+            assertTrue(CheckIns.save(provider, EARLIER_CHECK_IN.minusDays(day)));
         }
         screen.isUsedWithAKeyboard();
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
@@ -808,8 +809,8 @@ public class MyTimeMainActivityTest {
             aLongDay.add(start.plusMinutes(minute).atZone(ZoneId.systemDefault()).toInstant());
         }
         assertEquals(600, provider.saveCheckIns(aLongDay));
-        assertTrue(provider.saveCheckIn(EARLIER_CHECK_IN.minusDays(1)));
-        assertTrue(provider.saveCheckIn(EARLIER_CHECK_IN.minusDays(3)));
+        assertTrue(CheckIns.save(provider, EARLIER_CHECK_IN.minusDays(1)));
+        assertTrue(CheckIns.save(provider, EARLIER_CHECK_IN.minusDays(3)));
         screen.isUsedWithAKeyboard();
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
             waitUntil("the list to show its rows", () -> screen.rowCount() > 1);
@@ -867,7 +868,7 @@ public class MyTimeMainActivityTest {
     @Test
     public void theKeysGoOnFromADayThatIsInViewAfterTheListWasScrolledWithAFinger() {
         for (int day = 1; day <= 30; day++) {
-            assertTrue(provider.saveCheckIn(EARLIER_CHECK_IN.minusDays(day)));
+            assertTrue(CheckIns.save(provider, EARLIER_CHECK_IN.minusDays(day)));
         }
         screen.isUsedWithAKeyboard();
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
@@ -902,7 +903,7 @@ public class MyTimeMainActivityTest {
             assertFalse(screen.icon("More options").hasFocus());
 
             // With its first day it is one
-            assertTrue(provider.saveCheckIn(EARLIER_CHECK_IN));
+            assertTrue(CheckIns.save(provider, EARLIER_CHECK_IN));
             pauseAndResume(scenario);
             waitForListRows(scenario, 1);
             list.focus();

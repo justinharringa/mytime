@@ -44,10 +44,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import java.time.LocalDate
 import java.time.LocalTime
+import java.time.ZonedDateTime
 import java.util.UUID
 
 private const val ID = "id"
 private const val DAY = "day"
+private const val OPENED_WITH = "openedWith"
 private const val HOUR = "hour"
 private const val MINUTE = "minute"
 private const val HOUR_INPUT = "hourInput"
@@ -67,17 +69,19 @@ private const val TIMES_ON_THE_DIAL = "timesOnTheDial"
 class CustomTime private constructor(
     /** Which one it is, also after a rotation, when another object stands for it. */
     internal val id: String,
-    val openedOn: LocalDate,
+    private val openedOn: LocalDate,
+    private val openedWith: CheckInTime.Custom,
     internal val state: TimePickerState,
     typed: Boolean,
 ) {
 
-    /** Opens on the day [openedOn] at [time], on a clock of 24 hours or of 12 with AM and PM. */
-    constructor(openedOn: LocalDate, time: LocalTime, is24Hour: Boolean) :
+    /** Opens at [now] with the time that [shown] is then, on a clock of 24 hours or of 12. */
+    constructor(shown: CheckInTime, now: ZonedDateTime, is24Hour: Boolean) :
         this(
             id = UUID.randomUUID().toString(),
-            openedOn = openedOn,
-            state = TimePickerState(time.hour, time.minute, is24Hour),
+            openedOn = now.toLocalDate(),
+            openedWith = CheckInTime.custom(shown, now),
+            state = shown.at(now).let { TimePickerState(it.hour, it.minute, is24Hour) },
             typed = false,
         )
 
@@ -97,12 +101,24 @@ class CustomTime private constructor(
         wentDownAt - openedAt < ViewConfiguration.getDoubleTapTimeout()
 
     /** The time it is set to. The last one there was, while what is typed is none. */
-    val time: LocalTime get() = LocalTime.of(state.hour, state.minute)
+    private val time: LocalTime get() = LocalTime.of(state.hour, state.minute)
+
+    /**
+     * What the user picks with OK at [now]. The time it opened with is still the moment that it
+     * was, on the day that it had. Any other is one of the day in [CheckInTime.confirmed].
+     */
+    fun picked(now: ZonedDateTime): CheckInTime.Custom =
+        if (time == openedWith.at(now).toLocalTime()) {
+            openedWith
+        } else {
+            CheckInTime.confirmed(time, openedOn, now)
+        }
 
     /** What [fromSaved] opens the same picker from. */
     fun toSaved() = Bundle().apply {
         putString(ID, id)
         putString(DAY, openedOn.toString())
+        putString(OPENED_WITH, openedWith.toSaved())
         putInt(HOUR, state.hour)
         putInt(MINUTE, state.minute)
         // What is typed, which may be no time ("75"). The fields bring their text back by
@@ -133,6 +149,7 @@ class CustomTime private constructor(
             return CustomTime(
                 id = checkNotNull(saved.getString(ID)),
                 openedOn = LocalDate.parse(saved.getString(DAY)),
+                openedWith = CheckInTime.fromSaved(checkNotNull(saved.getString(OPENED_WITH))) as CheckInTime.Custom,
                 state = state,
                 typed = saved.getBoolean(TYPED),
             ).apply { timesOnTheDial = saved.getInt(TIMES_ON_THE_DIAL) }

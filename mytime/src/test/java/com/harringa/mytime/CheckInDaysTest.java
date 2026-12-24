@@ -42,6 +42,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Collectors;
 
 import kotlin.coroutines.EmptyCoroutineContext;
 import kotlinx.coroutines.BuildersKt;
@@ -227,7 +228,7 @@ public class CheckInDaysTest {
     public void aDaysTotalIsTheTimeBetweenItsCheckInsTwoByTwo() {
         assertEquals(
                 Duration.ofHours(7).plusMinutes(30),
-                dayTotal(
+                total(
                         List.of(DAY.atTime(9, 0), DAY.atTime(12, 0), DAY.atTime(13, 0), DAY.atTime(17, 30)),
                         DAY.plusDays(3)));
     }
@@ -235,9 +236,9 @@ public class CheckInDaysTest {
     // Nobody is still at work on a day that is over: a check-in without its pair is a missing one
     @Test
     public void aDayThatIsOverHasNoTotalWhileACheckInIsMissing() {
-        assertNull(dayTotal(List.of(DAY.atTime(9, 0), DAY.atTime(12, 0), DAY.atTime(17, 30)), DAY.plusDays(1)));
-        assertNull(dayTotal(List.of(DAY.atTime(9, 0)), DAY.plusDays(1)));
-        assertNull(dayTotal(List.of(DAY.atTime(0, 0)), DAY.plusDays(1)));
+        assertNull(total(List.of(DAY.atTime(9, 0), DAY.atTime(12, 0), DAY.atTime(17, 30)), DAY.plusDays(1)));
+        assertNull(total(List.of(DAY.atTime(9, 0)), DAY.plusDays(1)));
+        assertNull(total(List.of(DAY.atTime(0, 0)), DAY.plusDays(1)));
     }
 
     // Just before midnight a check-in can be for the first minutes of tomorrow. Nothing is
@@ -245,7 +246,7 @@ public class CheckInDaysTest {
     @Test
     public void aDayThatIsYetToComeIsNotMissingACheckIn() {
         for (LocalDateTime first : List.of(DAY.atTime(0, 0), DAY.atTime(0, 5))) {
-            assertEquals(Duration.ZERO, dayTotal(List.of(first), DAY.minusDays(1)));
+            assertEquals(Duration.ZERO, total(List.of(first), DAY.minusDays(1)));
         }
     }
 
@@ -254,7 +255,7 @@ public class CheckInDaysTest {
     public void todayHasATotalAlsoWithACheckInThatHasNoPairYet() {
         assertEquals(
                 Duration.ofHours(3),
-                dayTotal(List.of(DAY.atTime(9, 0), DAY.atTime(12, 0), DAY.atTime(13, 0)), DAY));
+                total(List.of(DAY.atTime(9, 0), DAY.atTime(12, 0), DAY.atTime(13, 0)), DAY));
     }
 
     // What the list does after a delete, without the list: the day is loaded again and its
@@ -263,14 +264,34 @@ public class CheckInDaysTest {
     public void afterADeleteTheDayThatIsLoadedHasTheTotalOfWhatIsLeft() throws Exception {
         save(DAY.atTime(9, 0), DAY.atTime(12, 0), DAY.atTime(17, 30));
         final List<ListedCheckIn> before = load().get(DAY);
-        assertNull(dayTotal(times(before), DAY.plusDays(1)));
+        assertNull(total(times(before), DAY.plusDays(1)));
 
         days.delete(before.get(2));
 
-        assertEquals(Duration.ofHours(3), dayTotal(times(load().get(DAY)), DAY.plusDays(1)));
+        assertEquals(Duration.ofHours(3), total(times(load().get(DAY)), DAY.plusDays(1)));
+    }
+
+    // The clock has 01:30 twice that night, and it is an hour between the two
+    @Test
+    public void onTheDayTheClocksGoBackTheDayIsInTheOrderAndHasTheTotalOfTheTimeThatPassed() throws Exception {
+        final LocalDate sunday = LocalDate.of(2026, 11, 1);
+        final Instant first = sunday.atTime(1, 30).atZone(NEW_YORK).toInstant();
+        provider.saveCheckIns(List.of(
+                first.plusSeconds(60 * 60), first, first.plusSeconds(70 * 60), first.plusSeconds(20 * 60)));
+
+        final List<ListedCheckIn> day = load().get(sunday);
+
+        assertEquals(List.of(sunday.atTime(1, 30), sunday.atTime(1, 50), sunday.atTime(1, 30), sunday.atTime(1, 40)),
+                times(day));
+        assertEquals(Duration.ofMinutes(30), dayTotal(
+                day.stream().map(ListedCheckIn::getMoment).collect(Collectors.toList()), sunday.plusDays(1)));
     }
 
     // ---- Helpers ----
+
+    private static Duration total(List<LocalDateTime> day, LocalDate today) {
+        return dayTotal(day.stream().map(time -> time.atZone(NEW_YORK)).collect(Collectors.toList()), today);
+    }
 
     private void save(LocalDateTime... checkIns) {
         final List<Instant> moments = new ArrayList<>();

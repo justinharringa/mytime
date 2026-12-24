@@ -1,6 +1,7 @@
 package com.harringa.mytime;
 
 import static com.harringa.mytime.MyTimeMainActivityTransferTest.waitForMessage;
+import static com.harringa.mytime.testing.TimePickerDialogKt.pickTime;
 import static com.harringa.mytime.testing.Waits.waitUntil;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -18,6 +19,7 @@ import androidx.test.core.app.ActivityScenario;
 import androidx.test.core.app.ApplicationProvider;
 
 import com.harringa.mytime.repository.CheckInContentProvider;
+import com.harringa.mytime.testing.CheckIns;
 import com.harringa.mytime.testing.Message;
 import com.harringa.mytime.testing.Node;
 import com.harringa.mytime.testing.ResetCheckInContentProviderRule;
@@ -89,11 +91,11 @@ public class ThemeTest {
     @Before
     public void saveADayOfEachKind() {
         CheckInContentProvider provider = CheckInContentProvider.getInstance(application);
-        assertTrue(provider.saveCheckIn(PAST_DAY.atTime(9, 0)));
-        assertTrue(provider.saveCheckIn(PAST_DAY.atTime(17, 30)));
-        assertTrue(provider.saveCheckIn(PAST_DAY.plusDays(1).atTime(9, 0)));
-        assertTrue(provider.saveCheckIn(PAST_DAY.plusDays(1).atTime(12, 15)));
-        assertTrue(provider.saveCheckIn(PAST_DAY.plusDays(2).atTime(9, 0)));
+        assertTrue(CheckIns.save(provider, PAST_DAY.atTime(9, 0)));
+        assertTrue(CheckIns.save(provider, PAST_DAY.atTime(17, 30)));
+        assertTrue(CheckIns.save(provider, PAST_DAY.plusDays(1).atTime(9, 0)));
+        assertTrue(CheckIns.save(provider, PAST_DAY.plusDays(1).atTime(12, 15)));
+        assertTrue(CheckIns.save(provider, PAST_DAY.plusDays(2).atTime(9, 0)));
     }
 
     // ---- The screens follow the system setting ----
@@ -557,7 +559,7 @@ public class ThemeTest {
     public void rowsDoNotShowThroughTheBarWithTheButton() {
         final CheckInContentProvider provider = CheckInContentProvider.getInstance(application);
         for (int day = 3; day < 33; day++) {
-            assertTrue(provider.saveCheckIn(PAST_DAY.plusDays(day).atTime(9, 0)));
+            assertTrue(CheckIns.save(provider, PAST_DAY.plusDays(day).atTime(9, 0)));
         }
         final int totalOfEveryRow = Themes.ofTheApp(screen).getTotalBelowTarget();
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
@@ -672,6 +674,12 @@ public class ThemeTest {
     }
 
     @Test
+    @Config(qualifiers = "w640dp-h360dp-land")
+    public void theBarHasRoomForEverythingOnItsSide() {
+        assertTheBarHasRoomForEverything();
+    }
+
+    @Test
     @Config(qualifiers = "w360dp-h640dp")
     public void theBarHasRoomForEverythingWithLargeText() {
         RuntimeEnvironment.setFontScale(1.3f);
@@ -688,18 +696,25 @@ public class ThemeTest {
     private void assertTheBarHasRoomForEverything() {
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
             waitForListRows(3);
-            final int[] bar = screen.tagged(TestTags.CHECK_IN_BAR).bounds();
             for (String option : List.of("Custom", "1 minute after", "Now", "1 minute before")) {
                 // The one that is picked is the widest, as it has a check mark
-                if (!option.equals("Custom")) {
+                if (option.equals("Custom")) {
+                    // Yesterday's: a date is longer than "Today"
+                    pickTime(screen, 22, 30);
+                    screen.button(screen.tagged(TestTags.CHECK_IN_DATE).text()).click();
+                } else {
                     screen.button(option).click();
                 }
+                final int[] bar = screen.tagged(TestTags.CHECK_IN_BAR).bounds();
                 final List<Node> parts = new ArrayList<>();
                 for (String label : List.of("Custom", "1 minute after", "Now", "1 minute before", "Check In")) {
                     parts.add(screen.button(label).texts().get(0));
                     assertEquals(label, parts.get(parts.size() - 1).text());
                 }
                 parts.add(screen.tagged(TestTags.CHECK_IN_TIME));
+                if (option.equals("Custom")) {
+                    parts.add(screen.tagged(TestTags.CHECK_IN_DATE));
+                }
                 for (Node part : parts) {
                     final int[] at = part.bounds();
                     final String what = part.text() + " at " + Arrays.toString(at) + " in " + Arrays.toString(bar);
@@ -714,7 +729,8 @@ public class ThemeTest {
                     }
                 }
             }
-            // And there is still a list to see
+            // And there is still a list to see, also with a day in the bar
+            pickTime(screen, 22, 30);
             assertTrue(screen.tagged(TestTags.CHECK_IN_LIST).height() >= 48 * density());
         }
     }

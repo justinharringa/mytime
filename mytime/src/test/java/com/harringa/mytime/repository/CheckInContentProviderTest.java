@@ -12,6 +12,7 @@ import android.database.sqlite.SQLiteException;
 
 import androidx.test.core.app.ApplicationProvider;
 
+import com.harringa.mytime.testing.CheckIns;
 import com.harringa.mytime.testing.Databases;
 import com.harringa.mytime.testing.ResetCheckInContentProviderRule;
 import com.harringa.mytime.testing.TimeZoneRule;
@@ -58,9 +59,9 @@ public class CheckInContentProviderTest {
 
     @Test
     public void getAllReturnsCheckInsNewestFirst() {
-        assertTrue(provider.saveCheckIn(NINE_AM));
-        assertTrue(provider.saveCheckIn(NINE_AM.withHour(17)));
-        assertTrue(provider.saveCheckIn(NINE_AM.withHour(12)));
+        assertTrue(CheckIns.save(provider, NINE_AM));
+        assertTrue(CheckIns.save(provider, NINE_AM.withHour(17)));
+        assertTrue(CheckIns.save(provider, NINE_AM.withHour(12)));
 
         assertEquals(
                 Arrays.asList(NINE_AM.withHour(17), NINE_AM.withHour(12), NINE_AM),
@@ -69,9 +70,9 @@ public class CheckInContentProviderTest {
 
     @Test
     public void checkInAtTheSameTimeIsSkippedAsDuplicate() {
-        assertTrue(provider.saveCheckIn(NINE_AM));
+        assertTrue(CheckIns.save(provider, NINE_AM));
 
-        assertFalse(provider.saveCheckIn(NINE_AM));
+        assertFalse(CheckIns.save(provider, NINE_AM));
         assertEquals(Collections.singletonList(NINE_AM), provider.getAll());
     }
 
@@ -79,17 +80,17 @@ public class CheckInContentProviderTest {
     // (e.g. in at 09:00, out at 09:01), not a duplicate
     @Test
     public void checkInOneMinuteLaterIsNotADuplicate() {
-        assertTrue(provider.saveCheckIn(NINE_AM));
+        assertTrue(CheckIns.save(provider, NINE_AM));
 
-        assertTrue(provider.saveCheckIn(NINE_AM.plusMinutes(1)));
+        assertTrue(CheckIns.save(provider, NINE_AM.plusMinutes(1)));
         assertEquals(Arrays.asList(NINE_AM.plusMinutes(1), NINE_AM), provider.getAll());
     }
 
     @Test
     public void checkInOneMinuteEarlierIsNotADuplicate() {
-        assertTrue(provider.saveCheckIn(NINE_AM));
+        assertTrue(CheckIns.save(provider, NINE_AM));
 
-        assertTrue(provider.saveCheckIn(NINE_AM.minusMinutes(1)));
+        assertTrue(CheckIns.save(provider, NINE_AM.minusMinutes(1)));
         assertEquals(Arrays.asList(NINE_AM, NINE_AM.minusMinutes(1)), provider.getAll());
     }
 
@@ -97,19 +98,19 @@ public class CheckInContentProviderTest {
     @Test
     public void checkInIsADuplicateOfARowWithSecondsInTheSameMinute() {
         final LocalDateTime withSeconds = NINE_AM.withSecond(30);
-        assertTrue(provider.saveCheckIn(withSeconds));
+        assertTrue(CheckIns.save(provider, withSeconds));
 
-        assertFalse(provider.saveCheckIn(NINE_AM));
-        assertTrue(provider.saveCheckIn(NINE_AM.plusMinutes(1)));
+        assertFalse(CheckIns.save(provider, NINE_AM));
+        assertTrue(CheckIns.save(provider, NINE_AM.plusMinutes(1)));
         assertEquals(Arrays.asList(NINE_AM.plusMinutes(1), withSeconds), provider.getAll());
     }
 
     // The other way round: the new check-in has the seconds, the saved row does not
     @Test
     public void checkInWithSecondsIsADuplicateOfARowInTheSameMinute() {
-        assertTrue(provider.saveCheckIn(NINE_AM));
+        assertTrue(CheckIns.save(provider, NINE_AM));
 
-        assertFalse(provider.saveCheckIn(NINE_AM.withSecond(30)));
+        assertFalse(CheckIns.save(provider, NINE_AM.withSecond(30)));
         assertEquals(Collections.singletonList(NINE_AM), provider.getAll());
     }
 
@@ -126,7 +127,7 @@ public class CheckInContentProviderTest {
 
     @Test
     public void savingAnEmptyListSavesNothing() {
-        assertTrue(provider.saveCheckIn(NINE_AM));
+        assertTrue(CheckIns.save(provider, NINE_AM));
 
         assertEquals(0, provider.saveCheckIns(Collections.emptyList()));
         assertEquals(Collections.singletonList(NINE_AM), provider.getAll());
@@ -144,8 +145,8 @@ public class CheckInContentProviderTest {
 
     @Test
     public void aListSkipsTheCheckInsThatAreAlreadySaved() {
-        assertTrue(provider.saveCheckIn(NINE_AM));
-        assertTrue(provider.saveCheckIn(NINE_AM.withHour(17)));
+        assertTrue(CheckIns.save(provider, NINE_AM));
+        assertTrue(CheckIns.save(provider, NINE_AM.withHour(17)));
 
         assertEquals(1, provider.saveCheckIns(moments(NINE_AM, NINE_AM.withHour(12), NINE_AM.withHour(17))));
 
@@ -166,8 +167,8 @@ public class CheckInContentProviderTest {
     // The same rule as for one check-in: the whole minute, whichever of the two has the seconds
     @Test
     public void aListSkipsACheckInInTheSameMinuteAsASavedOne() {
-        assertTrue(provider.saveCheckIn(NINE_AM.withSecond(30)));
-        assertTrue(provider.saveCheckIn(NINE_AM.withHour(17)));
+        assertTrue(CheckIns.save(provider, NINE_AM.withSecond(30)));
+        assertTrue(CheckIns.save(provider, NINE_AM.withHour(17)));
 
         assertEquals(0, provider.saveCheckIns(moments(
                 NINE_AM, NINE_AM.withSecond(29), NINE_AM.withSecond(59).withNano(999_000_000),
@@ -178,7 +179,7 @@ public class CheckInContentProviderTest {
 
     @Test
     public void aListSavesTheMinutesNextToASavedOne() {
-        assertTrue(provider.saveCheckIn(NINE_AM.withSecond(30)));
+        assertTrue(CheckIns.save(provider, NINE_AM.withSecond(30)));
 
         assertEquals(2, provider.saveCheckIns(moments(
                 NINE_AM.minusMinutes(1).withSecond(59).withNano(999_000_000), NINE_AM.plusMinutes(1))));
@@ -216,14 +217,14 @@ public class CheckInContentProviderTest {
     public void aCheckInAfterAListIsADuplicateOfWhatTheListSaved() {
         assertEquals(1, provider.saveCheckIns(moments(NINE_AM.withSecond(30))));
 
-        assertFalse(provider.saveCheckIn(NINE_AM));
+        assertFalse(CheckIns.save(provider, NINE_AM));
         assertEquals(Collections.singletonList(NINE_AM.withSecond(30)), provider.getAll());
     }
 
     // All or nothing: the last check-in is too far off to be stored
     @Test
     public void aListThatCannotBeSavedInFullIsNotSavedAtAll() {
-        assertTrue(provider.saveCheckIn(NINE_AM));
+        assertTrue(CheckIns.save(provider, NINE_AM));
         final List<Instant> checkIns = new ArrayList<>(moments(NINE_AM.withHour(12), NINE_AM.withHour(17)));
         checkIns.add(Instant.MAX);
 
@@ -231,14 +232,14 @@ public class CheckInContentProviderTest {
 
         assertEquals(Collections.singletonList(NINE_AM), provider.getAll());
         // And the database still works
-        assertTrue(provider.saveCheckIn(NINE_AM.withHour(12)));
+        assertTrue(CheckIns.save(provider, NINE_AM.withHour(12)));
         assertEquals(Arrays.asList(NINE_AM.withHour(12), NINE_AM), provider.getAll());
     }
 
     // The same, when it is the database that refuses one, after it took the one before it
     @Test
     public void aListTheDatabaseRefusesPartOfIsNotSavedAtAll() {
-        assertTrue(provider.saveCheckIn(NINE_AM));
+        assertTrue(CheckIns.save(provider, NINE_AM));
         Databases.refuseToSave(context, moment(NINE_AM.withHour(17)));
 
         assertThrows(SQLiteException.class, () -> provider.saveCheckIns(moments(
@@ -251,7 +252,7 @@ public class CheckInContentProviderTest {
 
     @Test
     public void aListThatFitsUnderTheMostInAllIsSaved() {
-        assertTrue(provider.saveCheckIn(NINE_AM));
+        assertTrue(CheckIns.save(provider, NINE_AM));
 
         assertEquals(
                 new SaveResult.Saved(2),
@@ -262,7 +263,7 @@ public class CheckInContentProviderTest {
 
     @Test
     public void aListThatWouldLeaveMoreThanTheMostInAllIsNotSavedAtAll() {
-        assertTrue(provider.saveCheckIn(NINE_AM));
+        assertTrue(CheckIns.save(provider, NINE_AM));
 
         assertEquals(
                 SaveResult.TooManyInAll.INSTANCE,
@@ -280,8 +281,8 @@ public class CheckInContentProviderTest {
     // What counts is what would be saved, not how long the list is
     @Test
     public void duplicatesDoNotCountTowardsTheLimits() {
-        assertTrue(provider.saveCheckIn(NINE_AM));
-        assertTrue(provider.saveCheckIn(NINE_AM.withHour(12)));
+        assertTrue(CheckIns.save(provider, NINE_AM));
+        assertTrue(CheckIns.save(provider, NINE_AM.withHour(12)));
 
         assertEquals(
                 new SaveResult.Saved(1),
@@ -487,8 +488,8 @@ public class CheckInContentProviderTest {
 
     @Test
     public void aCheckInIsOnlyDeletedOnce() {
-        assertTrue(provider.saveCheckIn(NINE_AM));
-        assertTrue(provider.saveCheckIn(NINE_AM.withHour(17)));
+        assertTrue(CheckIns.save(provider, NINE_AM));
+        assertTrue(CheckIns.save(provider, NINE_AM.withHour(17)));
         final List<SavedCheckIn> before = provider.getAllSaved();
 
         assertTrue(provider.deleteCheckIn(before.get(1).getId()));
@@ -502,12 +503,12 @@ public class CheckInContentProviderTest {
     // AUTOINCREMENT is what keeps the row of the newest check-in from being handed out again.
     @Test
     public void theRowOfADeletedCheckInIsNeverGivenToALaterOne() {
-        assertTrue(provider.saveCheckIn(NINE_AM));
-        assertTrue(provider.saveCheckIn(NINE_AM.withHour(17)));
+        assertTrue(CheckIns.save(provider, NINE_AM));
+        assertTrue(CheckIns.save(provider, NINE_AM.withHour(17)));
         final long newest = provider.getAllSaved().get(0).getId();
         assertTrue(provider.deleteCheckIn(newest));
 
-        assertTrue(provider.saveCheckIn(NINE_AM.withHour(18)));
+        assertTrue(CheckIns.save(provider, NINE_AM.withHour(18)));
         final SavedCheckIn later = provider.getAllSaved().get(0);
 
         assertEquals(moment(NINE_AM.withHour(18)), later.getMoment());
@@ -519,14 +520,14 @@ public class CheckInContentProviderTest {
     // Also after the app was restarted in between
     @Test
     public void theRowOfADeletedCheckInIsNotGivenOutAgainAfterARestart() {
-        assertTrue(provider.saveCheckIn(NINE_AM));
+        assertTrue(CheckIns.save(provider, NINE_AM));
         final long deleted = provider.getAllSaved().get(0).getId();
         assertTrue(provider.deleteCheckIn(deleted));
         assertEquals(Collections.emptyList(), provider.getAllSaved());
 
         ResetCheckInContentProviderRule.reset();
         final CheckInContentProvider restarted = CheckInContentProvider.getInstance(context);
-        assertTrue(restarted.saveCheckIn(NINE_AM));
+        assertTrue(CheckIns.save(restarted, NINE_AM));
 
         assertTrue(restarted.getAllSaved().get(0).getId() > deleted);
     }
@@ -534,12 +535,12 @@ public class CheckInContentProviderTest {
     // The duplicate rule is about what is saved, and a deleted check-in is not
     @Test
     public void aMinuteIsFreeAgainOnceItsCheckInIsDeleted() {
-        assertTrue(provider.saveCheckIn(NINE_AM));
-        assertFalse(provider.saveCheckIn(NINE_AM));
+        assertTrue(CheckIns.save(provider, NINE_AM));
+        assertFalse(CheckIns.save(provider, NINE_AM));
 
         assertTrue(provider.deleteCheckIn(provider.getAllSaved().get(0).getId()));
 
-        assertTrue(provider.saveCheckIn(NINE_AM));
+        assertTrue(CheckIns.save(provider, NINE_AM));
         assertEquals(Collections.singletonList(NINE_AM), provider.getAll());
     }
 
@@ -549,7 +550,7 @@ public class CheckInContentProviderTest {
 
         assertTrue(provider.deleteCheckIn(provider.getAllSaved().get(0).getId()));
 
-        assertFalse(provider.saveCheckIn(NINE_AM));
+        assertFalse(CheckIns.save(provider, NINE_AM));
         assertEquals(Collections.singletonList(NINE_AM), provider.getAll());
     }
 
@@ -609,7 +610,7 @@ public class CheckInContentProviderTest {
 
     @Test
     public void getAllInstantsReturnsTheMomentsNewestFirst() {
-        assertTrue(provider.saveCheckIn(NINE_AM));
+        assertTrue(CheckIns.save(provider, NINE_AM));
         assertEquals(2, provider.saveCheckIns(Arrays.asList(
                 Instant.parse("2031-05-06T07:08:09.123Z"), Instant.parse("1999-12-31T23:59:59Z"))));
 
@@ -634,7 +635,7 @@ public class CheckInContentProviderTest {
         final LocalDateTime halfPastOne = LocalDateTime.of(2025, 11, 2, 1, 30);
         assertEquals(Arrays.asList(halfPastOne, halfPastOne), provider.getAll());
         // A check-in made in the app at 01:30 that night is the first of the two
-        assertFalse(provider.saveCheckIn(halfPastOne));
+        assertFalse(CheckIns.save(provider, halfPastOne));
     }
 
     // Moments before 1970 are negative numbers in the database, and a minute still starts at
@@ -653,14 +654,14 @@ public class CheckInContentProviderTest {
     @Test
     public void getAllFollowsThePhonesTimeZone() {
         timeZone.moveTo("America/New_York");
-        assertTrue(provider.saveCheckIn(NINE_AM));
+        assertTrue(CheckIns.save(provider, NINE_AM));
 
         timeZone.moveTo("America/Los_Angeles");
 
         assertEquals(Collections.singletonList(NINE_AM.withHour(6)), provider.getAll());
         assertEquals(Collections.singletonList(Instant.parse("2026-01-05T14:00:00Z")), provider.getAllInstants());
         // 09:00 in Los Angeles is another minute
-        assertTrue(provider.saveCheckIn(NINE_AM));
+        assertTrue(CheckIns.save(provider, NINE_AM));
     }
 
     // The provider outlives the activity that first asks for it, so it must not keep that
@@ -677,7 +678,7 @@ public class CheckInContentProviderTest {
 
         CheckInContentProvider fromCaller = CheckInContentProvider.getInstance(callersContext);
 
-        assertTrue(fromCaller.saveCheckIn(NINE_AM));
+        assertTrue(CheckIns.save(fromCaller, NINE_AM));
     }
 
     @Test
@@ -687,7 +688,7 @@ public class CheckInContentProviderTest {
 
     @Test
     public void checkInsPersistAcrossProviderInstances() {
-        assertTrue(provider.saveCheckIn(NINE_AM));
+        assertTrue(CheckIns.save(provider, NINE_AM));
 
         ResetCheckInContentProviderRule.reset();
         CheckInContentProvider reopened = CheckInContentProvider.getInstance(context);

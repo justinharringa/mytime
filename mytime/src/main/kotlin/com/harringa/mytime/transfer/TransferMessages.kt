@@ -90,7 +90,7 @@ fun TransferOutcome.describe(resources: Resources): String = when (this) {
         // LocalTime.toString is 07:30, as the list shows a check-in: a new one has no seconds
         resources.getString(R.string.checkInNotSavedMessage, time.toString())
     is TransferOutcome.CheckInNotDeleted -> resources.getString(
-        R.string.checkInNotDeletedMessage, checkIn.listedTime(), checkIn.fullDate(resources),
+        R.string.checkInNotDeletedMessage, checkIn.listedTime(), checkIn.toLocalDate().fullDate(resources),
     )
     is TransferOutcome.NoFilePicker -> resources.getString(R.string.noFilePicker)
 }
