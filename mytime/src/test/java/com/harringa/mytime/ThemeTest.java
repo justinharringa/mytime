@@ -79,8 +79,9 @@ public class ThemeTest {
     /** WCAG AA for text */
     private static final double READABLE = 4.5;
 
-    private static final List<String> LAUNCHER_ICON =
-            List.of("ic_launcher_background.xml", "ic_launcher_foreground.xml");
+    private static final List<Path> LAUNCHER_ICON = List.of(
+            Paths.get("src/main/res/drawable/ic_launcher_background.xml"),
+            Paths.get("src/main/res/drawable/ic_launcher_foreground.xml"));
 
     private static final LocalDate PAST_DAY = LocalDate.of(2026, 1, 5);
 
@@ -803,7 +804,7 @@ public class ThemeTest {
         List<String> found = new ArrayList<>();
         int files = 0;
         for (Path file : filesUnder("src/main/res")) {
-            if (!file.toString().endsWith(".xml") || LAUNCHER_ICON.contains(file.getFileName().toString())) {
+            if (!file.toString().endsWith(".xml") || LAUNCHER_ICON.contains(file)) {
                 continue;
             }
             files++;
