@@ -40,10 +40,11 @@ sealed interface DeleteQuestion {
     /**
      * Whether to delete [checkIn].
      *
-     * @param tooSoonToAnswer whether the question has only just been asked: see
-     * [ignoringTouchesThatBeginWhile]
+     * @param tooSoonToAnswer whether the question had only just been asked when a finger went
+     * down, at the time this is called with: see [ignoringTouchesThatBeginWhile]
      */
-    class Whether(val checkIn: ListedCheckIn, val tooSoonToAnswer: () -> Boolean) : DeleteQuestion
+    class Whether(val checkIn: ListedCheckIn, val tooSoonToAnswer: (wentDownAt: Long) -> Boolean) :
+        DeleteQuestion
 }
 
 /**

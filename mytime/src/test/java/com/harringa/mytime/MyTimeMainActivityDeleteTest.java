@@ -277,14 +277,17 @@ public class MyTimeMainActivityDeleteTest {
             screen.row(MONDAY).longPress();
             final int doubleTap = ViewConfiguration.getDoubleTapTimeout();
 
+            final Node choice = showingDialog().choices().get(2);
             final long picked = SystemClock.uptimeMillis();
-            showingDialog().choices().get(2).click();
+            choice.click();
             final Message question = showingDialog();
             final Node delete = question.button("Delete");
-            letPassSince(picked, lateForASecondTap());
-            delete.fingerDown();
+            // As late as the second tap of a double tap can come
+            final long down = picked + doubleTap - 1;
+            letPassUntil(down);
+            delete.getsAFingerThatWentDownAt(down);
             letPass(doubleTap);
-            delete.fingerUp();
+            delete.getsThatFingerLiftedAt(down, SystemClock.uptimeMillis());
 
             settle();
             assertSame(question, showingDialog());
@@ -297,6 +300,38 @@ public class MyTimeMainActivityDeleteTest {
             waitUntil("the list to show the day without 17:30", () -> "09:00  12:00".equals(shownTimes(MONDAY)));
             assertFalse(question.isShowing());
             assertEquals(List.of(DAY.atTime(12, 0), DAY.atTime(9, 0)), provider.getAll());
+        }
+    }
+
+    // The second tap may reach the app late: it waits while the app is busy, with the list to
+    // read again, say. It is still the second tap of a double tap, by when it was made.
+    @Test
+    public void aTapMadeRightAfterThePickDoesNotAnswerHoweverLateTheAppGetsIt() {
+        save(DAY.atTime(9, 0), DAY.atTime(12, 0), DAY.atTime(17, 30));
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            waitForListRows(1);
+            screen.row(MONDAY).longPress();
+            final int doubleTap = ViewConfiguration.getDoubleTapTimeout();
+
+            final Node choice = showingDialog().choices().get(2);
+            final long picked = SystemClock.uptimeMillis();
+            choice.click();
+            final long asked = SystemClock.uptimeMillis();
+            final Message question = showingDialog();
+            final Node delete = question.button("Delete");
+            letPassSince(picked, 3L * doubleTap);
+            delete.getsATapMadeAt(picked + doubleTap - 1, picked + doubleTap + 50);
+
+            settle();
+            assertSame(question, showingDialog());
+            assertEquals(3, provider.getAll().size());
+
+            // A tap that was made when the question had been there for as long as a double
+            // tap takes answers it
+            delete.getsATapMadeAt(asked + doubleTap, asked + doubleTap + 50);
+
+            waitUntil("the list to show the day without 17:30", () -> "09:00  12:00".equals(shownTimes(MONDAY)));
+            assertFalse(question.isShowing());
         }
     }
 
@@ -1299,6 +1334,14 @@ public class MyTimeMainActivityDeleteTest {
         assertTrue("it is later than that already, by " + -left, left >= 0);
         letPass(left);
         assertEquals(since + millis, SystemClock.uptimeMillis());
+    }
+
+    /** Lets time pass until it is {@code time} on the clock of the main thread, if it is not yet. */
+    private static void letPassUntil(long time) {
+        final long left = time - SystemClock.uptimeMillis();
+        if (left > 0) {
+            letPass(left);
+        }
     }
 
     /** Lets everything that is due on the main thread and the database thread happen. */
