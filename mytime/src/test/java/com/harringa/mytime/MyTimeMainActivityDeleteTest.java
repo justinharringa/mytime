@@ -1,29 +1,21 @@
 package com.harringa.mytime;
 
-import static com.harringa.mytime.MyTimeMainActivityTest.waitForListRows;
 import static com.harringa.mytime.testing.Waits.waitUntil;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNotSame;
-import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 import static org.robolectric.Shadows.shadowOf;
 
-import android.app.AlertDialog;
 import android.app.Application;
 import android.content.Context;
 import android.os.Looper;
 import android.os.SystemClock;
-import android.view.MotionEvent;
-import android.view.View;
 import android.view.ViewConfiguration;
-import android.view.accessibility.AccessibilityManager;
-import android.view.accessibility.AccessibilityNodeInfo;
-import android.widget.ListView;
-import android.widget.TextView;
 
+import androidx.core.view.accessibility.AccessibilityNodeInfoCompat;
 import androidx.lifecycle.Lifecycle;
 import androidx.test.core.app.ActivityScenario;
 import androidx.test.core.app.ApplicationProvider;
@@ -31,17 +23,21 @@ import androidx.test.core.app.ApplicationProvider;
 import com.harringa.mytime.repository.CheckInContentProvider;
 import com.harringa.mytime.repository.SavedCheckIn;
 import com.harringa.mytime.testing.Databases;
+import com.harringa.mytime.testing.Message;
+import com.harringa.mytime.testing.Node;
 import com.harringa.mytime.testing.ResetCheckInContentProviderRule;
+import com.harringa.mytime.testing.Screen;
 import com.harringa.mytime.testing.TimeZoneRule;
 import com.harringa.mytime.transfer.TransferOutcome;
 import com.harringa.mytime.transfer.TransferOutcomes;
+import com.harringa.mytime.ui.TestTags;
 
 import org.junit.Before;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
-import org.robolectric.shadows.ShadowAlertDialog;
+import org.robolectric.annotation.Config;
 
 import java.lang.reflect.Field;
 import java.time.Duration;
@@ -63,12 +59,20 @@ import kotlinx.coroutines.CoroutineDispatcher;
 @RunWith(RobolectricTestRunner.class)
 public class MyTimeMainActivityDeleteTest {
 
-    // A Monday
+    // A Monday. The list shows the newest day first.
     private static final LocalDate DAY = LocalDate.of(2026, 1, 5);
+    private static final String MONDAY = "01/05/26";
+    private static final String TUESDAY = "01/06/26";
+    private static final String WEDNESDAY = "01/07/26";
+    private static final String THURSDAY = "01/08/26";
 
     private static final String TITLE = "Delete a check-in";
     private static final String NINE_ON_MONDAY =
             "Delete the 09:00 check-in on Monday, January 5, 2026? This cannot be undone.";
+    private static final String HALF_PAST_FIVE_ON_MONDAY =
+            "Delete the 17:30 check-in on Monday, January 5, 2026? This cannot be undone.";
+    private static final String NINE_ON_MONDAY_NOT_DELETED =
+            "The 09:00 check-in on Monday, January 5, 2026 could not be deleted. It is still saved.";
 
     private static final String EXPORT_FAILED = "The check-ins could not be written to the file. The file may be"
             + " empty or incomplete, so do not rely on it. Export again.";
@@ -78,6 +82,9 @@ public class MyTimeMainActivityDeleteTest {
 
     @Rule
     public final TimeZoneRule timeZone = new TimeZoneRule("America/New_York");
+
+    @Rule
+    public final Screen screen = new Screen();
 
     private final Context context = ApplicationProvider.getApplicationContext();
     private CheckInContentProvider provider;
@@ -93,17 +100,15 @@ public class MyTimeMainActivityDeleteTest {
     public void aLongPressOnADayWithOneCheckInAsksBeforeItDeletesAnything() {
         save(DAY.atTime(9, 0));
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
-            waitForListRows(scenario, 1);
+            waitForListRows(1);
 
-            longPress(scenario, 0);
+            screen.row(MONDAY).longPress();
 
             // TalkBack reads the title and the text when the dialog opens
-            final AlertDialog question = showingDialog();
-            assertEquals(TITLE, shadowOf(question).getTitle().toString());
-            assertEquals(NINE_ON_MONDAY, shadowOf(question).getMessage().toString());
-            assertEquals("Delete", question.getButton(AlertDialog.BUTTON_POSITIVE).getText().toString());
-            assertEquals("Cancel", question.getButton(AlertDialog.BUTTON_NEGATIVE).getText().toString());
-            assertEquals(View.GONE, question.getButton(AlertDialog.BUTTON_NEUTRAL).getVisibility());
+            final Message question = showingDialog();
+            assertEquals(TITLE, question.title().text());
+            assertEquals(NINE_ON_MONDAY, question.text());
+            assertEquals(List.of("Cancel", "Delete"), question.buttons());
             settle();
             assertEquals(List.of(DAY.atTime(9, 0)), provider.getAll());
         }
@@ -113,16 +118,15 @@ public class MyTimeMainActivityDeleteTest {
     public void deleteDeletesTheCheckInTheQuestionNamedAndTheListFollows() {
         save(DAY.atTime(9, 0), DAY.plusDays(1).atTime(10, 0));
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
-            waitForListRows(scenario, 2);
+            waitForListRows(2);
 
-            // The newest day comes first
-            longPress(scenario, 1);
-            assertEquals(NINE_ON_MONDAY, shadowOf(showingDialog()).getMessage().toString());
-            answer(AlertDialog.BUTTON_POSITIVE);
+            screen.row(MONDAY).longPress();
+            assertEquals(NINE_ON_MONDAY, showingDialog().text());
+            answer("Delete");
 
-            waitForListRows(scenario, 1);
+            waitForListRows(1);
             assertEquals(List.of(DAY.plusDays(1).atTime(10, 0)), provider.getAll());
-            assertEquals(List.of("01/06/26"), shownDates(scenario));
+            assertEquals(List.of(TUESDAY), screen.shownDates());
             // And nothing more is said about it, also once a message would no longer wait
             readTheDialog();
             settle();
@@ -135,28 +139,55 @@ public class MyTimeMainActivityDeleteTest {
     public void cancelDeletesNothing() {
         save(DAY.atTime(9, 0));
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
-            waitForListRows(scenario, 1);
-            longPress(scenario, 0);
+            waitForListRows(1);
+            screen.row(MONDAY).longPress();
 
-            answer(AlertDialog.BUTTON_NEGATIVE);
+            answer("Cancel");
 
             settle();
             assertNoDialog();
             assertEquals(List.of(DAY.atTime(9, 0)), provider.getAll());
-            waitForListRows(scenario, 1);
+            waitForListRows(1);
         }
     }
 
-    // Back, or a tap beside the dialog
     @Test
-    public void closingTheQuestionWithoutAnAnswerDeletesNothing() {
+    public void backClosesTheQuestionAndDeletesNothing() {
         save(DAY.atTime(9, 0));
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
-            waitForListRows(scenario, 1);
-            longPress(scenario, 0);
+            waitForListRows(1);
+            screen.row(MONDAY).longPress();
+            final Message question = showingDialog();
+            // As does a tap beside it
+            assertTrue(question.goesOnATapBeside());
 
-            scenario.onActivity(activity -> showingDialog().cancel());
+            question.back();
 
+            settle();
+            assertNoDialog();
+            assertEquals(List.of(DAY.atTime(9, 0)), provider.getAll());
+            // And the next long press asks as ever
+            screen.row(MONDAY).longPress();
+            assertEquals(NINE_ON_MONDAY, showingDialog().text());
+        }
+    }
+
+    // Only a long press asks. A tap on a day does nothing, as ever, and neither does a finger
+    // that lifts before the press is a long one.
+    @Test
+    public void aTapOnADayAsksNothing() {
+        save(DAY.atTime(9, 0));
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            waitForListRows(1);
+            final Node row = screen.row(MONDAY);
+
+            row.click();
+            settle();
+            assertNoDialog();
+
+            row.fingerDown();
+            row.fingerStaysFor(ViewConfiguration.getLongPressTimeout() / 2);
+            row.fingerUp();
             settle();
             assertNoDialog();
             assertEquals(List.of(DAY.atTime(9, 0)), provider.getAll());
@@ -169,11 +200,11 @@ public class MyTimeMainActivityDeleteTest {
     public void theQuestionNamesACheckInAsTheListShowsIt() {
         assertEquals(1, provider.saveCheckIns(List.of(moment(DAY.atTime(9, 0, 30)))));
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
-            waitForListRows(scenario, 1);
+            waitForListRows(1);
 
-            longPress(scenario, 0);
+            screen.row(MONDAY).longPress();
 
-            assertEquals(NINE_ON_MONDAY, shadowOf(showingDialog()).getMessage().toString());
+            assertEquals(NINE_ON_MONDAY, showingDialog().text());
         }
     }
 
@@ -183,16 +214,21 @@ public class MyTimeMainActivityDeleteTest {
     public void aLongPressOnADayWithSeveralCheckInsAsksWhichOne() {
         save(DAY.atTime(17, 30), DAY.atTime(9, 0), DAY.atTime(12, 0));
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
-            waitForListRows(scenario, 1);
+            waitForListRows(1);
 
-            longPress(scenario, 0);
+            screen.row(MONDAY).longPress();
 
-            final AlertDialog which = showingDialog();
-            assertEquals(TITLE, shadowOf(which).getTitle().toString());
+            final Message which = showingDialog();
+            assertEquals(TITLE, which.title().text());
             // As the row shows them
-            assertEquals(List.of("09:00", "12:00", "17:30"), itemsOf(which));
-            assertEquals("Cancel", which.getButton(AlertDialog.BUTTON_NEGATIVE).getText().toString());
-            assertEquals(View.GONE, which.getButton(AlertDialog.BUTTON_POSITIVE).getVisibility());
+            assertEquals(List.of("09:00", "12:00", "17:30"), textsOf(which.choices()));
+            assertEquals(List.of("Cancel"), which.buttons());
+            // Each is a button for TalkBack, and big enough for a finger
+            for (Node choice : which.choices()) {
+                assertTrue(choice.canBeClicked());
+                assertEquals("android.widget.Button", choice.forTalkBack().getClassName().toString());
+                assertTrue(choice.bounds()[3] - choice.bounds()[1] >= 48);
+            }
             settle();
             assertEquals(3, provider.getAll().size());
         }
@@ -203,30 +239,28 @@ public class MyTimeMainActivityDeleteTest {
         save(DAY.atTime(17, 30), DAY.atTime(9, 0), DAY.atTime(12, 0));
         final List<SavedCheckIn> before = provider.getAllSaved();
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
-            waitForListRows(scenario, 1);
+            waitForListRows(1);
             // Three on a past day: one of them has no partner
-            assertEquals("Missing Check In", shownTotal(scenario, 0));
-            longPress(scenario, 0);
-            final AlertDialog which = showingDialog();
+            assertEquals("Missing Check In", shownTotal(MONDAY));
+            screen.row(MONDAY).longPress();
+            final Message which = showingDialog();
 
             // The last of the three, so that neither the first nor the one in the middle is it
-            pick(which, 2);
+            which.choices().get(2).click();
 
             // Picking is not deleting yet
-            final AlertDialog question = showingDialog();
+            final Message question = showingDialog();
             assertNotSame(which, question);
             assertFalse(which.isShowing());
-            assertEquals(
-                    "Delete the 17:30 check-in on Monday, January 5, 2026? This cannot be undone.",
-                    shadowOf(question).getMessage().toString());
+            assertEquals(HALF_PAST_FIVE_ON_MONDAY, question.text());
             settle();
             assertEquals(before, provider.getAllSaved());
 
-            answer(AlertDialog.BUTTON_POSITIVE);
+            answer("Delete");
 
             // The day's times and its total follow
-            waitUntil("the list to show the day without 17:30", () -> "09:00  12:00".equals(shownTimes(scenario, 0)));
-            assertEquals("03h 00m", shownTotal(scenario, 0));
+            waitUntil("the list to show the day without 17:30", () -> "09:00  12:00".equals(shownTimes(MONDAY)));
+            assertEquals("03h 00m", shownTotal(MONDAY));
             // Newest first: 12:00 and 09:00, each still in its row of the database
             assertEquals(Arrays.asList(before.get(1), before.get(2)), provider.getAllSaved());
         }
@@ -239,32 +273,47 @@ public class MyTimeMainActivityDeleteTest {
     public void aTapThatFollowsThePickAtOnceDoesNotAnswerTheQuestion() {
         save(DAY.atTime(9, 0), DAY.atTime(12, 0), DAY.atTime(17, 30));
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
-            waitForListRows(scenario, 1);
-            longPress(scenario, 0);
+            waitForListRows(1);
+            screen.row(MONDAY).longPress();
             final int doubleTap = ViewConfiguration.getDoubleTapTimeout();
-            assertTrue("no time to tap twice in", doubleTap > 1);
 
-            scenario.onActivity(activity -> {
-                pick(showingDialog(), 2);
-                final AlertDialog question = showingDialog();
-                // As late as the second tap of a double tap can come
-                shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(doubleTap - 1));
-                tap(question.getButton(AlertDialog.BUTTON_POSITIVE));
-            });
+            final long picked = SystemClock.uptimeMillis();
+            showingDialog().choices().get(2).click();
+            final Message question = showingDialog();
+            final Node delete = question.button("Delete");
+            letPassSince(picked, lateForASecondTap());
+            delete.fingerDown();
+            letPass(doubleTap);
+            delete.fingerUp();
 
             settle();
-            final AlertDialog question = showingDialog();
-            assertEquals(
-                    "Delete the 17:30 check-in on Monday, January 5, 2026? This cannot be undone.",
-                    shadowOf(question).getMessage().toString());
+            assertSame(question, showingDialog());
+            assertEquals(HALF_PAST_FIVE_ON_MONDAY, question.text());
             assertEquals(3, provider.getAll().size());
 
             // It is still there to be answered
-            tap(question.getButton(AlertDialog.BUTTON_POSITIVE));
+            question.button("Delete").click();
 
-            waitUntil("the list to show the day without 17:30", () -> "09:00  12:00".equals(shownTimes(scenario, 0)));
+            waitUntil("the list to show the day without 17:30", () -> "09:00  12:00".equals(shownTimes(MONDAY)));
             assertFalse(question.isShowing());
             assertEquals(List.of(DAY.atTime(12, 0), DAY.atTime(9, 0)), provider.getAll());
+        }
+    }
+
+    // Who does not tap has not tapped twice: TalkBack's click on Delete is one deliberate step,
+    // however soon after the question it comes
+    @Test
+    public void talkBacksClickOnDeleteAnswersTheQuestionAtOnce() {
+        save(DAY.atTime(9, 0), DAY.atTime(17, 30));
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            waitForListRows(1);
+            screen.row(MONDAY).longPress();
+
+            showingDialog().choices().get(0).accessibilityClick();
+            showingDialog().button("Delete").accessibilityClick();
+
+            waitUntil("the list to show the day without 09:00", () -> "17:30".equals(shownTimes(MONDAY)));
+            assertEquals(List.of(DAY.atTime(17, 30)), provider.getAll());
         }
     }
 
@@ -272,10 +321,10 @@ public class MyTimeMainActivityDeleteTest {
     public void cancelWhereTheCheckInsAreListedDeletesNothing() {
         save(DAY.atTime(9, 0), DAY.atTime(17, 30));
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
-            waitForListRows(scenario, 1);
-            longPress(scenario, 0);
+            waitForListRows(1);
+            screen.row(MONDAY).longPress();
 
-            answer(AlertDialog.BUTTON_NEGATIVE);
+            answer("Cancel");
 
             settle();
             assertNoDialog();
@@ -304,15 +353,15 @@ public class MyTimeMainActivityDeleteTest {
         final SavedCheckIn secondNine = before.get(1);
         assertTrue(firstNine.getId() < secondNine.getId());
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
-            waitForListRows(scenario, 1);
-            longPress(scenario, 0);
-            assertEquals(List.of("09:00", "09:00", "17:00"), itemsOf(showingDialog()));
+            waitForListRows(1);
+            screen.row(MONDAY).longPress();
+            assertEquals(List.of("09:00", "09:00", "17:00"), textsOf(showingDialog().choices()));
 
-            pick(showingDialog(), picked);
-            assertEquals(NINE_ON_MONDAY, shadowOf(showingDialog()).getMessage().toString());
-            answer(AlertDialog.BUTTON_POSITIVE);
+            showingDialog().choices().get(picked).click();
+            assertEquals(NINE_ON_MONDAY, showingDialog().text());
+            answer("Delete");
 
-            waitUntil("the list to show one 09:00", () -> "09:00  17:00".equals(shownTimes(scenario, 0)));
+            waitUntil("the list to show one 09:00", () -> "09:00  17:00".equals(shownTimes(MONDAY)));
             assertEquals(
                     Arrays.asList(before.get(0), picked == 0 ? secondNine : firstNine), provider.getAllSaved());
         }
@@ -325,43 +374,184 @@ public class MyTimeMainActivityDeleteTest {
     public void theDeleteActionOfARowAsksTheSameQuestion() {
         save(DAY.atTime(9, 0), DAY.plusDays(1).atTime(10, 0));
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
-            waitForListRows(scenario, 2);
+            waitForListRows(2);
+            final Node row = screen.row(MONDAY);
+            assertEquals(List.of("Delete a check-in"), row.actions());
 
-            scenario.onActivity(activity -> {
-                final View row = shownRow(activity, 1);
-                assertEquals("Delete a check-in", labelOfAction(row, R.id.action_delete_check_in));
-                assertTrue(row.performAccessibilityAction(R.id.action_delete_check_in, null));
-            });
+            row.doAction("Delete a check-in");
 
-            assertEquals(NINE_ON_MONDAY, shadowOf(showingDialog()).getMessage().toString());
-            answer(AlertDialog.BUTTON_POSITIVE);
-            waitForListRows(scenario, 1);
+            assertEquals(NINE_ON_MONDAY, showingDialog().text());
+            answer("Delete");
+            waitForListRows(1);
             assertEquals(List.of(DAY.plusDays(1).atTime(10, 0)), provider.getAll());
         }
     }
 
-    // The list gives each row what TalkBack needs to know of a list item, the long press among
-    // it, unless the row brings a delegate of its own. The delete action must not cost the row
-    // that.
+    // What an accessibility service is handed for a row: the long press, which TalkBack then
+    // reads as "double-tap and hold to delete a check-in", and the action under its name. And
+    // the row is still the one sentence it was.
     @Test
-    public void withTalkBackOnARowHasTheListsLongPressAndTheDeleteAction() {
-        turnOnTalkBack();
+    public void aRowTellsTalkBackOfItsLongPressAndItsDeleteAction() {
         save(DAY.atTime(9, 0));
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
-            waitForListRows(scenario, 1);
+            waitForListRows(1);
+            final Node row = screen.row(MONDAY);
 
-            scenario.onActivity(activity -> {
-                final View row = shownRow(activity, 0);
-                assertEquals("Delete a check-in", labelOfAction(row, R.id.action_delete_check_in));
-                final AccessibilityNodeInfo info = row.createAccessibilityNodeInfo();
-                assertTrue(info.isLongClickable());
-                assertTrue(info.getActionList().contains(AccessibilityNodeInfo.AccessibilityAction.ACTION_LONG_CLICK));
-                assertNotNull("not a list item", info.getCollectionItemInfo());
+            final AccessibilityNodeInfoCompat info = row.forTalkBack();
+            assertTrue(info.isLongClickable());
+            final List<String> labels = new ArrayList<>();
+            for (AccessibilityNodeInfoCompat.AccessibilityActionCompat action : info.getActionList()) {
+                if (action.getLabel() != null) {
+                    labels.add(action.getId() == AccessibilityNodeInfoCompat.ACTION_LONG_CLICK
+                            ? "long click: " + action.getLabel()
+                            : action.getLabel().toString());
+                }
+            }
+            assertEquals(List.of("long click: Delete a check-in", "Delete a check-in"), labels);
+            assertEquals("Delete a check-in", row.longClickLabel());
+            assertTrue(row.isReadAsOne());
+            assertEquals("Monday, January 5, 2026. Missing check in. Times: 9:00 AM", row.contentDescription());
+            // Nothing to tap: a tap on a day does nothing
+            assertFalse(row.canBeClicked());
+            assertFalse(info.isClickable());
 
-                assertTrue(row.performAccessibilityAction(AccessibilityNodeInfo.ACTION_LONG_CLICK, null));
-            });
+            row.accessibilityLongClick();
 
-            assertEquals(NINE_ON_MONDAY, shadowOf(showingDialog()).getMessage().toString());
+            assertEquals(NINE_ON_MONDAY, showingDialog().text());
+        }
+    }
+
+    // ---- With a keyboard ----
+
+    // Who uses a keyboard or a D-pad has no long press. Theirs is Enter, or the middle of the
+    // D-pad, held down on the day that the arrow keys have gone to.
+    @Test
+    public void enterHeldDownOnADayAsksAsALongPressDoes() {
+        save(DAY.atTime(9, 0), DAY.plusDays(1).atTime(10, 0));
+        screen.isUsedWithAKeyboard();
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            waitForListRows(2);
+            final Node list = screen.tagged(TestTags.CHECK_IN_LIST);
+            list.press("Tab");
+            list.press("Down");
+            assertEquals(List.of(MONDAY), screen.chosenDays());
+
+            list.hold("Enter");
+
+            assertEquals(NINE_ON_MONDAY, showingDialog().text());
+            answer("Delete");
+            waitForListRows(1);
+            assertEquals(List.of(DAY.plusDays(1).atTime(10, 0)), provider.getAll());
+            // The keys are on the day that is left
+            assertEquals(List.of(TUESDAY), screen.chosenDays());
+        }
+    }
+
+    @Test
+    public void theMiddleOfADPadHeldDownAsksToo() {
+        save(DAY.atTime(9, 0), DAY.atTime(17, 30), DAY.plusDays(1).atTime(10, 0));
+        screen.isUsedWithAKeyboard();
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            waitForListRows(2);
+            final Node list = screen.tagged(TestTags.CHECK_IN_LIST);
+            list.press("Tab");
+            list.press("Down");
+
+            list.hold("Center");
+
+            assertEquals(List.of("09:00", "17:30"), textsOf(showingDialog().choices()));
+            assertEquals(3, provider.getAll().size());
+        }
+    }
+
+    @Test
+    public void theEnterOfANumberPadHeldDownAsksToo() {
+        save(DAY.atTime(9, 0));
+        screen.isUsedWithAKeyboard();
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            waitForListRows(1);
+            final Node list = screen.tagged(TestTags.CHECK_IN_LIST);
+            list.press("Tab");
+
+            list.hold("NumPadEnter");
+
+            assertEquals(NINE_ON_MONDAY, showingDialog().text());
+        }
+    }
+
+    // A press is not a long press
+    @Test
+    public void enterThatIsNotHeldAsksNothing() {
+        save(DAY.atTime(9, 0));
+        screen.isUsedWithAKeyboard();
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            waitForListRows(1);
+            final Node list = screen.tagged(TestTags.CHECK_IN_LIST);
+            list.press("Tab");
+            assertEquals(List.of(MONDAY), screen.chosenDays());
+
+            list.press("Enter");
+
+            settle();
+            assertNoDialog();
+        }
+    }
+
+    // The key is still down when the question opens, and the question's first button has the
+    // focus. What comes of the key from then on is not a click on that button: it would pick a
+    // check-in that nobody picked.
+    @Test
+    public void theKeyThatAskedPicksNoCheckInWhenItIsLetGo() {
+        save(DAY.atTime(9, 0), DAY.atTime(17, 30));
+        screen.isUsedWithAKeyboard();
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            waitForListRows(1);
+            final Node list = screen.tagged(TestTags.CHECK_IN_LIST);
+            list.press("Tab");
+            list.hold("Enter");
+            final Message which = showingDialog();
+            final Node first = which.choices().get(0);
+            first.focus();
+            assertTrue(first.hasFocus());
+
+            first.getsTheRestOfAHeldKey("Enter");
+
+            settle();
+            assertSame(which, showingDialog());
+            assertEquals(List.of("09:00", "17:30"), textsOf(which.choices()));
+
+            // A key that goes down on it picks it
+            first.press("Enter");
+            assertEquals(NINE_ON_MONDAY, showingDialog().text());
+        }
+    }
+
+    @Test
+    public void theKeyThatAskedDoesNotAnswerWhenItIsLetGo() {
+        save(DAY.atTime(9, 0), DAY.plusDays(1).atTime(10, 0));
+        screen.isUsedWithAKeyboard();
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            waitForListRows(2);
+            final Node list = screen.tagged(TestTags.CHECK_IN_LIST);
+            list.press("Tab");
+            list.press("Down");
+            list.hold("Center");
+            final Message question = showingDialog();
+            assertEquals(NINE_ON_MONDAY, question.text());
+            final Node delete = question.button("Delete");
+            delete.focus();
+            assertTrue(delete.hasFocus());
+
+            delete.getsTheRestOfAHeldKey("Center");
+
+            settle();
+            assertSame(question, showingDialog());
+            assertEquals(2, provider.getAll().size());
+
+            // A key that goes down on Delete is the answer, with no wait: it is no second tap
+            delete.press("Enter");
+            waitForListRows(1);
+            assertEquals(List.of(DAY.plusDays(1).atTime(10, 0)), provider.getAll());
         }
     }
 
@@ -372,31 +562,32 @@ public class MyTimeMainActivityDeleteTest {
     public void aDeleteConfirmedJustBeforeRecreationHappensAndTheListShowsIt() {
         save(DAY.atTime(9, 0), DAY.plusDays(1).atTime(10, 0));
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
-            waitForListRows(scenario, 2);
-            longPress(scenario, 1);
+            waitForListRows(2);
+            screen.row(MONDAY).longPress();
 
             readTheDialog();
-            scenario.onActivity(activity -> showingDialog().getButton(AlertDialog.BUTTON_POSITIVE).performClick());
+            showingDialog().button("Delete").click();
             scenario.recreate();
 
-            waitForListRows(scenario, 1);
+            waitForListRows(1);
             assertEquals(List.of(DAY.plusDays(1).atTime(10, 0)), provider.getAll());
         }
     }
 
-    // A question that nobody answered deletes nothing, and a dialog must not outlive its screen
+    // A question that nobody answered deletes nothing, and a dialog must not outlive its
+    // screen. The new screen does not ask again: who still means it presses again.
     @Test
     public void aQuestionGoesAwayWithItsScreenAndDeletesNothing() {
         save(DAY.atTime(9, 0));
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
-            waitForListRows(scenario, 1);
-            longPress(scenario, 0);
-            final AlertDialog question = showingDialog();
+            waitForListRows(1);
+            screen.row(MONDAY).longPress();
+            final Message question = showingDialog();
 
             scenario.recreate();
 
             assertFalse(question.isShowing());
-            waitForListRows(scenario, 1);
+            waitForListRows(1);
             assertNoDialog();
             assertEquals(List.of(DAY.atTime(9, 0)), provider.getAll());
         }
@@ -406,13 +597,15 @@ public class MyTimeMainActivityDeleteTest {
     public void theListOfADaysCheckInsGoesAwayWithItsScreenToo() {
         save(DAY.atTime(9, 0), DAY.atTime(17, 30));
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
-            waitForListRows(scenario, 1);
-            longPress(scenario, 0);
-            final AlertDialog which = showingDialog();
+            waitForListRows(1);
+            screen.row(MONDAY).longPress();
+            final Message which = showingDialog();
 
             scenario.recreate();
 
             assertFalse(which.isShowing());
+            waitForListRows(1);
+            assertNoDialog();
             assertEquals(2, provider.getAll().size());
         }
     }
@@ -423,17 +616,51 @@ public class MyTimeMainActivityDeleteTest {
     public void aSecondQuestionReplacesTheFirst() {
         save(DAY.atTime(9, 0), DAY.plusDays(1).atTime(10, 0));
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
-            waitForListRows(scenario, 2);
-            longPress(scenario, 0);
-            final AlertDialog first = showingDialog();
+            waitForListRows(2);
+            screen.row(TUESDAY).longPress();
+            final Message first = showingDialog();
 
-            longPress(scenario, 1);
+            screen.row(MONDAY).longPress();
 
             assertFalse(first.isShowing());
-            assertEquals(NINE_ON_MONDAY, shadowOf(showingDialog()).getMessage().toString());
-            answer(AlertDialog.BUTTON_POSITIVE);
-            waitForListRows(scenario, 1);
+            assertEquals(NINE_ON_MONDAY, showingDialog().text());
+            answer("Delete");
+            waitForListRows(1);
             assertEquals(List.of(DAY.plusDays(1).atTime(10, 0)), provider.getAll());
+        }
+    }
+
+    // The first question is still on the screen for a moment when the second has been asked,
+    // and a tap on its Cancel in that moment closes the first, which is gone anyway. The
+    // second is the one to answer, and when it has been, the screen is as it was before both.
+    @Test
+    public void closingAQuestionThatAnotherHasReplacedLeavesTheOtherOpen() {
+        save(DAY.atTime(9, 0), DAY.plusDays(1).atTime(10, 0));
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            waitForListRows(2);
+            screen.row(TUESDAY).longPress();
+            final Message first = showingDialog();
+            anExportFails();
+            settle();
+
+            screen.atOnce(
+                    screen.row(MONDAY).whenActionIsChosen("Delete a check-in"),
+                    first.button("Cancel").whenClicked());
+
+            assertFalse(first.isShowing());
+            final Message second = showingDialog();
+            assertEquals(NINE_ON_MONDAY, second.text());
+            // It holds the message back as any question does
+            readTheDialog();
+            settle();
+            assertSame(second, showingDialog());
+
+            answer("Cancel");
+
+            assertEquals(EXPORT_FAILED, waitForDialogAfter(second).text());
+            waitForDialogAfter(second).ok();
+            screen.button("Check In").click();
+            waitUntil("the check-in to be saved", () -> provider.getAll().size() == 3);
         }
     }
 
@@ -441,150 +668,170 @@ public class MyTimeMainActivityDeleteTest {
     // jump back to its top, as it does to show a new check-in
     @Test
     public void theListStaysWhereItIsAfterADelete() {
-        final List<LocalDateTime> month = new ArrayList<>();
-        for (int day = 0; day < 60; day++) {
-            month.add(DAY.plusDays(day).atTime(9, 0));
-            month.add(DAY.plusDays(day).atTime(17, 0));
-        }
-        save(month.toArray(new LocalDateTime[0]));
+        saveSixtyDays(DAY.atTime(9, 0).toLocalTime(), DAY.atTime(17, 0).toLocalTime());
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
-            waitForListRows(scenario, 60);
-            scenario.onActivity(activity -> {
-                final ListView list = activity.findViewById(R.id.checkInListView);
-                list.setSelectionFromTop(40, -7);
-            });
-            settle();
-            assertEquals(40, firstShownRow(scenario));
+            waitForALongList();
+            final Node list = screen.tagged(TestTags.CHECK_IN_LIST);
+            // The newest day is row 0, so these are rows 40 and 41
+            final String atTheTop = shownDate(DAY.plusDays(19));
+            final String under = shownDate(DAY.plusDays(18));
+            list.scrollToRow(40, 7);
+            assertEquals(atTheTop, screen.shownDates().get(0));
+            assertEquals(list.bounds()[1] - 7, screen.row(atTheTop).top());
 
-            longPress(scenario, 41);
-            pick(showingDialog(), 0);
-            answer(AlertDialog.BUTTON_POSITIVE);
+            screen.row(under).longPress();
+            showingDialog().choices().get(0).click();
+            answer("Delete");
 
-            waitUntil("the day to show one check-in less", () -> "17:00".equals(shownTimes(scenario, 41)));
+            waitUntil("the day to show one check-in less", () -> "17:00".equals(shownTimes(under)));
             settle();
-            assertEquals(40, firstShownRow(scenario));
-            final AtomicReference<Integer> top = new AtomicReference<>();
-            scenario.onActivity(activity ->
-                    top.set(((ListView) activity.findViewById(R.id.checkInListView)).getChildAt(0).getTop()));
-            assertEquals(Integer.valueOf(-7), top.get());
+            assertEquals(atTheTop, screen.shownDates().get(0));
+            assertEquals(list.bounds()[1] - 7, screen.row(atTheTop).top());
+
+            // And a long press on the day asks about what it has now
+            readTheDialog();
+            screen.row(under).longPress();
+            assertEquals(
+                    "Delete the 17:00 check-in on Friday, January 23, 2026? This cannot be undone.",
+                    showingDialog().text());
         }
     }
 
-    // The list remembers a long press by the place in the list where the finger went down, and
-    // asks about whatever day is in that place when the press has lasted long enough. A list
-    // that changes in between has another day there: the next delete right after one that
-    // took a day's last check-in, or a press while an import ends.
+    // A finger is down on a day, and the list changes under it before the press is a long
+    // one: the next delete right after one that took a day's last check-in, or a press while
+    // an import ends. Another day is in that place now, and nobody pressed that day. (On a
+    // phone, Compose may also end a press whose row has moved from under the finger, and then
+    // nothing is asked. Here it does not.)
     @Test
-    public void aLongPressUnderWhichTheListChangesAsksNothing() throws Exception {
-        // Thursday comes first in the list, Monday last
-        save(DAY.atTime(9, 0), DAY.plusDays(1).atTime(9, 0), DAY.plusDays(2).atTime(9, 0), DAY.plusDays(3).atTime(9, 0));
+    @Config(qualifiers = "w360dp-h800dp")
+    public void aLongPressUnderWhichTheListChangesAsksAboutTheDayThatWasPressed() throws Exception {
+        save(
+                DAY.atTime(9, 0), DAY.plusDays(1).atTime(9, 0),
+                DAY.plusDays(2).atTime(9, 0), DAY.plusDays(3).atTime(9, 0));
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
-            waitForListRows(scenario, 4);
-            final long[] down = new long[1];
+            waitForListRows(4);
+            final Node tuesday = screen.row(TUESDAY);
+            final int[] pressedAt = tuesday.bounds();
             final CountDownLatch otherWork = occupyTheDatabaseThread();
             try {
                 // Wednesday's only check-in, and the list has not caught up yet
-                longPress(scenario, 1);
-                answer(AlertDialog.BUTTON_POSITIVE);
+                screen.row(WEDNESDAY).longPress();
+                answer("Delete");
                 settle();
-                assertEquals(4, shownDates(scenario).size());
+                assertEquals(4, screen.shownDates().size());
 
                 // A finger goes down on Tuesday, the third row
-                scenario.onActivity(activity -> down[0] = fingerDownOnRow(activity, 2));
+                tuesday.fingerDown();
             } finally {
                 otherWork.countDown();
             }
-            // The list catches up under the finger, in no time to speak of
-            final long giveUpAt = System.currentTimeMillis() + 10_000;
-            while (shownDates(scenario).size() != 3) {
-                assertTrue("the list never showed the delete", System.currentTimeMillis() < giveUpAt);
-                Thread.sleep(10);
-                shadowOf(Looper.getMainLooper()).idle();
-            }
-            assertEquals(List.of("01/08/26", "01/06/26", "01/05/26"), shownDates(scenario));
-            assertTrue("the press was long enough already",
-                    SystemClock.uptimeMillis() - down[0] < ViewConfiguration.getLongPressTimeout());
+            // The list catches up under the finger
+            waitUntil("the list to show the delete", () -> screen.shownDates().size() == 3);
+            assertEquals(List.of(THURSDAY, TUESDAY, MONDAY), screen.shownDates());
+            assertEquals(Arrays.toString(pressedAt), Arrays.toString(screen.row(MONDAY).bounds()));
+            assertNoDialog();
 
-            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(2L * ViewConfiguration.getLongPressTimeout()));
+            tuesday.fingerStaysFor(2L * ViewConfiguration.getLongPressTimeout());
 
-            // Monday is in the third row now, and nobody pressed Monday
-            final AlertDialog latest = ShadowAlertDialog.getLatestAlertDialog();
-            assertFalse(
-                    "asked: " + (latest.isShowing() ? shadowOf(latest).getMessage() : ""),
-                    latest.isShowing());
+            // Monday is where the finger is now. The press was on Tuesday, and Tuesday is what
+            // it asks about.
+            assertEquals(
+                    "Delete the 09:00 check-in on Tuesday, January 6, 2026? This cannot be undone.",
+                    showingDialog().text());
             assertEquals(3, provider.getAll().size());
-
-            // A press that starts on the list as it is asks about the day it is on
-            scenario.onActivity(activity -> {
-                liftFinger(activity, down[0]);
-                fingerDownOnRow(activity, 2);
-            });
-            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(2L * ViewConfiguration.getLongPressTimeout()));
-            assertEquals(NINE_ON_MONDAY, shadowOf(showingDialog()).getMessage().toString());
         }
     }
 
     // With TalkBack, the place in the list is the row it reads, and TalkBack goes back to that
-    // row when the question closes. A list that is then loaded anew takes the row away under
+    // row when the question closes. A list that is then made anew takes the row away under
     // it, and the user has to find the day again to hear its new total, or to delete a second
-    // check-in from it. So after a delete the list keeps its rows and gives them new contents.
-    // (That the views stay is as far as a test can see: there is no TalkBack here.)
+    // check-in from it. So after a delete the rows stay the rows they were, with new contents.
+    // (That they stay is as far as a test can see: there is no TalkBack here.)
     @Test
-    public void theRowsOfTheListStayTheViewsTheyWereAfterADelete() {
-        final List<LocalDateTime> days = new ArrayList<>();
-        for (int day = 0; day < 60; day++) {
-            days.add(DAY.plusDays(day).atTime(9, 0));
-            days.add(DAY.plusDays(day).atTime(17, 0));
-        }
-        save(days.toArray(new LocalDateTime[0]));
+    public void theRowsOfTheListStayTheRowsTheyWereAfterADelete() {
+        saveSixtyDays(DAY.atTime(9, 0).toLocalTime(), DAY.atTime(17, 0).toLocalTime());
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
-            waitForListRows(scenario, 60);
-            scenario.onActivity(activity ->
-                    ((ListView) activity.findViewById(R.id.checkInListView)).setSelectionFromTop(40, -7));
-            settle();
-            final AtomicReference<View> rowBefore = new AtomicReference<>();
-            scenario.onActivity(activity -> {
-                rowBefore.set(((ListView) activity.findViewById(R.id.checkInListView)).getChildAt(1));
-                assertTrue(rowBefore.get().performAccessibilityAction(R.id.action_delete_check_in, null));
-            });
-            pick(showingDialog(), 0);
-            answer(AlertDialog.BUTTON_POSITIVE);
+            waitForALongList();
+            final String atTheTop = shownDate(DAY.plusDays(19));
+            final String under = shownDate(DAY.plusDays(18));
+            screen.tagged(TestTags.CHECK_IN_LIST).scrollToRow(40, 7);
+            final int rowBefore = screen.row(under).id();
+            final int rowAboveBefore = screen.row(atTheTop).id();
+            screen.row(under).doAction("Delete a check-in");
+            showingDialog().choices().get(0).click();
+            answer("Delete");
 
-            waitUntil("the day to show one check-in less", () -> "17:00".equals(shownTimes(scenario, 41)));
+            waitUntil("the day to show one check-in less", () -> "17:00".equals(shownTimes(under)));
             settle();
-            scenario.onActivity(activity -> {
-                final ListView list = activity.findViewById(R.id.checkInListView);
-                assertEquals(40, list.getFirstVisiblePosition());
-                final View row = list.getChildAt(1);
-                assertSame(rowBefore.get(), row);
-                assertEquals("17:00", ((TextView) row.findViewById(R.id.checkInTimes)).getText().toString());
-                assertEquals("Delete a check-in", labelOfAction(row, R.id.action_delete_check_in));
-            });
+            assertEquals(atTheTop, screen.shownDates().get(0));
+            assertEquals(rowBefore, screen.row(under).id());
+            assertEquals(rowAboveBefore, screen.row(atTheTop).id());
+            assertEquals(List.of("Delete a check-in"), screen.row(under).actions());
+            // And what it asks about is what the day has now
+            screen.row(under).doAction("Delete a check-in");
+            assertEquals(
+                    "Delete the 17:00 check-in on Friday, January 23, 2026? This cannot be undone.",
+                    showingDialog().text());
+        }
+    }
+
+    // A day whose last check-in is deleted goes, and the days around it stay the rows they were
+    @Test
+    public void theOtherRowsStayWhenADayGoes() {
+        save(DAY.atTime(9, 0), DAY.plusDays(1).atTime(9, 0), DAY.plusDays(2).atTime(9, 0));
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            waitForListRows(3);
+            final int monday = screen.row(MONDAY).id();
+            final int wednesday = screen.row(WEDNESDAY).id();
+
+            screen.row(TUESDAY).longPress();
+            answer("Delete");
+
+            waitForListRows(2);
+            assertEquals(List.of(WEDNESDAY, MONDAY), screen.shownDates());
+            assertEquals(monday, screen.row(MONDAY).id());
+            assertEquals(wednesday, screen.row(WEDNESDAY).id());
         }
     }
 
     // Only then. Every other reload still starts at the top, where a new check-in shows
     @Test
     public void theListStillGoesBackToItsTopWhenTheUserComesBack() {
-        final List<LocalDateTime> days = new ArrayList<>();
-        for (int day = 0; day < 60; day++) {
-            days.add(DAY.plusDays(day).atTime(9, 0));
-        }
-        save(days.toArray(new LocalDateTime[0]));
+        saveSixtyDays(DAY.atTime(9, 0).toLocalTime());
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
-            waitForListRows(scenario, 60);
-            scenario.onActivity(activity ->
-                    ((ListView) activity.findViewById(R.id.checkInListView)).setSelectionFromTop(40, -7));
-            settle();
-            assertEquals(40, firstShownRow(scenario));
+            waitForALongList();
+            screen.tagged(TestTags.CHECK_IN_LIST).scrollToRow(40, 7);
+            assertEquals(shownDate(DAY.plusDays(19)), screen.shownDates().get(0));
 
-            final Object loadedBefore = shownList(scenario);
+            final Object readBefore = listRead(scenario);
             scenario.moveToState(Lifecycle.State.CREATED);
             scenario.moveToState(Lifecycle.State.RESUMED);
 
-            waitUntil("the list to be loaded again", () -> shownList(scenario) != loadedBefore);
+            waitUntil("the list to be read again", () -> listRead(scenario) != readBefore);
             settle();
-            assertEquals(0, firstShownRow(scenario));
+            assertEquals(shownDate(DAY.plusDays(59)), screen.shownDates().get(0));
+            assertEquals(0, screen.tagged(TestTags.CHECK_IN_LIST).scrolledBy());
+        }
+    }
+
+    // Nor does a delete keep the next list in its place: the check-in that follows it shows
+    @Test
+    public void theListGoesBackToItsTopForACheckInAfterADelete() {
+        saveSixtyDays(DAY.atTime(9, 0).toLocalTime(), DAY.atTime(17, 0).toLocalTime());
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            waitForALongList();
+            final String under = shownDate(DAY.plusDays(18));
+            screen.tagged(TestTags.CHECK_IN_LIST).scrollToRow(40, 7);
+            screen.row(under).longPress();
+            showingDialog().choices().get(0).click();
+            answer("Delete");
+            waitUntil("the day to show one check-in less", () -> "17:00".equals(shownTimes(under)));
+            readTheDialog();
+
+            screen.button("Check In").click();
+
+            waitUntil("the check-in to be saved", () -> provider.getAll().size() == 120);
+            waitUntil("the list to show its top", () -> screen.tagged(TestTags.CHECK_IN_LIST).scrolledBy() == 0);
         }
     }
 
@@ -597,19 +844,20 @@ public class MyTimeMainActivityDeleteTest {
     public void aMessageWaitsWhileAQuestionAboutADeleteIsOpen() {
         save(DAY.atTime(9, 0));
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
-            waitForListRows(scenario, 1);
-            longPress(scenario, 0);
-            final AlertDialog question = showingDialog();
+            waitForListRows(1);
+            screen.row(MONDAY).longPress();
+            final Message question = showingDialog();
 
             anExportFails();
 
             settle();
-            assertEquals(question, showingDialog());
+            assertSame(question, showingDialog());
+            assertEquals(NINE_ON_MONDAY, question.text());
             assertEquals(1, outcomes().getUnseen().getValue().size());
 
-            answer(AlertDialog.BUTTON_NEGATIVE);
+            answer("Cancel");
 
-            assertEquals(EXPORT_FAILED, shadowOf(waitForDialogAfter(question)).getMessage().toString());
+            assertEquals(EXPORT_FAILED, waitForDialogAfter(question).text());
             assertEquals(1, outcomes().getUnseen().getValue().size());
             assertEquals(List.of(DAY.atTime(9, 0)), provider.getAll());
         }
@@ -621,21 +869,19 @@ public class MyTimeMainActivityDeleteTest {
     public void aMessageThatWaitedDoesNotOpenUnderASecondTapOnTheQuestion() {
         save(DAY.atTime(9, 0));
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
-            waitForListRows(scenario, 1);
-            longPress(scenario, 0);
-            final AlertDialog question = showingDialog();
+            waitForListRows(1);
+            screen.row(MONDAY).longPress();
+            final Message question = showingDialog();
             anExportFails();
             settle();
-            final int doubleTap = ViewConfiguration.getDoubleTapTimeout();
 
-            scenario.onActivity(activity -> {
-                question.getButton(AlertDialog.BUTTON_NEGATIVE).performClick();
-                shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(doubleTap - 1));
-                assertFalse(question.isShowing());
-                assertNoDialog();
-            });
+            final long tapped = SystemClock.uptimeMillis();
+            question.button("Cancel").click();
+            letPassSince(tapped, lateForASecondTap());
 
-            assertEquals(EXPORT_FAILED, shadowOf(waitForDialogAfter(question)).getMessage().toString());
+            assertFalse(question.isShowing());
+            assertNoDialog();
+            assertEquals(EXPORT_FAILED, waitForDialogAfter(question).text());
         }
     }
 
@@ -646,35 +892,28 @@ public class MyTimeMainActivityDeleteTest {
         save(DAY.atTime(9, 0));
         Databases.refuseToDelete(context);
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
-            waitForListRows(scenario, 1);
-            longPress(scenario, 0);
-            final AlertDialog question = showingDialog();
+            waitForListRows(1);
+            screen.row(MONDAY).longPress();
+            final Message question = showingDialog();
             readTheDialog();
-            final int doubleTap = ViewConfiguration.getDoubleTapTimeout();
 
-            scenario.onActivity(activity -> {
-                final long tapped = SystemClock.uptimeMillis();
-                question.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
-                // The delete fails and the activity hears of it, with next to no time passing
-                // on the main thread's clock
-                final long giveUpAt = System.currentTimeMillis() + 10_000;
-                while (outcomes().getUnseen().getValue().isEmpty()) {
-                    assertTrue("the delete was never refused", System.currentTimeMillis() < giveUpAt);
-                    shadowOf(Looper.getMainLooper()).idle();
-                }
+            final long tapped = SystemClock.uptimeMillis();
+            question.button("Delete").click();
+            // The delete fails and the activity hears of it, with next to no time passing on
+            // the main thread's clock
+            final long giveUpAt = System.currentTimeMillis() + 10_000;
+            while (outcomes().getUnseen().getValue().isEmpty()) {
+                assertTrue("the delete was never refused", System.currentTimeMillis() < giveUpAt);
                 shadowOf(Looper.getMainLooper()).idle();
-                assertFalse(question.isShowing());
-                assertNoDialog();
+            }
+            shadowOf(Looper.getMainLooper()).idle();
+            assertFalse(question.isShowing());
+            assertNoDialog();
 
-                // Not to the last millisecond: drawing a frame moves this clock on as well
-                shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(doubleTap / 2));
-                assertTrue("a second tap can no longer come", SystemClock.uptimeMillis() - tapped < doubleTap);
-                assertNoDialog();
-            });
+            letPassSince(tapped, lateForASecondTap());
+            assertNoDialog();
 
-            assertEquals(
-                    "The 09:00 check-in on Monday, January 5, 2026 could not be deleted. It is still saved.",
-                    shadowOf(waitForDialogAfter(question)).getMessage().toString());
+            assertEquals(NINE_ON_MONDAY_NOT_DELETED, waitForDialogAfter(question).text());
         }
     }
 
@@ -684,33 +923,79 @@ public class MyTimeMainActivityDeleteTest {
     public void aSecondTapOnTheQuestionDoesNotCheckIn() {
         save(DAY.atTime(9, 0));
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
-            waitForListRows(scenario, 1);
-            longPress(scenario, 0);
-            final AlertDialog question = showingDialog();
+            waitForListRows(1);
+            screen.row(MONDAY).longPress();
+            final Message question = showingDialog();
             readTheDialog();
-
             final int doubleTap = ViewConfiguration.getDoubleTapTimeout();
-            scenario.onActivity(activity -> {
-                final View checkIn = activity.findViewById(R.id.checkIn);
-                final long tapped = SystemClock.uptimeMillis();
-                question.getButton(AlertDialog.BUTTON_NEGATIVE).performClick();
-                shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(doubleTap / 2));
-                assertFalse(question.isShowing());
+            final Node checkIn = screen.button("Check In");
 
-                // The second tap: down while it still is one, and up when it pleases
-                final long down = SystemClock.uptimeMillis();
-                assertTrue("too late for a second tap", down - tapped < doubleTap);
-                touch(checkIn, down, MotionEvent.ACTION_DOWN);
-                shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(doubleTap));
-                touch(checkIn, down, MotionEvent.ACTION_UP);
-            });
+            final long tapped = SystemClock.uptimeMillis();
+            question.button("Cancel").click();
+            assertFalse(question.isShowing());
+            // The second tap: down while it still is one, and up when it pleases
+            letPassSince(tapped, lateForASecondTap());
+            checkIn.fingerDown();
+            letPass(doubleTap);
+            checkIn.fingerUp();
 
             settle();
             assertEquals(List.of(DAY.atTime(9, 0)), provider.getAll());
 
             // A tap on Check In that is one is a check-in as ever
-            scenario.onActivity(activity -> tap(activity.findViewById(R.id.checkIn)));
+            checkIn.click();
             waitUntil("the check-in to be saved", () -> provider.getAll().size() == 2);
+        }
+    }
+
+    // While the question is open, the screen under it takes no tap. (A dialog keeps them from
+    // it, but for the one that was on its way when the dialog opened.)
+    @Test
+    public void aTapOnCheckInUnderAQuestionDoesNotCheckIn() {
+        save(DAY.atTime(9, 0));
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            waitForListRows(1);
+            screen.row(MONDAY).longPress();
+            final Message question = showingDialog();
+            readTheDialog();
+
+            screen.button("Check In").click();
+
+            settle();
+            assertSame(question, showingDialog());
+            assertEquals(List.of(DAY.atTime(9, 0)), provider.getAll());
+        }
+    }
+
+    // Enter may be down when a message opens: held on a day, or on Check In, while an import
+    // ends. The message's one button has the focus, and what comes of the key from then on
+    // must not be a click on it, which would count as having read the message.
+    @Test
+    public void aKeyHeldSinceBeforeAMessageOpenedDoesNotReadIt() {
+        save(DAY.atTime(9, 0));
+        screen.isUsedWithAKeyboard();
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            waitForListRows(1);
+            anExportFails();
+            waitUntil("the message", () -> {
+                final Message dialog = screen.latestMessage();
+                return dialog != null && dialog.isShowing();
+            });
+            final Message message = showingDialog();
+            final Node ok = message.button("OK");
+            ok.focus();
+            assertTrue(ok.hasFocus());
+
+            ok.getsTheRestOfAHeldKey("Enter");
+
+            settle();
+            assertSame(message, showingDialog());
+            assertEquals(1, outcomes().getUnseen().getValue().size());
+
+            // A key that goes down on OK is the user's OK
+            ok.press("Enter");
+            waitUntil("the message to close", () -> !message.isShowing());
+            assertTrue(outcomes().getUnseen().getValue().isEmpty());
         }
     }
 
@@ -719,24 +1004,24 @@ public class MyTimeMainActivityDeleteTest {
     public void aLongPressThatEndsUnderAMessageAsksNothing() {
         save(DAY.atTime(9, 0));
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
-            waitForListRows(scenario, 1);
+            waitForListRows(1);
             anExportFails();
             waitUntil("the message", () -> {
-                final AlertDialog dialog = ShadowAlertDialog.getLatestAlertDialog();
+                final Message dialog = screen.latestMessage();
                 return dialog != null && dialog.isShowing();
             });
-            final AlertDialog message = showingDialog();
+            final Message message = showingDialog();
 
-            longPress(scenario, 0);
+            screen.row(MONDAY).longPress();
 
             settle();
             assertSame(message, showingDialog());
-            assertEquals(EXPORT_FAILED, shadowOf(message).getMessage().toString());
+            assertEquals(EXPORT_FAILED, message.text());
 
             // Once the message is read, the long press asks as ever
-            answer(AlertDialog.BUTTON_POSITIVE);
-            longPress(scenario, 0);
-            assertEquals(NINE_ON_MONDAY, shadowOf(showingDialog()).getMessage().toString());
+            message.ok();
+            screen.row(MONDAY).longPress();
+            assertEquals(NINE_ON_MONDAY, showingDialog().text());
         }
     }
 
@@ -746,24 +1031,24 @@ public class MyTimeMainActivityDeleteTest {
     public void aMessageWaitsThroughBothQuestionsOfADelete() {
         save(DAY.atTime(9, 0), DAY.atTime(17, 30));
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
-            waitForListRows(scenario, 1);
-            longPress(scenario, 0);
-            final AlertDialog which = showingDialog();
+            waitForListRows(1);
+            screen.row(MONDAY).longPress();
+            final Message which = showingDialog();
             anExportFails();
             settle();
-            assertEquals(which, showingDialog());
+            assertSame(which, showingDialog());
 
-            pick(which, 0);
+            which.choices().get(0).click();
 
-            final AlertDialog question = showingDialog();
+            final Message question = showingDialog();
             settle();
-            assertEquals(question, showingDialog());
-            assertEquals(NINE_ON_MONDAY, shadowOf(question).getMessage().toString());
+            assertSame(question, showingDialog());
+            assertEquals(NINE_ON_MONDAY, question.text());
 
-            answer(AlertDialog.BUTTON_POSITIVE);
+            answer("Delete");
 
-            assertEquals(EXPORT_FAILED, shadowOf(waitForDialogAfter(question)).getMessage().toString());
-            waitUntil("the list to show the day without 09:00", () -> "17:30".equals(shownTimes(scenario, 0)));
+            assertEquals(EXPORT_FAILED, waitForDialogAfter(question).text());
+            waitUntil("the list to show the day without 09:00", () -> "17:30".equals(shownTimes(MONDAY)));
             assertEquals(List.of(DAY.atTime(17, 30)), provider.getAll());
         }
     }
@@ -774,29 +1059,28 @@ public class MyTimeMainActivityDeleteTest {
     public void aMessageWaitsForAQuestionAskedAgainRightAfterTheFirstWasClosed() {
         save(DAY.atTime(9, 0));
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
-            waitForListRows(scenario, 1);
-            longPress(scenario, 0);
-            final AlertDialog first = showingDialog();
+            waitForListRows(1);
+            screen.row(MONDAY).longPress();
+            final Message first = showingDialog();
             anExportFails();
             settle();
 
-            scenario.onActivity(activity -> {
-                first.getButton(AlertDialog.BUTTON_NEGATIVE).performClick();
-                shadowOf(Looper.getMainLooper()).idle();
-                assertFalse(first.isShowing());
-            });
-            longPress(scenario, 0);
+            // Closed, and asked again with no time in between
+            screen.atOnce(
+                    first.button("Cancel").whenClicked(),
+                    screen.row(MONDAY).whenActionIsChosen("Delete a check-in"));
+            assertFalse(first.isShowing());
 
-            final AlertDialog second = showingDialog();
+            final Message second = showingDialog();
             assertNotSame(first, second);
             readTheDialog();
             settle();
-            assertEquals(second, showingDialog());
-            assertEquals(NINE_ON_MONDAY, shadowOf(second).getMessage().toString());
+            assertSame(second, showingDialog());
+            assertEquals(NINE_ON_MONDAY, second.text());
 
-            answer(AlertDialog.BUTTON_NEGATIVE);
+            answer("Cancel");
 
-            assertEquals(EXPORT_FAILED, shadowOf(waitForDialogAfter(second)).getMessage().toString());
+            assertEquals(EXPORT_FAILED, waitForDialogAfter(second).text());
             assertEquals(List.of(DAY.atTime(9, 0)), provider.getAll());
         }
     }
@@ -806,16 +1090,16 @@ public class MyTimeMainActivityDeleteTest {
     public void aMessageThatWaitedForAQuestionShowsOnTheNextScreen() {
         save(DAY.atTime(9, 0));
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
-            waitForListRows(scenario, 1);
-            longPress(scenario, 0);
-            final AlertDialog question = showingDialog();
+            waitForListRows(1);
+            screen.row(MONDAY).longPress();
+            final Message question = showingDialog();
             anExportFails();
             settle();
 
             scenario.recreate();
 
             assertFalse(question.isShowing());
-            assertEquals(EXPORT_FAILED, shadowOf(waitForDialogAfter(question)).getMessage().toString());
+            assertEquals(EXPORT_FAILED, waitForDialogAfter(question).text());
             assertEquals(List.of(DAY.atTime(9, 0)), provider.getAll());
         }
     }
@@ -829,11 +1113,11 @@ public class MyTimeMainActivityDeleteTest {
     public void aDeleteWaitsForItsTurnOnTheDatabaseThread() throws Exception {
         save(DAY.atTime(9, 0));
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
-            waitForListRows(scenario, 1);
+            waitForListRows(1);
             final CountDownLatch otherWork = occupyTheDatabaseThread();
             try {
-                longPress(scenario, 0);
-                answer(AlertDialog.BUTTON_POSITIVE);
+                screen.row(MONDAY).longPress();
+                answer("Delete");
 
                 settle();
                 Thread.sleep(300);
@@ -844,7 +1128,7 @@ public class MyTimeMainActivityDeleteTest {
                 otherWork.countDown();
             }
 
-            waitForListRows(scenario, 0);
+            waitForListRows(0);
             assertEquals(Collections.emptyList(), provider.getAll());
         }
     }
@@ -855,11 +1139,11 @@ public class MyTimeMainActivityDeleteTest {
     public void aDeleteThatIsStillWaitingWhenItsScreenGoesStillHappens() throws Exception {
         save(DAY.atTime(9, 0), DAY.plusDays(1).atTime(10, 0));
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
-            waitForListRows(scenario, 2);
+            waitForListRows(2);
             final CountDownLatch otherWork = occupyTheDatabaseThread();
             try {
-                longPress(scenario, 1);
-                answer(AlertDialog.BUTTON_POSITIVE);
+                screen.row(MONDAY).longPress();
+                answer("Delete");
 
                 scenario.recreate();
 
@@ -868,7 +1152,7 @@ public class MyTimeMainActivityDeleteTest {
                 otherWork.countDown();
             }
 
-            waitForListRows(scenario, 1);
+            waitForListRows(1);
             assertEquals(List.of(DAY.plusDays(1).atTime(10, 0)), provider.getAll());
         }
     }
@@ -881,19 +1165,17 @@ public class MyTimeMainActivityDeleteTest {
         save(DAY.atTime(9, 0));
         Databases.refuseToDelete(context);
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
-            waitForListRows(scenario, 1);
-            longPress(scenario, 0);
-            final AlertDialog question = showingDialog();
+            waitForListRows(1);
+            screen.row(MONDAY).longPress();
+            final Message question = showingDialog();
 
-            answer(AlertDialog.BUTTON_POSITIVE);
+            answer("Delete");
 
-            final AlertDialog message = waitForDialogAfter(question);
-            assertEquals(TITLE, shadowOf(message).getTitle().toString());
-            assertEquals(
-                    "The 09:00 check-in on Monday, January 5, 2026 could not be deleted. It is still saved.",
-                    shadowOf(message).getMessage().toString());
+            final Message message = waitForDialogAfter(question);
+            assertEquals(TITLE, message.title().text());
+            assertEquals(NINE_ON_MONDAY_NOT_DELETED, message.text());
             assertEquals(List.of(DAY.atTime(9, 0)), provider.getAll());
-            waitForListRows(scenario, 1);
+            waitForListRows(1);
         }
     }
 
@@ -902,23 +1184,18 @@ public class MyTimeMainActivityDeleteTest {
     public void aDeleteTheDatabaseRefusesIsReportedAlsoAfterTheActivityIsClosed() {
         save(DAY.atTime(9, 0));
         Databases.refuseToDelete(context);
-        final AlertDialog question;
+        final Message question;
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
-            waitForListRows(scenario, 1);
-            longPress(scenario, 0);
+            waitForListRows(1);
+            screen.row(MONDAY).longPress();
             question = showingDialog();
             readTheDialog();
-            scenario.onActivity(activity -> {
-                question.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
-                shadowOf(Looper.getMainLooper()).idle();
-                activity.finish();
-            });
+            question.button("Delete").click();
+            scenario.onActivity(MyTimeMainActivity::finish);
         }
 
         try (ActivityScenario<MyTimeMainActivity> reopened = ActivityScenario.launch(MyTimeMainActivity.class)) {
-            assertEquals(
-                    "The 09:00 check-in on Monday, January 5, 2026 could not be deleted. It is still saved.",
-                    shadowOf(waitForDialogAfter(question)).getMessage().toString());
+            assertEquals(NINE_ON_MONDAY_NOT_DELETED, waitForDialogAfter(question).text());
         }
     }
 
@@ -930,6 +1207,21 @@ public class MyTimeMainActivityDeleteTest {
         }
     }
 
+    /** Sixty days from DAY on, each with a check-in at each of the times. */
+    private void saveSixtyDays(java.time.LocalTime... times) {
+        final List<Instant> checkIns = new ArrayList<>();
+        for (int day = 0; day < 60; day++) {
+            for (java.time.LocalTime time : times) {
+                checkIns.add(moment(DAY.plusDays(day).atTime(time)));
+            }
+        }
+        assertEquals(checkIns.size(), provider.saveCheckIns(checkIns));
+    }
+
+    private static String shownDate(LocalDate date) {
+        return date.format(java.time.format.DateTimeFormatter.ofPattern("MM/dd/yy"));
+    }
+
     private TransferOutcomes outcomes() {
         return TransferOutcomes.of((Application) context);
     }
@@ -939,124 +1231,74 @@ public class MyTimeMainActivityDeleteTest {
         outcomes().add(TransferOutcome.ExportFailed.INSTANCE);
     }
 
-    private void turnOnTalkBack() {
-        final AccessibilityManager manager =
-                (AccessibilityManager) context.getSystemService(Context.ACCESSIBILITY_SERVICE);
-        shadowOf(manager).setEnabled(true);
-        shadowOf(manager).setTouchExplorationEnabled(true);
-    }
-
     private static Instant moment(LocalDateTime localTime) {
         return localTime.atZone(ZoneId.systemDefault()).toInstant();
     }
 
-    /** A long press on the row at {@code position} of the list, as the list reports one. */
-    private static void longPress(ActivityScenario<MyTimeMainActivity> scenario, int position) {
-        scenario.onActivity(activity -> {
-            final ListView list = activity.findViewById(R.id.checkInListView);
-            assertTrue(list.isLongClickable());
-            assertTrue(list.getOnItemLongClickListener().onItemLongClick(
-                    list, shownRow(activity, position), position, list.getItemIdAtPosition(position)));
-        });
+    private void waitForListRows(int rows) {
+        waitUntil("the list to show " + rows + " rows", () -> screen.rowCount() == rows);
     }
 
-    /** A finger goes down on the row at {@code position}, which is on screen, and stays. Returns when. */
-    private static long fingerDownOnRow(MyTimeMainActivity activity, int position) {
-        final ListView list = activity.findViewById(R.id.checkInListView);
-        final View row = list.getChildAt(position - list.getFirstVisiblePosition());
-        assertNotNull("the row is not on screen", row);
-        final long down = SystemClock.uptimeMillis();
-        final MotionEvent event = MotionEvent.obtain(
-                down, down, MotionEvent.ACTION_DOWN, row.getLeft() + 1, row.getTop() + 1, 0);
-        list.dispatchTouchEvent(event);
-        event.recycle();
-        return down;
+    /** A list of more days than the screen has room for shows as many as it has room for. */
+    private void waitForALongList() {
+        waitUntil("the list to show its rows", () -> screen.rowCount() > 1);
     }
 
-    private static void liftFinger(MyTimeMainActivity activity, long down) {
-        final ListView list = activity.findViewById(R.id.checkInListView);
-        final MotionEvent event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), MotionEvent.ACTION_UP, 1, 1, 0);
-        list.dispatchTouchEvent(event);
-        event.recycle();
-    }
-
-    /** The row at {@code position}: the one on screen, or one made as the list would make it. */
-    private static View shownRow(MyTimeMainActivity activity, int position) {
-        final ListView list = activity.findViewById(R.id.checkInListView);
-        final View onScreen = list.getChildAt(position - list.getFirstVisiblePosition());
-        return onScreen != null ? onScreen : list.getAdapter().getView(position, null, list);
-    }
-
-    private static String labelOfAction(View row, int id) {
-        for (AccessibilityNodeInfo.AccessibilityAction action : row.createAccessibilityNodeInfo().getActionList()) {
-            if (action.getId() == id) {
-                return String.valueOf(action.getLabel());
-            }
-        }
-        return null;
-    }
-
-    private static AlertDialog showingDialog() {
-        final AlertDialog dialog = ShadowAlertDialog.getLatestAlertDialog();
+    private Message showingDialog() {
+        final Message dialog = screen.latestMessage();
         assertNotNull("no dialog was shown", dialog);
         assertTrue("the dialog is not showing", dialog.isShowing());
         return dialog;
     }
 
-    private static void assertNoDialog() {
-        final AlertDialog dialog = ShadowAlertDialog.getLatestAlertDialog();
+    private void assertNoDialog() {
+        final Message dialog = screen.latestMessage();
         assertTrue("a dialog is showing", dialog == null || !dialog.isShowing());
     }
 
-    private static AlertDialog waitForDialogAfter(AlertDialog earlier) {
+    private Message waitForDialogAfter(Message earlier) {
         waitUntil("the next message", () -> {
-            final AlertDialog dialog = ShadowAlertDialog.getLatestAlertDialog();
+            final Message dialog = screen.latestMessage();
             return dialog != earlier && dialog.isShowing();
         });
-        return ShadowAlertDialog.getLatestAlertDialog();
-    }
-
-    private static List<String> itemsOf(AlertDialog dialog) {
-        final List<String> items = new ArrayList<>();
-        for (CharSequence item : shadowOf(dialog).getItems()) {
-            items.add(item.toString());
-        }
-        return items;
-    }
-
-    private static void pick(AlertDialog dialog, int item) {
-        shadowOf(dialog).clickOnItem(item);
+        return screen.latestMessage();
     }
 
     /**
      * Taps a button of the dialog that is showing, as a user who has read it does: not in the
      * first moment that it is there. Then lets the tap arrive.
      */
-    private static void answer(int button) {
-        final AlertDialog dialog = showingDialog();
+    private void answer(String button) {
+        final Message dialog = showingDialog();
         readTheDialog();
-        tap(dialog.getButton(button));
+        dialog.button(button).click();
         waitUntil("the dialog to close", () -> !dialog.isShowing());
     }
 
-    /** A finger that goes down on the view now and lifts a little later, which is the click. */
-    private static void tap(View view) {
-        final long down = SystemClock.uptimeMillis();
-        touch(view, down, MotionEvent.ACTION_DOWN);
-        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(ViewConfiguration.getTapTimeout()));
-        touch(view, down, MotionEvent.ACTION_UP);
-        shadowOf(Looper.getMainLooper()).idle();
-    }
-
-    private static void touch(View view, long down, int action) {
-        final MotionEvent event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action, 1, 1, 0);
-        view.dispatchTouchEvent(event);
-        event.recycle();
+    /**
+     * How long after a tap a second one comes late, and is still the second of a double tap, on
+     * the clock of the main thread. Not to the last millisecond: a tap takes a while on that
+     * clock here, and so does every look at the screen, as Compose draws its frames.
+     */
+    private static long lateForASecondTap() {
+        return ViewConfiguration.getDoubleTapTimeout() * 2L / 3;
     }
 
     /** Longer than the second tap of a double tap takes to follow the first. */
     private static void readTheDialog() {
-        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(ViewConfiguration.getDoubleTapTimeout()));
+        letPass(ViewConfiguration.getDoubleTapTimeout());
+    }
+
+    private static void letPass(long millis) {
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(millis));
+    }
+
+    /** Lets time pass until it is {@code millis} after {@code since}, on the clock of the main thread. */
+    private static void letPassSince(long since, long millis) {
+        final long left = since + millis - SystemClock.uptimeMillis();
+        assertTrue("it is later than that already, by " + -left, left >= 0);
+        letPass(left);
+        assertEquals(since + millis, SystemClock.uptimeMillis());
     }
 
     /** Lets everything that is due on the main thread and the database thread happen. */
@@ -1065,50 +1307,28 @@ public class MyTimeMainActivityDeleteTest {
         waitUntil("three rounds", () -> ++rounds[0] > 3);
     }
 
-    private static String shownTimes(ActivityScenario<MyTimeMainActivity> scenario, int position) {
-        return shownText(scenario, position, R.id.checkInTimes);
+    private String shownTimes(String date) {
+        final Node row = screen.rowOrNull(date);
+        return row == null ? null : row.tagged(TestTags.DAY_TIMES).get(0).text();
     }
 
-    private static String shownTotal(ActivityScenario<MyTimeMainActivity> scenario, int position) {
-        return shownText(scenario, position, R.id.dateTotal);
+    private String shownTotal(String date) {
+        return screen.row(date).tagged(TestTags.DAY_TOTAL).get(0).text();
     }
 
-    private static String shownText(ActivityScenario<MyTimeMainActivity> scenario, int position, int id) {
-        final AtomicReference<String> text = new AtomicReference<>();
-        scenario.onActivity(activity -> {
-            final ListView list = activity.findViewById(R.id.checkInListView);
-            if (list.getAdapter() != null && position < list.getAdapter().getCount()) {
-                final View row = list.getAdapter().getView(position, null, list);
-                text.set(((TextView) row.findViewById(id)).getText().toString());
-            }
-        });
-        return text.get();
+    private static List<String> textsOf(List<Node> nodes) {
+        final List<String> texts = new ArrayList<>();
+        for (Node node : nodes) {
+            texts.add(node.text());
+        }
+        return texts;
     }
 
-    private static List<String> shownDates(ActivityScenario<MyTimeMainActivity> scenario) {
-        final List<String> dates = new ArrayList<>();
-        scenario.onActivity(activity -> {
-            final ListView list = activity.findViewById(R.id.checkInListView);
-            for (int position = 0; position < list.getAdapter().getCount(); position++) {
-                dates.add(shownText(scenario, position, R.id.checkInDate));
-            }
-        });
-        return dates;
-    }
-
-    /** What the list shows: another one each time the list is loaded. */
-    private static Object shownList(ActivityScenario<MyTimeMainActivity> scenario) {
-        final AtomicReference<Object> adapter = new AtomicReference<>();
-        scenario.onActivity(activity ->
-                adapter.set(((ListView) activity.findViewById(R.id.checkInListView)).getAdapter()));
-        return adapter.get();
-    }
-
-    private static int firstShownRow(ActivityScenario<MyTimeMainActivity> scenario) {
-        final AtomicReference<Integer> first = new AtomicReference<>();
-        scenario.onActivity(activity ->
-                first.set(((ListView) activity.findViewById(R.id.checkInListView)).getFirstVisiblePosition()));
-        return first.get();
+    /** The list as the screen last read it: another one each time it is read. */
+    private Object listRead(ActivityScenario<MyTimeMainActivity> scenario) {
+        final AtomicReference<Object> read = new AtomicReference<>();
+        scenario.onActivity(activity -> read.set(screen.listReadBy(activity)));
+        return read.get();
     }
 
     /**

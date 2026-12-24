@@ -1,0 +1,6 @@
+<resources>
+
+    <!-- When the system is set to dark: see values/styles.xml -->
+    <style name="AppTheme" parent="android:Theme.Material.NoActionBar" />
+
+</resources>

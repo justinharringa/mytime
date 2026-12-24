@@ -1,7 +1,5 @@
 package com.harringa.mytime
 
-import android.annotation.SuppressLint
-import android.app.AlertDialog
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -10,26 +8,27 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.SystemClock
 import android.util.Log
-import android.view.Menu
-import android.view.MenuItem
-import android.view.View
 import android.view.ViewConfiguration
-import android.widget.Button
-import android.widget.ListView
+import android.widget.FrameLayout
 import android.widget.TimePicker
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.lifecycleScope
 import com.harringa.mytime.repository.CheckInContentProvider
 import com.harringa.mytime.transfer.CheckInTransfer
 import com.harringa.mytime.transfer.TransferOutcome
 import com.harringa.mytime.transfer.TransferOutcomes
-import com.harringa.mytime.transfer.describe
-import com.harringa.mytime.transfer.title
-import com.harringa.mytime.view.CheckInAdapter
+import com.harringa.mytime.ui.CheckInList
+import com.harringa.mytime.ui.DeleteQuestion
+import com.harringa.mytime.ui.MainScreen
+import com.harringa.mytime.ui.MyTimeTheme
 import com.harringa.mytime.view.ListedCheckIn
-import com.harringa.mytime.view.fullDate
 import com.harringa.mytime.view.listedTime
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -107,9 +106,22 @@ class MyTimeMainActivity : ComponentActivity() {
     private val checkInDays by lazy {
         CheckInDays(checkInContentProvider, transferOutcomes, saveScope, databaseDispatcher)
     }
-    private lateinit var checkInList: ListView
-    private lateinit var timePicker: TimePicker
     private var reload: Job? = null
+
+    // What the screen shows (com.harringa.mytime.ui.MainScreen), which follows these as they
+    // change: the list, null until it has been read (the tests look at it, to wait for it to
+    // be read again); whether Check In can be tapped; the outcome its message is about; and
+    // what it asks about a delete. The time picker is a view, which the screen only places.
+    internal var checkIns by mutableStateOf<CheckInList?>(null)
+        private set
+    private var checkInEnabled by mutableStateOf(true)
+    private var shownOutcome by mutableStateOf<TransferOutcomes.Unseen?>(null)
+    private var deleteQuestion by mutableStateOf<DeleteQuestion?>(null)
+
+    // The question about a delete that messages wait for: the one that is open, and still
+    // that one for a moment after the user has closed it (see closed())
+    private var messagesWaitFor: DeleteQuestion? = null
+    private lateinit var timePicker: TimePicker
 
     private lateinit var foregroundSessions: ForegroundSessions
 
@@ -117,7 +129,8 @@ class MyTimeMainActivity : ComponentActivity() {
     // (ForegroundSessions.current). Null while the picker shows the current time that onResume
     // put there. Saved with the activity: a recreated one has a new picker showing the current
     // time, as this picker does not save its own. (One that did would report its restored time
-    // to the listener below as a pick; read these two again after that if the picker changes.)
+    // to the listener in onCreate as a pick, and would get it back only once the screen is
+    // drawn, after onResume has set the time.)
     private var pickedTime: LocalTime? = null
     private var pickedInSession: String? = null
 
@@ -147,43 +160,55 @@ class MyTimeMainActivity : ComponentActivity() {
 
     private lateinit var transferOutcomes: TransferOutcomes
 
-    // The outcomes this activity has been handed so far, the one its dialog is about, and
-    // the dialog
+    // The outcomes this activity has been handed so far
     private var knownOutcomes: List<TransferOutcomes.Unseen> = emptyList()
-    private var shownOutcome: TransferOutcomes.Unseen? = null
-    private var outcomeDialog: AlertDialog? = null
-
-    // The dialog that asks which check-in of a day to delete, or whether to delete one. Still
-    // this for a moment after the user has closed it: see showDeleteDialog
-    private var deleteDialog: AlertDialog? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // The screen draws behind the system bars, whose icons are dark or light to suit it,
+        // on every Android version. (From Android 15 the system would do the first half alone.)
+        enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        setContentView(R.layout.activity_main)
         foregroundSessions = ForegroundSessions.of(application)
         pickedTime = savedInstanceState?.getString(STATE_PICKED_TIME)?.let(LocalTime::parse)
         pickedInSession = savedInstanceState?.getString(STATE_PICKED_IN_SESSION)
 
         checkInContentProvider = CheckInContentProvider.getInstance(this)
 
-        findViewById<Button>(R.id.checkIn).let {
-            it.setOnClickListener(::checkIn)
-            dropTapsMeantForADeleteQuestion(it)
-        }
-        checkInList = findViewById(R.id.checkInListView)
-        // A long press on a day starts the delete of one of its check-ins. The list tells
-        // TalkBack that its rows take one, and each row offers the same as an action of its
-        // own (CheckInRow), for those who cannot press and hold or do not think to.
-        checkInList.setOnItemLongClickListener { _, _, position, _ ->
-            // A row to press is one of a CheckInAdapter: updateCheckInList sets no other
-            askWhichToDelete((checkInList.adapter as CheckInAdapter).getItem(position))
-            true
-        }
-        timePicker = findViewById(R.id.timePicker)
+        timePicker =
+            layoutInflater.inflate(R.layout.time_picker, FrameLayout(this), false) as TimePicker
+        // The picker does not keep its own time: see pickedTime. (The fields inside it never do.)
+        timePicker.isSaveEnabled = false
         // Also called, before they return, by the calls in onResume that set the picker
         timePicker.setOnTimeChangedListener { _, hour, minute ->
             pickedTime = LocalTime.of(hour, minute)
             pickedInSession = foregroundSessions.current
+        }
+
+        setContent {
+            MyTimeTheme {
+                MainScreen(
+                    checkIns = checkIns,
+                    timePicker = timePicker,
+                    checkInEnabled = checkInEnabled,
+                    onCheckIn = ::checkIn,
+                    // When a question about a delete closes, nothing opens in its place, and
+                    // the second tap of a double tap on its Cancel reaches the screen under
+                    // it. A touch that begins on Check In while a question is open, or was a
+                    // moment ago, is that tap.
+                    checkInIgnoresTouch = { messagesWaitFor != null },
+                    onExport = ::export,
+                    onImport = ::import,
+                    onAbout = { startActivity(Intent(this, AboutActivity::class.java)) },
+                    message = shownOutcome,
+                    // Its collector below then shows the next in line, or none
+                    onMessageRead = { transferOutcomes.seen(it) },
+                    onDeleteFrom = ::askWhichToDelete,
+                    deleteQuestion = deleteQuestion,
+                    onDeletePicked = ::askWhetherToDelete,
+                    onDelete = ::delete,
+                    onDeleteQuestionClosed = ::closed,
+                )
+            }
         }
 
         transferOutcomes = TransferOutcomes.of(application)
@@ -202,15 +227,6 @@ class MyTimeMainActivity : ComponentActivity() {
                 show(unseen.firstOrNull())
             }
         }
-    }
-
-    override fun onDestroy() {
-        // A dialog must not outlive its activity
-        closeOutcomeDialog()
-        // Unanswered, so nothing is deleted. The new activity does not ask again: a question
-        // about deleting is one the user repeats if they still mean it.
-        closeDeleteDialog()
-        super.onDestroy()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -242,28 +258,11 @@ class MyTimeMainActivity : ComponentActivity() {
     // Digits typed into the picker only become its time when their field loses focus
     private fun commitTypedTime() = timePicker.clearFocus()
 
-    override fun onCreateOptionsMenu(menu: Menu): Boolean {
-        menuInflater.inflate(R.menu.main, menu)
-        return super.onCreateOptionsMenu(menu)
-    }
+    // The name the picker suggests, which the user can change: mytime-2026-01-05.csv
+    private fun export() =
+        openPicker(forExport = true) { exportPicker.launch("mytime-${LocalDate.now()}.csv") }
 
-    // One branch per item in res/menu/main.xml
-    override fun onOptionsItemSelected(item: MenuItem): Boolean = when (item.itemId) {
-        R.id.action_export -> {
-            // The name the picker suggests, which the user can change: mytime-2026-01-05.csv
-            openPicker(forExport = true) { exportPicker.launch("mytime-${LocalDate.now()}.csv") }
-            true
-        }
-        R.id.action_import -> {
-            openPicker(forExport = false) { importPicker.launch(IMPORT_MIME_TYPES) }
-            true
-        }
-        R.id.action_about -> {
-            startActivity(Intent(this, AboutActivity::class.java))
-            true
-        }
-        else -> super.onOptionsItemSelected(item)
-    }
+    private fun import() = openPicker(forExport = false) { importPicker.launch(IMPORT_MIME_TYPES) }
 
     private fun openPicker(forExport: Boolean, launch: () -> Unit) {
         try {
@@ -299,47 +298,17 @@ class MyTimeMainActivity : ComponentActivity() {
         }
     }
 
-    // Shows the outcome that is first in line, if it is not showing already. A dialog rather
-    // than a toast: it stays until the user has read it, and TalkBack reads its title and
-    // text when it opens. The next in line shows when this one has been dismissed.
+    // Shows the message about the outcome that is first in line, in place of any other. The
+    // next in line shows when the user has dismissed this one, which takes it out of the line.
+    // Taking a message away here is not the user dismissing it: its outcome stays unseen. The
+    // message goes with the screen when the activity is destroyed, and its outcome stays
+    // unseen then, too.
+    //
+    // Not on top of a question about a delete, or where one was a moment ago: the tap on its
+    // way to Delete or Cancel would land on the message's OK, and count as having read it. The
+    // message shows when the question has been answered.
     private fun show(unseen: TransferOutcomes.Unseen?) {
-        if (unseen === shownOutcome) {
-            return
-        }
-        closeOutcomeDialog()
-        // Not on top of a question about a delete, or where one was a moment ago: the tap on
-        // its way to Delete or Cancel would land on this message's OK, and count as having
-        // read it. The message shows when the question has been answered.
-        if (unseen == null || isFinishing || deleteDialog != null) {
-            return
-        }
-        val dialog = AlertDialog.Builder(this)
-            .setTitle(unseen.outcome.title)
-            .setMessage(unseen.outcome.describe(resources))
-            .setPositiveButton(android.R.string.ok, null)
-            .create()
-        // It opens when the export or import ends, which may be under a finger that is on its
-        // way to Check In: a tap beside it must not count as having read it
-        dialog.setCanceledOnTouchOutside(false)
-        // Only when the user dismisses it: closeOutcomeDialog() takes this listener off first
-        dialog.setOnDismissListener {
-            outcomeDialog = null
-            shownOutcome = null
-            transferOutcomes.seen(unseen)
-        }
-        dialog.show()
-        outcomeDialog = dialog
-        shownOutcome = unseen
-    }
-
-    // Not the user dismissing it: the outcome stays unseen
-    private fun closeOutcomeDialog() {
-        outcomeDialog?.let {
-            it.setOnDismissListener(null)
-            it.dismiss()
-        }
-        outcomeDialog = null
-        shownOutcome = null
+        shownOutcome = unseen.takeUnless { isFinishing || messagesWaitFor != null }
     }
 
     // The list shows a day in one row, so the first question is which of the day's check-ins,
@@ -348,94 +317,50 @@ class MyTimeMainActivity : ComponentActivity() {
     private fun askWhichToDelete(day: List<ListedCheckIn>) {
         // Not on top of a message either, as show() has it the other way round. A long press
         // that began before the message opened ends here all the same.
-        if (outcomeDialog != null) {
+        if (shownOutcome != null) {
             return
         }
         if (day.size == 1) {
             askWhetherToDelete(day.single())
-            return
+        } else {
+            ask(DeleteQuestion.Which(day))
         }
-        showDeleteDialog(
-            AlertDialog.Builder(this)
-                .setTitle(R.string.deleteCheckInTitle)
-                .setItems(day.map { it.time }.toTypedArray()) { _, picked ->
-                    askWhetherToDelete(day[picked])
-                }
-                .setNegativeButton(android.R.string.cancel, null)
-                .create(),
+    }
+
+    private fun askWhetherToDelete(checkIn: ListedCheckIn) {
+        val askedAt = SystemClock.uptimeMillis()
+        ask(
+            DeleteQuestion.Whether(checkIn) {
+                SystemClock.uptimeMillis() - askedAt < ViewConfiguration.getDoubleTapTimeout()
+            },
         )
     }
 
-    // Nothing is deleted before the user has seen exactly which check-in and said yes. A
-    // question first, rather than a delete at once with an Undo after it: Check In only ever
-    // saves a time of today, so a deleted check-in of an earlier day cannot be made again by
-    // hand, and an Undo that shows for a few seconds is easy to miss, with TalkBack more so.
-    //
-    // ClickableViewAccessibility: the touch listener below makes no click of its own for a
-    // screen reader to miss. It only drops a touch, and the button's click is the usual one.
-    @SuppressLint("ClickableViewAccessibility")
-    private fun askWhetherToDelete(checkIn: ListedCheckIn) {
-        val question = AlertDialog.Builder(this)
-            .setTitle(R.string.deleteCheckInTitle)
-            .setMessage(
-                getString(
-                    R.string.deleteCheckInQuestion,
-                    checkIn.time,
-                    checkIn.dateTime.fullDate(resources),
-                ),
-            )
-            .setNegativeButton(android.R.string.cancel, null)
-            .setPositiveButton(R.string.deleteCheckInButton) { _, _ -> delete(checkIn) }
-            .create()
-        showDeleteDialog(question)
-        val shownAt = SystemClock.uptimeMillis()
-        // A tap that was on its way before the question was there is not an answer to it. The
-        // question opens where the list of the day's check-ins was, and the second tap of a
-        // double tap on one of them can land on Delete. Judged by when the finger went down,
-        // which is what follows the first tap that closely: the click comes when it lifts.
-        // Delete from TalkBack or a keyboard is not a touch on the button, and is one
-        // deliberate step there.
-        question.getButton(AlertDialog.BUTTON_POSITIVE).setOnTouchListener { _, touch ->
-            touch.downTime - shownAt < ViewConfiguration.getDoubleTapTimeout()
+    // One at a time, in place of any other: the check-in that Delete deletes is the one named
+    // on screen. A question goes with the screen when the activity is destroyed, unanswered,
+    // and the new activity does not ask again: it is one the user repeats if they still mean
+    // it.
+    private fun ask(question: DeleteQuestion) {
+        deleteQuestion = question
+        messagesWaitFor = question
+    }
+
+    // The user has closed [question], whichever way. It goes on holding messages back for a
+    // moment: one would open where its buttons were, and the second tap of a double tap on
+    // Delete or Cancel would land on the message's OK. Then the message that waited shows, if
+    // there is one, unless another question has been asked since.
+    private fun closed(question: DeleteQuestion) {
+        if (deleteQuestion !== question) {
+            return
         }
-    }
-
-    // When a question about a delete closes, nothing opens in its place, and the second tap of
-    // a double tap on its Cancel reaches the screen under it. A touch that begins on [checkIn]
-    // while a question is open, or was a moment ago (see showDeleteDialog), is that tap, however
-    // late the finger lifts: without its beginning, the button makes no click of the rest.
-    //
-    // ClickableViewAccessibility: as for askWhetherToDelete, this only drops a touch.
-    @SuppressLint("ClickableViewAccessibility")
-    private fun dropTapsMeantForADeleteQuestion(checkIn: View) {
-        checkIn.setOnTouchListener { _, _ -> deleteDialog != null }
-    }
-
-    // One at a time: the check-in that Delete deletes is the one named on screen
-    private fun showDeleteDialog(dialog: AlertDialog) {
-        closeDeleteDialog()
-        // However the user closes it. It goes on holding messages back for a moment: one
-        // would open where its buttons were, and the second tap of a double tap on Delete or
-        // Cancel would land on the message's OK. Then the message that waited shows, if there
-        // is one, unless this is no longer the question: another has taken its place, or
-        // closeDeleteDialog() closed it.
-        dialog.setOnDismissListener {
-            lifecycleScope.launch {
-                delay(ViewConfiguration.getDoubleTapTimeout().toLong())
-                if (deleteDialog === dialog) {
-                    deleteDialog = null
-                    show(knownOutcomes.firstOrNull())
-                }
+        deleteQuestion = null
+        lifecycleScope.launch {
+            delay(ViewConfiguration.getDoubleTapTimeout().toLong())
+            if (messagesWaitFor === question) {
+                messagesWaitFor = null
+                show(knownOutcomes.firstOrNull())
             }
         }
-        dialog.show()
-        deleteDialog = dialog
-    }
-
-    // Not the user closing it: no message follows from here
-    private fun closeDeleteDialog() {
-        deleteDialog?.dismiss()
-        deleteDialog = null
     }
 
     // Deletes the row the user was shown, and shows the list without it
@@ -445,11 +370,15 @@ class MyTimeMainActivity : ComponentActivity() {
         updateCheckInList(keepPlace = true)
     }
 
-    private fun checkIn(button: View) {
+    private fun checkIn() {
         Log.d(TAG, "Clicked... ")
 
-        // Prevent rapid button clicks
-        button.isEnabled = false
+        // Prevent rapid button clicks. The button only shows it at the next frame, and a
+        // second tap may come before that.
+        if (!checkInEnabled) {
+            return
+        }
+        checkInEnabled = false
 
         commitTypedTime()
 
@@ -494,7 +423,7 @@ class MyTimeMainActivity : ComponentActivity() {
             }
             updateCheckInList()
             // Re-enable button after operation completes
-            button.isEnabled = true
+            checkInEnabled = true
         }
     }
 
@@ -506,19 +435,9 @@ class MyTimeMainActivity : ComponentActivity() {
         reload?.cancel()
         reload = lifecycleScope.launch {
             delay(RELOAD_DEBOUNCE_MILLIS)
-            val checkInsByDate = checkInDays.load()
+            val read = checkInDays.load()
             if (!isFinishing) {
-                // A long press that is under way was begun on the list as it was. The list
-                // remembers it by its place, and would ask about the day that is there next.
-                checkInList.cancelPendingInputEvents()
-                val shown = checkInList.adapter as? CheckInAdapter
-                if (keepPlace && shown != null) {
-                    shown.show(checkInsByDate)
-                } else {
-                    // Takes every row out of the list, and with it TalkBack's place in it
-                    checkInList.adapter =
-                        CheckInAdapter(this@MyTimeMainActivity, checkInsByDate, ::askWhichToDelete)
-                }
+                checkIns = CheckInList(read, keepsItsPlace = keepPlace)
             }
         }
     }

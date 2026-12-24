@@ -25,7 +25,7 @@ ARG CMDLINE_TOOLS_SHA256=4e4c464f145a7512b57d088ac6c278c03c9eea610886b35a5e0804e
 RUN curl -fsSL -o /tmp/cmdline-tools.zip "https://dl.google.com/android/repository/${CMDLINE_TOOLS_ZIP}" \
     && echo "${CMDLINE_TOOLS_SHA256}  /tmp/cmdline-tools.zip" | sha256sum -c -
 
-# - platforms;android-36 is `compileSdk` in mytime/build.gradle.
+# - platforms;android-37.1 is `compileSdk` in mytime/build.gradle.
 # - build-tools;36.0.0 and platform-tools are what the Android Gradle Plugin
 #   pinned in the root build.gradle asks for. Whatever a later AGP finds
 #   missing, it downloads into the SDK on the first build (the licences are
@@ -37,10 +37,10 @@ RUN unzip -q /tmp/cmdline-tools.zip -d /tmp \
     && yes | /tmp/cmdline-tools/bin/sdkmanager --sdk_root=/opt/android-sdk --licenses > /dev/null \
     && test -s /opt/android-sdk/licenses/android-sdk-license \
     && /tmp/cmdline-tools/bin/sdkmanager --sdk_root=/opt/android-sdk \
-        "platforms;android-36" \
+        "platforms;android-37.1" \
         "build-tools;36.0.0" \
         "platform-tools" \
-    && test -f /opt/android-sdk/platforms/android-36/android.jar \
+    && test -f /opt/android-sdk/platforms/android-37.1/android.jar \
     && test -x /opt/android-sdk/build-tools/36.0.0/aapt2 \
     && test -x /opt/android-sdk/platform-tools/adb \
     && rm -rf /opt/android-sdk/.temp /opt/android-sdk/.knownPackages

@@ -6,7 +6,8 @@ A simple Android time tracking application built with Kotlin.
 
 - Time tracking and check-in functionality
 - List view of check-ins grouped by date
-- Simple UI built from standard Android widgets
+- A day's total in red while it is under 8 hours, and in green with a check mark from 8 hours on
+- Material 3 design, light or dark with the system setting, in the wallpaper's colours on Android 12+. See [Theme and colours](#theme-and-colours)
 - Delete a check-in that is wrong: press and hold its day in the list. See [Deleting a check-in](#deleting-a-check-in)
 - Export and import (in the menu): every check-in to a CSV file you choose, and back. See [Export and import](#export-and-import)
 - About screen (in the menu): version, licence, a link to this repository, and the open-source licences of the libraries in the app
@@ -14,7 +15,7 @@ A simple Android time tracking application built with Kotlin.
 
 ## Deleting a check-in
 
-Press and hold a day in the list. A day with more than one check-in asks which one. The app then asks again, naming the check-in's time and day ("Delete the 09:00 check-in on Monday, January 5, 2026?"), and deletes nothing before **Delete** is tapped there. With TalkBack, each day also offers this as an action of its own, **Delete a check-in**, in the actions menu, so nobody needs the long press.
+Press and hold a day in the list. A day with more than one check-in asks which one. The app then asks again, naming the check-in's time and day ("Delete the 09:00 check-in on Monday, January 5, 2026?"), and deletes nothing before **Delete** is tapped there. With TalkBack, each day also offers this as an action of its own, **Delete a check-in**, in the actions menu, so nobody needs the long press. With a keyboard or a D-pad, go to the day with the arrow keys and hold **Enter**, or the middle of the D-pad, down.
 
 - A delete cannot be undone in the app. **Check In** only ever saves a time of today, so a deleted check-in of an earlier day can only come back from an exported file (below).
 - Exactly one check-in is deleted, the one that was named. Two check-ins can be saved at the very same time (an old version of the app allowed it); the day then lists both, and deleting one leaves the other.
@@ -49,7 +50,7 @@ The format is `CheckInCsv` in `mytime/src/main/kotlin/com/harringa/mytime/transf
 ## Build Requirements
 
 - **JDK**: the one CI uses, `java-version` in `.github/workflows/android-build.yml`. The root `build.gradle` enforces a minimum and stops with a clear error on an older JDK. Android Studio's bundled JDK works; on the command line, point `JAVA_HOME` at a suitable JDK. The app itself still compiles to Java 17 bytecode.
-- **Android SDK**: API 36 (Android 16)
+- **Android SDK**: the platform for `compileSdk` in `mytime/build.gradle` (37.1, which the Jetpack Compose libraries ask for; the app still targets API 36). The Android Gradle Plugin downloads it on the first build if the SDK licences are accepted.
 - **Gradle**: the version pinned in `gradle/wrapper/gradle-wrapper.properties` (use the wrapper)
 - **Android Gradle Plugin**: the version pinned in the root `build.gradle`
 
@@ -235,7 +236,7 @@ Until both variables are set, the `play` job is skipped with a warning and the A
 
 [Renovate](https://docs.renovatebot.com/) (the Mend-hosted GitHub App) opens the dependency PRs; `renovate.json` at the repository root is the config and explains each rule in its `description` fields. In short:
 
-- **Gradle wrapper**, **Android Gradle Plugin**, **Kotlin** (the Kotlin Gradle plugin), **kotlinx.coroutines**, **androidx.activity**, **Test dependencies** (JUnit, Robolectric, androidx.test), **GitHub Actions** (pinned to commit digests) and the **JDK** (the one `setup-java` installs, together with the dev container's `eclipse-temurin` image) each get their own PR, so a bump can be reviewed against the thing it is coupled to (the AGP ↔ Gradle compatibility matrix, the Kotlin ↔ Gradle and AGP table, Robolectric's supported SDK levels, the JDK guard in `build.gradle`).
+- **Gradle wrapper**, **Android Gradle Plugin**, **Kotlin** (the Kotlin Gradle plugin and the Compose compiler plugin), **Jetpack Compose** (the BOM), **kotlinx.coroutines**, **androidx.activity**, **Test dependencies** (JUnit, Robolectric, androidx.test), **GitHub Actions** (pinned to commit digests) and the **JDK** (the one `setup-java` installs, together with the dev container's `eclipse-temurin` image) each get their own PR, so a bump can be reviewed against the thing it is coupled to (the AGP ↔ Gradle compatibility matrix, the Kotlin ↔ Gradle and AGP table, Robolectric's supported SDK levels, the JDK guard in `build.gradle`).
 - Everything is **manual review**, by choice. The preconditions for automerge exist since 2026-12-20 (the **Protect main** ruleset requires the `build` job, and `allow_auto_merge` is on); the config says how to turn it on.
 - No schedule windows and no PR limits, on purpose: an update Renovate holds back is reported identically to one that does not exist. The Dependency Dashboard issue lists everything Renovate sees.
 - The daily Renovate triage routine merges the low-risk PRs and notifies about the rest, following `.claude/skills/renovate-triage/SKILL.md`. That file is the authority on what may be merged without a human.
@@ -256,8 +257,9 @@ This project follows **trunk-based development**:
 mytime/
 ├── .github/workflows/     # GitHub Actions workflows
 ├── mytime/               # Main Android app module
-│   ├── src/main/kotlin/  # Kotlin source code
+│   ├── src/main/kotlin/  # Kotlin source code (the screens are in ui/)
 │   ├── src/test/java/    # Unit tests (Java, Robolectric)
+│   ├── src/test/kotlin/  # What the tests need Kotlin for: finding things on the Compose screens
 │   ├── src/main/res/     # Android resources
 │   ├── build.gradle      # App module build config
 │   └── oss-licenses.gradle # Generates the About screen's open-source licence list
@@ -269,8 +271,21 @@ mytime/
 ## Dependencies
 
 - **Kotlin**: the standard library, plus **kotlinx.coroutines** for work off the main thread. The app module uses the Android Gradle Plugin's built-in Kotlin; `libraries/timecalc`, a plain JVM library, applies the Kotlin JVM plugin, whose version is pinned in the root `build.gradle`.
-- **AndroidX Activity**: `ComponentActivity`, for `lifecycleScope`. The app still uses the framework theme and widgets, not AppCompat.
+- **Jetpack Compose** with **Compose Material 3**: every screen, the theme and the dialogs. The Compose BOM in `mytime/build.gradle` picks the versions of the `androidx.compose` libraries; the Compose compiler is a Kotlin Gradle plugin and has Kotlin's version (root `build.gradle`). There is no Material Components for Android (the library for Views), no AppCompat and no icon library: the three icons are vector drawables in `res/drawable/`.
+- **AndroidX Activity** (`activity-compose`): `ComponentActivity`, `setContent`, `lifecycleScope` and the file pickers' result contracts.
 - **Java 8 Time API**: Built-in date/time manipulation (replaced Joda Time)
+
+### Theme and colours
+
+`MyTimeTheme` (`ui/Theme.kt`) is the app's one theme: Material 3 Expressive, light or dark with the system setting, in colours the system makes from the wallpaper on Android 12+ and in the Material library's own scheme below that. Android 8 and 9 have no system dark setting and stay light, unless battery saver or a developer option turns night mode on.
+
+- **No colour is written into a screen.** The screens ask the theme (`MaterialTheme.colorScheme.onSurfaceVariant`), so each has a day and a night version without knowing it. `ThemeTest` fails on a `Color(…)`, a `#rrggbb` or an `@color/` anywhere but `Theme.kt`. The vector drawables are drawn in white, a placeholder that the screen showing them replaces.
+- **The two colours with a meaning** are `LocalTotalColors` in the theme: one for a day's total under 8 hours and for a missing check-in, one for 8 hours or more, each with a day and a night value. Each has a contrast of at least 4.5:1 (WCAG AA) on the screen's background, for any wallpaper: dynamic colour changes a background's hue but not its lightness. `ThemeTest` checks that against what is drawn, and against the whole range of lightness a background can have.
+- **Colour is never the only signal.** The two colours are about equally light, so someone who cannot tell red from green sees no difference between them. A total of 8 hours or more also gets a check mark, and TalkBack is told every total in words.
+- **Edge to edge.** Both screens call `enableEdgeToEdge()`, which makes the system bars see-through on every Android version and gives them dark icons by day and light ones by night. Material's `Scaffold` and top bar keep what they place clear of the system bars and of a display cutout; the bar with the time picker does the same for itself, and for the keyboard: an edge-to-edge window is drawn behind the keyboard as well, so the bar moves the picker and the button above it. The main screen asks for `adjustResize` in the manifest, without which Android before 11 does not tell a window of the keyboard.
+- **The window behind Compose** has a theme of its own, `AppTheme` in `res/values/styles.xml` and `res/values-night/`: Android's plain Material theme, light and dark. It is what shows before the first frame, and what the time picker, which is still Android's own widget, takes its colours from.
+
+`ThemeTest` runs by day and by night (`qualifiers = "night"`), on API 26 and API 36, with Robolectric's native graphics: it looks at the pixels that are drawn.
 
 ### Open-source licences
 
@@ -280,7 +295,9 @@ The build **fails** when a library declares a licence that is not in `LICENSES` 
 
 The build also fails when a library ships a `NOTICE` file (none does today): Apache-2.0 asks for such a file's attributions to be shown with the licence, and the About screen has no place for them yet, so that has to be built first. And it fails for a jar or aar added as a file (`files('libs/…')`), and for an aar that bundles further jars under `libs/`: neither has a POM to say what it is.
 
-Not covered: code that a library has copied into itself under another licence and does not declare in its POM.
+One bundled jar has been looked into, and is in `BUNDLED` in that file: `androidx.emoji2:emoji2` carries a copy of FlatBuffers (Apache-2.0) in its own package `androidx.emoji2.text.flatbuffer`. Version 1.3 has it in `libs/repackaged.jar`, and later versions have it among their own classes. Wherever it is, the About screen lists it as "FlatBuffers (bundled in androidx.emoji2)". The exception is that one package in that one library: any other file in a jar that emoji2 bundles, and any jar another library bundles, still fails the build. `./gradlew check` runs `checkOssLicenseRules`, which tries these rules on archives made for the purpose.
+
+Not covered: other code that a library has copied in among its own classes, under another licence, without declaring it in its POM.
 
 ## Version Management
 
@@ -317,13 +334,12 @@ This eliminates the need for manual parsing of build.gradle files and reduces th
 ## Technical Decisions
 
 ### Current Architecture
-- **ListView with BaseAdapter**: Using the traditional ListView pattern with proper ViewHolder pattern for performance
-- **Basic Android Widgets**: Using TextView, Button, TimePicker for minimal method count
-- **View Recycling**: Implemented ViewHolder pattern in CheckInAdapter for efficient scrolling
-
-### Future Improvements
-- **RecyclerView Migration**: Consider migrating from ListView to RecyclerView for better performance
-- **Material Design**: Upgrade to Material Design components for modern UI/UX
+- **Jetpack Compose, not Views**: Material Components for Android, the Material library for Views, went into maintenance mode in 2026, and Material 3 Expressive is developed in Compose. The screens are composable functions in `ui/` (`MainScreen`, `AboutScreen`), which the two activities give their state to. The activities keep everything else: the database, the file pickers, the exports and imports that outlive a rotation.
+- **The list** is a `LazyColumn`, which composes the rows that are on the screen. A row is read by TalkBack as one sentence (`Day.spoken`).
+- **Keyboard and D-pad**: Compose scrolls only for Page Up and Page Down, and only while something inside has the focus. So the list takes the focus itself, as one stop for Tab, and `ui/KeyboardScroll.kt` does the rest. In the list the arrow keys go from day to day, as in a `ListView`: the day they are on has a border, Page Up and Page Down go by what is in view, and **Enter** held down there is the long press that asks to delete a check-in. The About text is scrolled by the arrow keys and the Page keys.
+- **The time picker** is still Android's own `TimePicker` widget, placed in the Compose screen with `AndroidView`. Compose's Material time picker replaces it next (#9).
+- **Tests stay in Java**, on Robolectric. Compose's test functions can only be called from Kotlin, so `src/test/kotlin/…/testing/Screen.kt` wraps what the tests need: finding a text or a button, tapping it, and what TalkBack is given for it.
+- **What Compose costs**: the release APK went from about 0.2 MB to about 1.2 MB. R8 removes most of the libraries, and what is left is the Compose runtime and the Material components the screens use.
 
 ## Compliance
 

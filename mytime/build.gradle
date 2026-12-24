@@ -1,5 +1,6 @@
 plugins {
     id 'com.android.application'
+    id 'org.jetbrains.kotlin.plugin.compose'
 }
 
 // Run a git command at configuration time and return its trimmed output
@@ -86,7 +87,11 @@ def versionInfo = System.getenv('CI') ? getVersionFromGitCI() : getVersionFromGi
 
 android {
     namespace = 'com.harringa.mytime'
-    compileSdk = 36
+    // Android 17 with its first minor update: the Compose libraries need its APIs to compile
+    // against. targetSdk, below, is what decides how the system treats the app.
+    compileSdk {
+        version = release(37) { minorApiLevel = 1 }
+    }
 
     defaultConfig {
         minSdk = 26
@@ -110,6 +115,9 @@ android {
             keyAlias = uploadAlias
             keyPassword = uploadPassword
         }
+    }
+    buildFeatures {
+        compose = true
     }
     buildTypes {
         release {
@@ -162,20 +170,22 @@ base {
 }
 
 dependencies {
-    // RecyclerView - not used (using ListView instead for minimal method count)
-    // implementation 'androidx.recyclerview:recyclerview:1.3.2'
-    // Material Design - not used (using basic widgets for minimal method count)
-    // implementation 'com.google.android.material:material:1.11.0'
-
     implementation project(':libraries:timecalc')
 
-    // ComponentActivity, for lifecycleScope. The framework theme still applies: no AppCompat.
-    implementation 'androidx.activity:activity:1.13.1'
+    // Jetpack Compose, the UI toolkit of every screen. The BOM picks the versions of the
+    // androidx.compose libraries, so they stay a set that was released together.
+    implementation platform('androidx.compose:compose-bom:2026.12.00')
+    // Material 3: the theme and the components (com.harringa.mytime.ui)
+    implementation 'androidx.compose.material3:material3'
+    // setContent, the file pickers' activity result contracts, and lifecycleScope
+    implementation 'androidx.activity:activity-compose:1.13.1'
     implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0'
 
     testImplementation 'junit:junit:4.13.2'
     testImplementation 'org.robolectric:robolectric:4.18.1'
     testImplementation 'androidx.test:core:1.7.0'
+    // Finds and clicks what the Compose screens show. Its version comes from the BOM above.
+    testImplementation 'androidx.compose.ui:ui-test-junit4'
 }
 
 // The About screen's open-source licence list, generated from the runtime classpath above

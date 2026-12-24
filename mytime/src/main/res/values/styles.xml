@@ -1,24 +1,11 @@
 <resources>
 
-    <!-- Base application theme. -->
-    <style name="AppTheme" parent="android:Theme.Holo.Light.DarkActionBar">
-        <!-- Customize your theme here. -->
-    </style>
-
-    <!-- The About screen: section titles and the text under them. Colours come from the theme. -->
-    <style name="AboutHeading">
-        <item name="android:layout_width">match_parent</item>
-        <item name="android:layout_height">wrap_content</item>
-        <item name="android:layout_marginTop">24dp</item>
-        <item name="android:textAppearance">?android:attr/textAppearanceLarge</item>
-    </style>
-
-    <style name="AboutText">
-        <item name="android:layout_width">match_parent</item>
-        <item name="android:layout_height">wrap_content</item>
-        <item name="android:layout_marginTop">8dp</item>
-        <item name="android:textAppearance">?android:attr/textAppearanceSmall</item>
-        <item name="android:textColor">?android:attr/textColorPrimary</item>
-    </style>
+    <!-- The windows of the app's screens, before and around what they draw themselves.
+         The screens are drawn with Jetpack Compose, in the theme of
+         com.harringa.mytime.ui.MyTimeTheme: the colours and the type are there. What comes from
+         here is the window's background until the first frame, and the look of the one framework
+         view the app still uses, the time picker of the main screen. Light here, dark in
+         values-night. No title or action bar: each screen has a top bar of its own. -->
+    <style name="AppTheme" parent="android:Theme.Material.Light.NoActionBar" />
 
 </resources>

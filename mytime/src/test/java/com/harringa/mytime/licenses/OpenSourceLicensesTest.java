@@ -29,6 +29,8 @@ import java.util.TreeSet;
 @RunWith(RobolectricTestRunner.class)
 public class OpenSourceLicensesTest {
 
+    private static final String FLATBUFFERS = "com.google.flatbuffers:flatbuffers-java";
+
     private static OpenSourceLicenses generated() {
         return OpenSourceLicenses.Companion.load(ApplicationProvider.getApplicationContext());
     }
@@ -45,8 +47,10 @@ public class OpenSourceLicensesTest {
     public void listsTheLibrariesTheAppDeclares() {
         List<String> coordinates = coordinatesOf(generated());
 
-        // The dependencies in mytime/build.gradle
-        assertTrue(coordinates.toString(), coordinates.contains("androidx.activity:activity"));
+        // The dependencies in mytime/build.gradle. A Compose library is published for several
+        // platforms, and the one with the code for Android is what the app gets.
+        assertTrue(coordinates.toString(), coordinates.contains("androidx.compose.material3:material3-android"));
+        assertTrue(coordinates.toString(), coordinates.contains("androidx.activity:activity-compose"));
         assertTrue(coordinates.toString(), coordinates.contains("org.jetbrains.kotlinx:kotlinx-coroutines-android"));
     }
 
@@ -55,10 +59,35 @@ public class OpenSourceLicensesTest {
         List<String> coordinates = coordinatesOf(generated());
 
         assertTrue(coordinates.toString(), coordinates.contains("org.jetbrains.kotlin:kotlin-stdlib"));
+        assertTrue(coordinates.toString(), coordinates.contains("androidx.compose.ui:ui-android"));
+        assertTrue(coordinates.toString(), coordinates.contains("androidx.activity:activity"));
         assertTrue(coordinates.toString(), coordinates.contains("org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm"));
         assertTrue(coordinates.toString(), coordinates.contains("androidx.core:core"));
         // Its POM has no <licenses> of its own: they come from its parent POM
         assertTrue(coordinates.toString(), coordinates.contains("com.google.guava:listenablefuture"));
+    }
+
+    // emoji2 has FlatBuffers among its own classes, which no POM says. The build knows, and
+    // lists it as a library of its own. (BUNDLED in mytime/oss-licenses.gradle; what else a
+    // library might carry is tried by the checkOssLicenseRules task.)
+    @Test
+    public void listsTheCodeThatALibraryCarriesInsideIt() {
+        OpenSourceLicenses generated = generated();
+        assertTrue(coordinatesOf(generated).contains("androidx.emoji2:emoji2"));
+
+        List<OpenSourceLicenses.Component> flatBuffers = new ArrayList<>();
+        for (OpenSourceLicenses.Component component : generated.getComponents()) {
+            if (component.getCoordinates().equals(FLATBUFFERS)) {
+                flatBuffers.add(component);
+            }
+        }
+
+        assertEquals(1, flatBuffers.size());
+        assertEquals("FlatBuffers (bundled in androidx.emoji2)", flatBuffers.get(0).getName());
+        // emoji2 does not say which version it took
+        assertEquals("", flatBuffers.get(0).getVersion());
+        assertEquals(1, flatBuffers.get(0).getLicenses().size());
+        assertEquals("Apache-2.0", flatBuffers.get(0).getLicenses().get(0).getId());
     }
 
     @Test
@@ -67,6 +96,7 @@ public class OpenSourceLicensesTest {
             assertFalse(coordinates, coordinates.contains("timecalc"));
             assertFalse(coordinates, coordinates.startsWith("junit:"));
             assertFalse(coordinates, coordinates.startsWith("org.robolectric:"));
+            assertFalse(coordinates, coordinates.startsWith("androidx.compose.ui:ui-test"));
         }
     }
 
@@ -85,7 +115,10 @@ public class OpenSourceLicensesTest {
             String coordinates = component.getCoordinates();
             assertFalse(coordinates, component.getName().trim().isEmpty());
             assertFalse(coordinates, component.getName().contains("${"));
-            assertTrue(coordinates + " " + component.getVersion(), component.getVersion().matches("\\d[\\w.+-]*"));
+            // All but the one that is carried inside another: that has no version of its own
+            assertTrue(
+                    coordinates + " " + component.getVersion(),
+                    component.getVersion().matches(coordinates.equals(FLATBUFFERS) ? "" : "\\d[\\w.+-]*"));
             assertFalse(coordinates, component.getLicenses().isEmpty());
             for (OpenSourceLicenses.License license : component.getLicenses()) {
                 assertTrue(coordinates, generated.getLicenses().contains(license));

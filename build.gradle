@@ -14,6 +14,10 @@ plugins {
     // modules. Declared here so every module uses one Kotlin Gradle plugin; AGP brings its own
     // onto this classpath and uses the newer of the two.
     id 'org.jetbrains.kotlin.jvm' version '2.5.0' apply false
+
+    // The Compose compiler plugin, for the app module's @Composable functions. It is part of the
+    // Kotlin compiler, so it has Kotlin's version and moves with the line above.
+    id 'org.jetbrains.kotlin.plugin.compose' version '2.5.0' apply false
 }
 
 // Unit tests run the Android 16 (SDK 36) framework under Robolectric, and those framework

@@ -1,5 +1,5 @@
 # R8 rules for the release build, on top of AGP's proguard-android-optimize.txt and the rules
-# the libraries ship themselves (AndroidX, kotlinx.coroutines).
+# the libraries ship themselves (AndroidX, Jetpack Compose, kotlinx.coroutines).
 #
 # Nothing in the app is reached only by reflection, and the classes named in the manifest are
 # kept by the rules AGP generates from it. Before adding a library that needs rules, check
