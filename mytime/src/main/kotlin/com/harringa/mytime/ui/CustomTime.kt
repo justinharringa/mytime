@@ -103,8 +103,18 @@ class CustomTime private constructor(
     /** The time it is set to. The last one there was, while what is typed is none. */
     private val time: LocalTime get() = LocalTime.of(state.hour, state.minute)
 
-    /** What the user picks with OK at [now]. */
-    fun picked(now: ZonedDateTime): CheckInTime.Custom = openedWith.changedTo(time, openedOn, now)
+    /**
+     * What the user picks with OK at [now].
+     *
+     * @param used the pick that there is a check-in for, if any. If this opened with it, the user
+     * sets the time of another check-in, also if it is the same time, and its day is guessed anew.
+     */
+    fun picked(now: ZonedDateTime, used: CheckInTime.Custom?): CheckInTime.Custom =
+        if (openedWith == used) {
+            CheckInTime.confirmed(time, openedOn, now)
+        } else {
+            openedWith.changedTo(time, openedOn, now)
+        }
 
     /** What [fromSaved] opens the same picker from. */
     fun toSaved() = Bundle().apply {
@@ -215,16 +225,16 @@ internal fun CustomTimeDialog(custom: CustomTime, onPick: () -> Unit, onClose: (
             // Fields of their own after each time on the dial. A rotation brings back the text of
             // the ones there were, which is not the time any more that the dial was set to since.
             key(custom.timesOnTheDial) {
-                if (buttonsBesideTheFields) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                        TimeInput(custom.state)
+                Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    // The same one, whether the buttons are beside it or not. What is typed is saved
+                    // for the place in the code: one of each would bring back a text of its own.
+                    TimeInput(custom.state)
+                    if (buttonsBesideTheFields) {
                         Column(horizontalAlignment = Alignment.End) {
                             ok()
                             cancel()
                         }
                     }
-                } else {
-                    TimeInput(custom.state)
                 }
             }
         }

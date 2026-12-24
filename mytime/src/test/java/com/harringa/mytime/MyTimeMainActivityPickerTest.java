@@ -50,6 +50,7 @@ import org.robolectric.RuntimeEnvironment;
 import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.Config;
 import org.robolectric.annotation.GraphicsMode;
+import org.robolectric.shadows.ShadowToast;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -982,6 +983,35 @@ public class MyTimeMainActivityPickerTest {
         }
     }
 
+    // And while it is not known yet that its minute is taken
+    @Test
+    public void aSwitchedDayStaysWhenItsMinuteTurnsOutToBeTaken() throws Exception {
+        clock.moveToWhereItIs(LocalTime.of(17, 5));
+        final LocalDate yesterday = LocalDate.now().minusDays(1);
+        assertTrue(CheckIns.save(provider, yesterday.atTime(17, 0)));
+        for (boolean rotated : new boolean[] {false, true}) {
+            try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
+                pickTime(screen, 17, 0);
+                day().click();
+                final CountDownLatch otherWork = MyTimeMainActivityDeleteTest.occupyTheDatabaseThread();
+                try {
+                    screen.button("Check In").click();
+                    if (rotated) {
+                        scenario.recreate();
+                        settle();
+                    }
+                    openTimePicker(screen).set(17, 1);
+                } finally {
+                    otherWork.countDown();
+                }
+                // Its turn comes after the save
+                MyTimeMainActivityDeleteTest.occupyTheDatabaseThread().countDown();
+                timePicker(screen).ok();
+                assertEquals("rotated: " + rotated, inShort(yesterday), day().text());
+            }
+        }
+    }
+
     // Its minute is taken, so the user goes on to the next: of the same day
     @Test
     public void aSwitchedDayStaysWhenItsMinuteWasTaken() {
@@ -993,6 +1023,8 @@ public class MyTimeMainActivityPickerTest {
             day().click();
             screen.button("Check In").click();
             waitUntil("the button", () -> screen.button("Check In").isEnabled());
+            // For another day than the one that is seen in the list now
+            assertEquals("Already checked in at 17:00 on " + inFull(yesterday), ShadowToast.getTextOfLatestToast());
 
             pickTime(screen, 17, 1);
 
@@ -1163,6 +1195,28 @@ public class MyTimeMainActivityPickerTest {
     }
 
     // ---- Rotation, and leaving the app ----
+
+    // On its side the fields are in another place, beside OK, and they are the same ones there
+    @Test
+    public void theFieldsShowWhatWasTypedLastHoweverOftenThePhoneIsTurned() {
+        try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
+            openTimePicker(screen).set(9, 20);
+            int minute = 40;
+            for (String size : List.of(PickerScreens.LOW, PickerScreens.PHONE, PickerScreens.LOW, PickerScreens.PHONE)) {
+                RuntimeEnvironment.setQualifiers(size);
+                scenario.recreate();
+                final TimePickerDialog picker = timePicker(screen);
+                assertNotNull(picker);
+                assertFalse(picker.showsTheDial());
+                assertEquals(size, String.valueOf(minute == 40 ? 20 : minute - 1), picker.minuteField().typed());
+                picker.typeMinute(String.valueOf(minute++));
+            }
+            readTheDialog();
+            assertEquals("43", timePicker(screen).minuteField().typed());
+            timePicker(screen).ok();
+            assertEquals(LocalTime.of(9, 43), checkInTime(screen));
+        }
+    }
 
     // The time that is being set, and the way it is set, are still there after a rotation
     @Test

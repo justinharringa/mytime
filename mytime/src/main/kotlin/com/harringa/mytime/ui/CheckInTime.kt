@@ -9,6 +9,7 @@ import java.time.temporal.ChronoUnit
 
 private const val SAVED_FROM_NOW = "now"
 private const val SAVED_SECOND = "second"
+private const val SAVED_SWITCHED = "switched"
 private const val MILLIS_IN_A_MINUTE = 60_000L
 private val SOON: Duration = Duration.ofHours(1)
 private val HALF_A_DAY: Duration = Duration.ofHours(12)
@@ -42,28 +43,14 @@ sealed interface CheckInTime {
      *
      * @param second whether it is the later one of the two moments that the clock shows this time
      * at, when it goes back. Any other time has only one, and there this says nothing.
-     * @param day what becomes of its day when the user sets another time
+     * @param switched whether its day is one that the user has switched to, and not the guess of
+     * [confirmed]. Then it is the day of another time as well: see [changedTo].
      */
     data class Custom @JvmOverloads constructor(
         val picked: LocalDateTime,
         val second: Boolean = false,
-        val day: DayIs = DayIs.GUESSED,
+        val switched: Boolean = false,
     ) : CheckInTime {
-
-        /** Where the day of a time comes from. */
-        enum class DayIs {
-            /** From [confirmed]. It is guessed anew for another time. */
-            GUESSED,
-
-            /** From the user, who has switched it. It is the day of another time as well. */
-            SWITCHED,
-
-            /**
-             * There is a check-in for this time now. What the user sets next is for another one,
-             * also if it is the same time, and its day is guessed.
-             */
-            USED,
-        }
 
         // The clock skips an hour in spring. A time in it is saved as the moment that the clock
         // calls an hour later, so that is what it is from here on: on the screen, in the
@@ -88,7 +75,7 @@ sealed interface CheckInTime {
 
         /** The same time on [nextDay]. */
         fun onTheNextDay(now: ZonedDateTime): Custom =
-            nearest(nextDay(now).atTime(picked.toLocalTime()), now).copy(day = DayIs.SWITCHED)
+            nearest(nextDay(now).atTime(picked.toLocalTime()), now).copy(switched = true)
 
         /**
          * What this is once the user confirms [time] at [now], in a picker that opened with this
@@ -97,15 +84,14 @@ sealed interface CheckInTime {
         fun changedTo(time: LocalTime, openedOn: LocalDate, now: ZonedDateTime): Custom {
             val before = at(now)
             return when {
-                day == DayIs.USED -> confirmed(time, openedOn, now)
                 time == before.toLocalTime() -> this
-                day == DayIs.SWITCHED -> nearest(before.toLocalDate().atTime(time), now).copy(day = DayIs.SWITCHED)
+                switched -> nearest(before.toLocalDate().atTime(time), now).copy(switched = true)
                 else -> confirmed(time, openedOn, now)
             }
         }
 
         override fun toSaved(): String =
-            listOfNotNull(picked, SAVED_SECOND.takeIf { second }, day.takeIf { it != DayIs.GUESSED })
+            listOfNotNull(picked, SAVED_SECOND.takeIf { second }, SAVED_SWITCHED.takeIf { switched })
                 .joinToString(" ")
     }
 
@@ -176,7 +162,7 @@ sealed interface CheckInTime {
                 Custom(
                     LocalDateTime.parse(parts.first()),
                     second = SAVED_SECOND in parts,
-                    day = Custom.DayIs.entries.find { it.name in parts } ?: Custom.DayIs.GUESSED,
+                    switched = SAVED_SWITCHED in parts,
                 )
             }
     }

@@ -5,6 +5,7 @@ import androidx.annotation.StringRes
 import com.harringa.mytime.R
 import com.harringa.mytime.view.fullDate
 import com.harringa.mytime.view.listedTime
+import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
 
@@ -86,9 +87,17 @@ fun TransferOutcome.describe(resources: Resources): String = when (this) {
         resources.nothingImported(resources.getString(R.string.importNotSaved))
     is TransferOutcome.StillRunning ->
         resources.getString(if (export) R.string.exportStillRunning else R.string.importStillRunning)
-    is TransferOutcome.CheckInNotSaved ->
-        // LocalTime.toString is 07:30, as the list shows a check-in: a new one has no seconds
-        resources.getString(R.string.checkInNotSavedMessage, time.toString())
+    is TransferOutcome.CheckInNotSaved -> {
+        val day = checkIn.toLocalDate()
+        // The user makes it again, and the time alone would be taken for one of today
+        if (day == LocalDate.now()) {
+            resources.getString(R.string.checkInNotSavedMessage, checkIn.listedTime())
+        } else {
+            resources.getString(
+                R.string.checkInNotSavedOnDayMessage, checkIn.listedTime(), day.fullDate(resources),
+            )
+        }
+    }
     is TransferOutcome.CheckInNotDeleted -> resources.getString(
         R.string.checkInNotDeletedMessage, checkIn.listedTime(), checkIn.toLocalDate().fullDate(resources),
     )

@@ -32,9 +32,12 @@ import com.harringa.mytime.ui.DeleteQuestion
 import com.harringa.mytime.ui.MainScreen
 import com.harringa.mytime.ui.MyTimeTheme
 import com.harringa.mytime.view.ListedCheckIn
+import com.harringa.mytime.view.fullDate
 import com.harringa.mytime.view.listedTime
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.ZonedDateTime
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -78,6 +81,12 @@ private val databaseDispatcher = Dispatchers.IO.limitedParallelism(1)
 // the code does not expect reaches the uncaught exception handler (and crash reporting) even
 // then. So does a delete the user has confirmed.
 private val saveScope = CoroutineScope(SupervisorJob() + databaseDispatcher)
+
+// The custom time that the last check-in was for, once Check In is tapped: until the user picks
+// anything else, or it turns out that nothing was saved. The time that the user sets next is for
+// another check-in then. As long-lived as the save, which can take a while: the time picker can
+// open in the meantime, or the phone be turned.
+private val usedPick = AtomicReference<CheckInTime.Custom?>()
 
 // For reading and writing the documents of an export or import, which may be on a network
 // drive and take their time: not something to make the database thread, and with it the next
@@ -188,7 +197,7 @@ class MyTimeMainActivity : ComponentActivity() {
                     checkIns = checkIns,
                     checkInTime = checkInTime,
                     now = now,
-                    onPickTime = { checkInTime = it },
+                    onPickTime = ::pick,
                     onCustom = ::openCustomTime,
                     customTime = customTime,
                     onCustomPicked = ::pick,
@@ -262,7 +271,7 @@ class MyTimeMainActivity : ComponentActivity() {
         updateCheckInList()
         if (pickedInSession != foregroundSessions.current) {
             pickedInSession = foregroundSessions.current
-            checkInTime = CheckInTime.NOW
+            pick(CheckInTime.NOW)
             customTime?.let(::close)
         }
     }
@@ -377,10 +386,15 @@ class MyTimeMainActivity : ComponentActivity() {
         messagesWaitFor = customTime
     }
 
+    private fun pick(time: CheckInTime) {
+        checkInTime = time
+        usedPick.set(null)
+    }
+
     // The user has confirmed the time that is set in [custom]
     private fun pick(custom: CustomTime) {
         if (customTime === custom) {
-            checkInTime = custom.picked(ZonedDateTime.now())
+            pick(custom.picked(ZonedDateTime.now(), usedPick.get()))
             close(custom)
         }
     }
@@ -427,11 +441,9 @@ class MyTimeMainActivity : ComponentActivity() {
         val picked = checkInTime
         val newTime = picked.at(ZonedDateTime.now())
 
-        // What is picked stays, but the next time that the user sets is for another check-in.
-        // From this moment on, not once it is saved: that can take a while, and the time picker
-        // can open in the meantime, or the phone be turned.
-        val used = if (picked is CheckInTime.Custom) picked.copy(day = CheckInTime.Custom.DayIs.USED) else picked
-        checkInTime = used
+        // What is picked stays, for another tap
+        val used = picked as? CheckInTime.Custom
+        usedPick.set(used)
 
         Log.d(TAG, "Saving $newTime")
 
@@ -443,12 +455,17 @@ class MyTimeMainActivity : ComponentActivity() {
         saveScope.launch {
             saved.complete(
                 try {
-                    provider.saveCheckIn(newTime.toInstant())
+                    provider.saveCheckIn(newTime.toInstant()).also { isNew ->
+                        if (!isNew) {
+                            usedPick.compareAndSet(used, null)
+                        }
+                    }
                 } catch (e: SQLiteException) {
                     // A full disk, say. Nothing was saved, and the user must hear of it: also
                     // when this activity is gone by now, so not from the code below.
                     Log.e(TAG, "Could not save the check-in", e.withoutMessages())
-                    outcomes.add(TransferOutcome.CheckInNotSaved(newTime.toLocalTime()))
+                    usedPick.compareAndSet(used, null)
+                    outcomes.add(TransferOutcome.CheckInNotSaved(newTime.toLocalDateTime()))
                     null
                 },
             )
@@ -456,24 +473,26 @@ class MyTimeMainActivity : ComponentActivity() {
 
         // Cancelled with the activity, so nothing below touches a destroyed activity
         lifecycleScope.launch {
-            val wasSaved = saved.await()
-            // There is no check-in for it after all
-            if (wasSaved != true && checkInTime == used) {
-                checkInTime = picked
-            }
-            if (wasSaved == false) {
+            if (saved.await() == false) {
                 Toast.makeText(
                     this@MyTimeMainActivity,
-                    getString(
-                        R.string.duplicateCheckInMessage,
-                        newTime.toLocalDateTime().listedTime(),
-                    ),
+                    duplicateMessage(newTime.toLocalDateTime()),
                     Toast.LENGTH_SHORT,
                 ).show()
             }
             updateCheckInList()
             // Re-enable button after operation completes
             checkInEnabled = true
+        }
+    }
+
+    // With its day if that is not today, which the time does not say
+    private fun duplicateMessage(checkIn: LocalDateTime): String {
+        val day = checkIn.toLocalDate()
+        return if (day == LocalDate.now()) {
+            getString(R.string.duplicateCheckInMessage, checkIn.listedTime())
+        } else {
+            getString(R.string.duplicateCheckInOnDayMessage, checkIn.listedTime(), day.fullDate(resources))
         }
     }
 
