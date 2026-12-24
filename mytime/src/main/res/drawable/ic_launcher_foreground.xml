@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The launcher icon: a clock whose two hands make a check mark. It is also the monochrome
+     layer of themed icons, where the system puts its own colour in place of this one.
+     On the adaptive icon's canvas of 108, centre (54, 54). The ring's outer edge is 31.28 from
+     the centre, inside the safe zone of radius 33 that no launcher's mask cuts into.
+     src/main/ic_launcher-web.png, the Play listing's icon, is this on the background, all 108
+     of it at 512 px: render it again after a change here. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- The ring -->
+    <path
+        android:pathData="M54,24.67a29.33,29.33 0,1 1,0 58.66a29.33,29.33 0,1 1,0 -58.66z"
+        android:strokeColor="#0D47A1"
+        android:strokeWidth="3.9" />
+    <!-- The ticks at 12, 3, 6 and 9 -->
+    <path
+        android:pathData="M54,32.6V30.4M75.4,54H77.6M54,75.4V77.6M32.6,54H30.4"
+        android:strokeColor="#0D47A1"
+        android:strokeLineCap="round"
+        android:strokeWidth="3.67" />
+    <!-- The short hand -->
+    <path
+        android:pathData="M54,54L44.97,46.71"
+        android:strokeColor="#0D47A1"
+        android:strokeLineCap="round"
+        android:strokeWidth="5.36" />
+    <!-- The long hand -->
+    <path
+        android:pathData="M54,54L68.99,38.46"
+        android:strokeColor="#0D47A1"
+        android:strokeLineCap="round"
+        android:strokeWidth="5.96" />
+</vector>
