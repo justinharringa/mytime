@@ -301,11 +301,11 @@ class Node internal constructor(
 
     private fun gets(downAt: Long, vararg touches: Pair<Int, Long>) {
         val view = (node.root as ViewRootForTest).view
-        val x = node.positionInRoot.x + node.size.width / 2f
-        val y = node.positionInRoot.y + node.size.height / 2f
+        // The middle of what can be seen of it, where performClick() taps too
+        val middle = node.boundsInRoot.center
         screen.onTheMainThread {
             for ((action, at) in touches) {
-                val touch = MotionEvent.obtain(downAt, at, action, x, y, 0)
+                val touch = MotionEvent.obtain(downAt, at, action, middle.x, middle.y, 0)
                 touch.source = InputDevice.SOURCE_TOUCHSCREEN
                 view.dispatchTouchEvent(touch)
                 touch.recycle()
