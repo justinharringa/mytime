@@ -19,7 +19,7 @@ Under the list are four times to pick from, the time that is, and the **Check In
 
 - **Now** is what is picked when you open the app or come back to it. The time under it follows the clock.
 - **1 minute after** and **1 minute before** go by the clock too, and are for the check-in that is a minute off, or whose minute is taken: two check-ins cannot be saved in the same minute. Around midnight, that minute can be one of tomorrow or of yesterday.
-- **Custom** opens a time picker, on the time that is shown: a dial, or two fields to type in where you would rather or the screen has no room for the dial. **OK** picks the time, on the day the picker opened, and **Check In** then saves it. With the app open past midnight it stays on that day.
+- **Custom** opens a time picker, on the time that is shown: a dial, or two fields to type in where you would rather or the screen has no room for the dial. **OK** picks the time, one of today, and **Check In** then saves it. With the app open past midnight it stays on the day it was picked on.
 
 What you pick stays for as long as you stay in the app, also through a check-in, a rotation, and a visit to About or to a file picker.
 

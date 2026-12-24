@@ -1,5 +1,6 @@
 package com.harringa.mytime.ui
 
+import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.ZonedDateTime
@@ -46,7 +47,7 @@ sealed interface CheckInTime {
     }
 
     /**
-     * The time the user has set in the time picker, on the day they did. With the app open past
+     * The time the user has set in the time picker, with its day: see [confirmed]. With the app open past
      * midnight it stays on that day: on the new one it would be a time that is yet to come.
      */
     data class Custom(val picked: LocalDateTime) : CheckInTime {
@@ -67,6 +68,17 @@ sealed interface CheckInTime {
 
         /** What is picked until the user picks something else, so that a check-in is one tap. */
         val NOW: CheckInTime = FromNow(0)
+
+        /**
+         * The [time] that the user confirms at [now] in a picker that opened on [openedOn]. If
+         * midnight has passed since, it is one of the day that is over when it would still have
+         * to come on the new one.
+         */
+        @JvmStatic
+        fun confirmed(time: LocalTime, openedOn: LocalDate, now: ZonedDateTime): Custom {
+            val today = now.toLocalDate().atTime(time)
+            return Custom(if (today.isAfter(now.toLocalDateTime())) openedOn.atTime(time) else today)
+        }
 
         @JvmStatic
         fun fromSaved(saved: String): CheckInTime =

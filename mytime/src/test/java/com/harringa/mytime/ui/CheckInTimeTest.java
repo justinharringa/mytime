@@ -6,6 +6,7 @@ import static org.junit.Assert.assertTrue;
 import org.junit.Test;
 
 import java.time.Duration;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.ZoneId;
@@ -57,6 +58,26 @@ public class CheckInTimeTest {
         assertEquals("2026-01-05T23:30", at(custom, newYork(2026, 1, 6, 0, 10, 0)));
         // Also when it is yet to come, on the night that has 25 hours
         assertEquals("2026-11-01T07:30", at(custom("2026-11-01T07:30"), newYork(2026, 11, 1, 1, 30, 0)));
+    }
+
+    // OK in a picker that was opened before midnight. 23:30 is from before it, not a time that is
+    // a day away; 00:01 is the minute that has just been.
+    @Test
+    public void aTimeConfirmedAfterMidnightIsOfTheDayThatItIsNotAheadOn() {
+        final LocalDate monday = LocalDate.of(2026, 1, 5);
+        final ZonedDateTime tuesday = newYork(2026, 1, 6, 0, 2, 30);
+        assertEquals(custom("2026-01-05T23:30"), confirmed("23:30", monday, tuesday));
+        assertEquals(custom("2026-01-06T00:01"), confirmed("00:01", monday, tuesday));
+        assertEquals(custom("2026-01-06T00:02"), confirmed("00:02", monday, tuesday));
+
+        // On the day the picker opened, a time that is yet to come is today's all the same
+        final ZonedDateTime sameDay = newYork(2026, 1, 5, 9, 5, 0);
+        assertEquals(custom("2026-01-05T07:30"), confirmed("07:30", monday, sameDay));
+        assertEquals(custom("2026-01-05T17:30"), confirmed("17:30", monday, sameDay));
+    }
+
+    private static CheckInTime confirmed(String time, LocalDate openedOn, ZonedDateTime now) {
+        return CheckInTime.confirmed(LocalTime.parse(time), openedOn, now);
     }
 
     // The clocks go from 01:59 to 03:00. A check-in at 02:30 is saved as the moment that is

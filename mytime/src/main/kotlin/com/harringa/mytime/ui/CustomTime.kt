@@ -32,7 +32,6 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import java.time.LocalDate
-import java.time.LocalDateTime
 import java.time.LocalTime
 
 private const val DAY = "day"
@@ -52,14 +51,14 @@ private const val TYPED = "typed"
  * the app.
  */
 class CustomTime private constructor(
-    private val day: LocalDate,
+    val openedOn: LocalDate,
     internal val state: TimePickerState,
     typed: Boolean,
 ) {
 
-    /** Opens at [time] of [day], on a clock of 24 hours or of 12 with AM and PM. */
-    constructor(day: LocalDate, time: LocalTime, is24Hour: Boolean) :
-        this(day, TimePickerState(time.hour, time.minute, is24Hour), typed = false)
+    /** Opens on the day [openedOn] at [time], on a clock of 24 hours or of 12 with AM and PM. */
+    constructor(openedOn: LocalDate, time: LocalTime, is24Hour: Boolean) :
+        this(openedOn, TimePickerState(time.hour, time.minute, is24Hour), typed = false)
 
     /** Whether the user would rather type the time than set it on the dial. */
     internal var typed by mutableStateOf(typed)
@@ -73,15 +72,12 @@ class CustomTime private constructor(
     internal fun tooSoonToAnswer(): Boolean =
         SystemClock.uptimeMillis() - openedAt < ViewConfiguration.getDoubleTapTimeout()
 
-    /**
-     * The time it is set to, on the day it opened on, also when midnight has passed since. The
-     * last one there was, while what is typed is none.
-     */
-    val picked: LocalDateTime get() = day.atTime(state.hour, state.minute)
+    /** The time it is set to. The last one there was, while what is typed is none. */
+    val time: LocalTime get() = LocalTime.of(state.hour, state.minute)
 
     /** What [fromSaved] opens the same picker from. */
     fun toSaved() = Bundle().apply {
-        putString(DAY, day.toString())
+        putString(DAY, openedOn.toString())
         putInt(HOUR, state.hour)
         putInt(MINUTE, state.minute)
         // What is typed, which may be no time ("75"). The fields bring their text back by

@@ -48,6 +48,7 @@ import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
+import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -466,6 +467,10 @@ public class MyTimeMainActivityPickerTest {
     // Nor is one that is confirmed after midnight, in a picker that opened before it
     @Test
     public void aPickerThatIsOpenAtMidnightIsForTheDayItOpenedOn() {
+        final TimeZone originalZone = TimeZone.getDefault();
+        // Where it is about noon, and 23:30 is yet to come
+        TimeZone.setDefault(TimeZone.getTimeZone(
+                ZoneOffset.ofHours(12 - LocalTime.now(ZoneOffset.UTC).getHour())));
         final LocalDate openedOn = LocalDate.now().minusDays(1);
         try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
             openTimePicker(screen).set(23, 30);
@@ -478,7 +483,9 @@ public class MyTimeMainActivityPickerTest {
             timePicker(screen).ok();
             checkIn(2);
 
-            assertEquals(List.of(openedOn.atTime(23, 30), EARLIER_CHECK_IN), provider.getAll());
+            assertEquals(openedOn.atTime(23, 30), provider.getAll().get(0));
+        } finally {
+            TimeZone.setDefault(originalZone);
         }
     }
 

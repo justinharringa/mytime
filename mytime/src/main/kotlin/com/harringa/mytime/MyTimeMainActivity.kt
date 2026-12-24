@@ -380,7 +380,7 @@ class MyTimeMainActivity : ComponentActivity() {
     // The user has confirmed the time that is set in [custom]
     private fun pick(custom: CustomTime) {
         if (customTime === custom) {
-            checkInTime = CheckInTime.Custom(custom.picked)
+            checkInTime = CheckInTime.confirmed(custom.time, custom.openedOn, ZonedDateTime.now())
             close(custom)
         }
     }
