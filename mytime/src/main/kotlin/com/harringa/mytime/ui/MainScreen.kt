@@ -33,6 +33,8 @@ import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.foundation.text.modifiers.TextAutoSizeLayoutScope
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
@@ -73,11 +75,13 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalInputModeManager
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
@@ -96,9 +100,17 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
 import com.harringa.mytime.R
 import com.harringa.mytime.transfer.TransferOutcomes
@@ -342,7 +354,6 @@ private fun DayList(
  */
 @Composable
 private fun DayRow(day: Day, chosenByKeys: Boolean, onDelete: () -> Unit) {
-    val totalColors = LocalTotalColors.current
     val focusColor = MaterialTheme.colorScheme.primary
     val deleteLabel = stringResource(R.string.deleteCheckInTitle)
     // The row as it is now, for a press that began on an earlier one
@@ -411,40 +422,24 @@ private fun DayRow(day: Day, chosenByKeys: Boolean, onDelete: () -> Unit) {
             }
             .padding(dimensionResource(R.dimen.activity_horizontal_margin)),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        // The total goes under the date where there is no room for both on one line, as with large
+        // text. A date that is cut up to make room is hard to read.
+        FlowRow(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
             Text(
                 day.dateText,
                 modifier = Modifier
-                    .weight(1f)
+                    // At least this far from the total
+                    .padding(end = 4.dp)
                     .testTag(TestTags.DAY_DATE)
                     .semantics { hideFromAccessibility() },
+                maxLines = 1,
                 style = MaterialTheme.typography.titleMedium,
             )
-            Text(
-                day.total,
-                modifier = Modifier
-                    .testTag(TestTags.DAY_TOTAL)
-                    .semantics { hideFromAccessibility() },
-                color = if (day.reachedTarget) totalColors.reachedTarget else totalColors.belowTarget,
-                style = MaterialTheme.typography.bodyLarge,
-            )
-            // Colour is not the only sign of a total at the target: it also gets a check mark.
-            // Every row keeps the room for one, so the totals line up.
-            Spacer(Modifier.width(4.dp))
-            if (day.reachedTarget) {
-                Icon(
-                    painterResource(R.drawable.ic_check),
-                    // TalkBack says the total in words
-                    contentDescription = null,
-                    modifier = Modifier
-                        .size(CheckMarkSize)
-                        .testTag(TestTags.TARGET_REACHED)
-                        .semantics { hideFromAccessibility() },
-                    tint = totalColors.reachedTarget,
-                )
-            } else {
-                Spacer(Modifier.size(CheckMarkSize))
-            }
+            TotalOfTheDay(day)
         }
         Text(
             day.times,
@@ -454,6 +449,38 @@ private fun DayRow(day: Day, chosenByKeys: Boolean, onDelete: () -> Unit) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             style = MaterialTheme.typography.bodyMedium,
         )
+    }
+}
+
+@Composable
+private fun TotalOfTheDay(day: Day) {
+    val totalColors = LocalTotalColors.current
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            day.total,
+            modifier = Modifier
+                .testTag(TestTags.DAY_TOTAL)
+                .semantics { hideFromAccessibility() },
+            color = if (day.reachedTarget) totalColors.reachedTarget else totalColors.belowTarget,
+            style = MaterialTheme.typography.bodyLarge,
+        )
+        // Colour is not the only sign of a total at the target: it also gets a check mark.
+        // Every row keeps the room for one, so the totals line up.
+        Spacer(Modifier.width(4.dp))
+        if (day.reachedTarget) {
+            Icon(
+                painterResource(R.drawable.ic_check),
+                // TalkBack says the total in words
+                contentDescription = null,
+                modifier = Modifier
+                    .size(CheckMarkSize)
+                    .testTag(TestTags.TARGET_REACHED)
+                    .semantics { hideFromAccessibility() },
+                tint = totalColors.reachedTarget,
+            )
+        } else {
+            Spacer(Modifier.size(CheckMarkSize))
+        }
     }
 }
 
@@ -511,12 +538,7 @@ private fun CheckInBar(
             if (showsTheDay && !dayBesideTheTime) {
                 DayOfTheCheckIn(picked, now, onPick)
             }
-            Row(
-                Modifier.fillMaxWidth().padding(bottom = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                TimeOfTheCheckIn(at, anotherDay, Modifier.weight(1f))
+            TimeOfTheCheckIn(at, anotherDay) {
                 if (showsTheDay && dayBesideTheTime) {
                     DayOfTheCheckIn(picked, now, onPick)
                 }
@@ -646,10 +668,16 @@ private fun TimeOption(
     )
 }
 
-// The time that Check In saves, as the system's clock shows a time. TalkBack is told its day with
-// it if that is not today.
+// The time that Check In saves, as the system's clock shows a time, and the buttons for it.
+// TalkBack is told its day with it if that is not today.
+//
+// The time is on one line: on two, or without its AM or PM, it would be hard to read, or wrong.
+// With large text it gets smaller to stay beside the buttons, down to the size of the totals in
+// the list. Where that is not enough the buttons go under it, all of them, so that the one for the
+// day stays where it was tapped when the next day is shorter. In a window too low for that, the
+// time gets as small as it must.
 @Composable
-private fun TimeOfTheCheckIn(at: ZonedDateTime, anotherDay: Boolean, modifier: Modifier) {
+private fun TimeOfTheCheckIn(at: ZonedDateTime, anotherDay: Boolean, buttons: @Composable () -> Unit) {
     val context = LocalContext.current
     val shown = DateFormat.getTimeFormat(context)
         .format(Date.from(at.toInstant()))
@@ -658,13 +686,73 @@ private fun TimeOfTheCheckIn(at: ZonedDateTime, anotherDay: Boolean, modifier: M
     } else {
         stringResource(R.string.checkInTimeDescription, shown)
     }
-    Text(
-        shown,
-        modifier = modifier
-            .testTag(TestTags.CHECK_IN_TIME)
-            .semantics { contentDescription = spoken },
-        style = MaterialTheme.typography.headlineSmall,
-    )
+    val style = MaterialTheme.typography.headlineSmall.run {
+        copy(
+            // Its lines get lower with the text. The theme's height in sp stays, or even grows: Android
+            // makes large text grow less than small text.
+            lineHeight = (lineHeight.value / fontSize.value).em,
+            // As the screen, which autoSize does not see to: it goes by the language of the phone,
+            // and has "PM 10:30" at the right in Urdu
+            textDirection = when (LocalLayoutDirection.current) {
+                LayoutDirection.Ltr -> TextDirection.Ltr
+                LayoutDirection.Rtl -> TextDirection.Rtl
+            },
+        )
+    }
+    val measurer = rememberTextMeasurer()
+    val fullHeight = measurer.measure(shown, style, maxLines = 1, softWrap = false).size.height
+    val small = style.copy(fontSize = MaterialTheme.typography.bodyLarge.fontSize)
+    val smallWidth = measurer.measure(shown, small, maxLines = 1, softWrap = false).size.width
+    Layout(
+        content = {
+            Text(
+                shown,
+                modifier = Modifier
+                    .testTag(TestTags.CHECK_IN_TIME)
+                    .semantics { contentDescription = spoken },
+                autoSize = FullSizeOrSmaller(style.fontSize),
+                maxLines = 1,
+                style = style,
+            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                buttons()
+            }
+        },
+        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+    ) { (timeText, buttonRow), constraints ->
+        // First, so that Check In is there whatever the room
+        val row = buttonRow.measure(constraints.copy(minWidth = 0, minHeight = 0))
+        val besideRow = (constraints.maxWidth - row.width - 8.dp.roundToPx()).coerceAtLeast(0)
+        val under = smallWidth > besideRow && fullHeight + row.height <= constraints.maxHeight
+        val timeWidth = if (under) constraints.maxWidth else besideRow
+        val time = timeText.measure(
+            Constraints(minWidth = timeWidth, maxWidth = timeWidth, maxHeight = constraints.maxHeight),
+        )
+        val height = if (under) time.height + row.height else maxOf(time.height, row.height)
+        layout(constraints.maxWidth, height) {
+            val middle = Alignment.CenterVertically
+            time.placeRelative(0, if (under) 0 else middle.align(time.height, height))
+            row.placeRelative(
+                constraints.maxWidth - row.width,
+                if (under) time.height else middle.align(row.height, height),
+            )
+        }
+    }
+}
+
+// StepBased by itself can stop just short of the full size, as its steps begin at the smallest
+private data class FullSizeOrSmaller(private val full: TextUnit) : TextAutoSize {
+    private val smaller = TextAutoSize.StepBased(minFontSize = 4.sp, maxFontSize = full)
+
+    override fun TextAutoSizeLayoutScope.getFontSize(constraints: Constraints, text: AnnotatedString): TextUnit =
+        if (performLayout(constraints, text, full).hasVisualOverflow) {
+            with(smaller) { getFontSize(constraints, text) }
+        } else {
+            full
+        }
 }
 
 @Composable

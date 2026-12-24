@@ -40,6 +40,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.style.ResolvedTextDirection
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
 import androidx.test.platform.app.InstrumentationRegistry
 import com.harringa.mytime.MyTimeMainActivity
@@ -384,11 +385,21 @@ class Node internal constructor(
     /** How many lines its text takes. */
     fun lines(): Int = textLayout().lineCount
 
-    /** Whether not all of its text shows: a line is wider, or all are higher, than its place. */
+    /** How wide its widest line is, in pixels. */
+    fun textWidth(): Float = textLayout().run { (0 until lineCount).maxOf { getLineRight(it) - getLineLeft(it) } }
+
+    /** Whether it is laid out from right to left: it begins at the right, and "PM" is left of "10:30". */
+    fun isRightToLeft(): Boolean = textLayout().getParagraphDirection(0) == ResolvedTextDirection.Rtl
+
+    /**
+     * Whether not all of its text shows: a line is wider, or all are higher, than its place, or
+     * there was no line for the last words.
+     */
     fun isCutOff(): Boolean = textLayout().run {
         val place = node.boundsInRoot
         (0 until lineCount).any { isLineEllipsized(it) || getLineRight(it) - getLineLeft(it) > place.width + 1 } ||
-            multiParagraph.height > place.height + 1
+            multiParagraph.height > place.height + 1 ||
+            getLineEnd(lineCount - 1) < layoutInput.text.length
     }
 
     /** Whether a part of it does not show: it goes on outside its window, or what it is in. */
