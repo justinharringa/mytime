@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -33,6 +34,7 @@ import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
@@ -96,9 +98,11 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
 import com.harringa.mytime.R
 import com.harringa.mytime.transfer.TransferOutcomes
@@ -342,7 +346,6 @@ private fun DayList(
  */
 @Composable
 private fun DayRow(day: Day, chosenByKeys: Boolean, onDelete: () -> Unit) {
-    val totalColors = LocalTotalColors.current
     val focusColor = MaterialTheme.colorScheme.primary
     val deleteLabel = stringResource(R.string.deleteCheckInTitle)
     // The row as it is now, for a press that began on an earlier one
@@ -411,40 +414,24 @@ private fun DayRow(day: Day, chosenByKeys: Boolean, onDelete: () -> Unit) {
             }
             .padding(dimensionResource(R.dimen.activity_horizontal_margin)),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        // The total goes under the date where there is no room for both on one line, as with large
+        // text. A date that is cut up to make room is hard to read.
+        FlowRow(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
             Text(
                 day.dateText,
                 modifier = Modifier
-                    .weight(1f)
+                    // At least this far from the total
+                    .padding(end = 4.dp)
                     .testTag(TestTags.DAY_DATE)
                     .semantics { hideFromAccessibility() },
+                maxLines = 1,
                 style = MaterialTheme.typography.titleMedium,
             )
-            Text(
-                day.total,
-                modifier = Modifier
-                    .testTag(TestTags.DAY_TOTAL)
-                    .semantics { hideFromAccessibility() },
-                color = if (day.reachedTarget) totalColors.reachedTarget else totalColors.belowTarget,
-                style = MaterialTheme.typography.bodyLarge,
-            )
-            // Colour is not the only sign of a total at the target: it also gets a check mark.
-            // Every row keeps the room for one, so the totals line up.
-            Spacer(Modifier.width(4.dp))
-            if (day.reachedTarget) {
-                Icon(
-                    painterResource(R.drawable.ic_check),
-                    // TalkBack says the total in words
-                    contentDescription = null,
-                    modifier = Modifier
-                        .size(CheckMarkSize)
-                        .testTag(TestTags.TARGET_REACHED)
-                        .semantics { hideFromAccessibility() },
-                    tint = totalColors.reachedTarget,
-                )
-            } else {
-                Spacer(Modifier.size(CheckMarkSize))
-            }
+            TotalOfTheDay(day)
         }
         Text(
             day.times,
@@ -454,6 +441,40 @@ private fun DayRow(day: Day, chosenByKeys: Boolean, onDelete: () -> Unit) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             style = MaterialTheme.typography.bodyMedium,
         )
+    }
+}
+
+@Composable
+private fun TotalOfTheDay(day: Day) {
+    val totalColors = LocalTotalColors.current
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            day.total,
+            modifier = Modifier
+                // Goes on in a second line before it takes the room of the check mark
+                .weight(1f, fill = false)
+                .testTag(TestTags.DAY_TOTAL)
+                .semantics { hideFromAccessibility() },
+            color = if (day.reachedTarget) totalColors.reachedTarget else totalColors.belowTarget,
+            style = MaterialTheme.typography.bodyLarge,
+        )
+        // Colour is not the only sign of a total at the target: it also gets a check mark.
+        // Every row keeps the room for one, so the totals line up.
+        Spacer(Modifier.width(4.dp))
+        if (day.reachedTarget) {
+            Icon(
+                painterResource(R.drawable.ic_check),
+                // TalkBack says the total in words
+                contentDescription = null,
+                modifier = Modifier
+                    .size(CheckMarkSize)
+                    .testTag(TestTags.TARGET_REACHED)
+                    .semantics { hideFromAccessibility() },
+                tint = totalColors.reachedTarget,
+            )
+        } else {
+            Spacer(Modifier.size(CheckMarkSize))
+        }
     }
 }
 
@@ -511,10 +532,11 @@ private fun CheckInBar(
             if (showsTheDay && !dayBesideTheTime) {
                 DayOfTheCheckIn(picked, now, onPick)
             }
-            Row(
+            // The button goes under the time where the time would get too small beside it
+            FlowRow(
                 Modifier.fillMaxWidth().padding(bottom = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                itemVerticalAlignment = Alignment.CenterVertically,
             ) {
                 TimeOfTheCheckIn(at, anotherDay, Modifier.weight(1f))
                 if (showsTheDay && dayBesideTheTime) {
@@ -658,12 +680,22 @@ private fun TimeOfTheCheckIn(at: ZonedDateTime, anotherDay: Boolean, modifier: M
     } else {
         stringResource(R.string.checkInTimeDescription, shown)
     }
+    val style = MaterialTheme.typography.headlineSmall
+    // As small as it may get to stay beside the button: the size of the totals in the list
+    val small = style.copy(fontSize = MaterialTheme.typography.bodyLarge.fontSize)
+    val smallWidth = rememberTextMeasurer().measure(shown, small, maxLines = 1, softWrap = false).size.width
     Text(
         shown,
         modifier = modifier
+            .widthIn(min = with(LocalDensity.current) { smallWidth.toDp() })
             .testTag(TestTags.CHECK_IN_TIME)
             .semantics { contentDescription = spoken },
-        style = MaterialTheme.typography.headlineSmall,
+        // Smaller where there is too little room, as with large text: on two lines, or without its
+        // AM or PM, it would be hard to read, or wrong. The least is for a time that is too long
+        // for the whole width of the screen.
+        autoSize = TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = style.fontSize),
+        maxLines = 1,
+        style = style,
     )
 }
 

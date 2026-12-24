@@ -384,11 +384,18 @@ class Node internal constructor(
     /** How many lines its text takes. */
     fun lines(): Int = textLayout().lineCount
 
-    /** Whether not all of its text shows: a line is wider, or all are higher, than its place. */
+    /** How wide its widest line is, in pixels. */
+    fun textWidth(): Float = textLayout().run { (0 until lineCount).maxOf { getLineRight(it) - getLineLeft(it) } }
+
+    /**
+     * Whether not all of its text shows: a line is wider, or all are higher, than its place, or
+     * there was no line for the last words.
+     */
     fun isCutOff(): Boolean = textLayout().run {
         val place = node.boundsInRoot
         (0 until lineCount).any { isLineEllipsized(it) || getLineRight(it) - getLineLeft(it) > place.width + 1 } ||
-            multiParagraph.height > place.height + 1
+            multiParagraph.height > place.height + 1 ||
+            getLineEnd(lineCount - 1) < layoutInput.text.length
     }
 
     /** Whether a part of it does not show: it goes on outside its window, or what it is in. */
