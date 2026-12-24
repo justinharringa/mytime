@@ -771,6 +771,9 @@ public class ThemeTest {
                         assertEquals(what, 1, date.lines());
                         assertFalse(what, date.isCutOff());
                         assertFalse(what, total.isCutOff());
+                        assertEquals(what, 1, total.lines());
+                        assertEquals(what, total.text().equals("08h 30m") ? 1 : 0,
+                                row.tagged(TestTags.TARGET_REACHED).size());
                         final int[] dateAt = date.bounds();
                         final int[] totalAt = total.bounds();
                         // Beside each other and apart, or the total on the next line, under the date
@@ -798,6 +801,7 @@ public class ThemeTest {
                     final int[] date = row.tagged(TestTags.DAY_DATE).get(0).bounds();
                     final int[] total = row.tagged(TestTags.DAY_TOTAL).get(0).bounds();
                     assertTrue("at " + scale, date[2] < total[0] && date[1] < total[3] && total[1] < date[3]);
+                    assertEquals("at " + scale, date[1] + date[3], total[1] + total[3], 2);
                     ends.add(total[2]);
                 }
                 assertEquals("at " + scale, 1, ends.size());
@@ -807,6 +811,7 @@ public class ThemeTest {
 
     // It gets smaller where the button leaves it little room, but not smaller than the totals in
     // the list (16sp, of 24): there the button goes under it. It never loses its AM or PM.
+    // Android makes large text grow less, so at 150% and 200% those two are closer to each other.
     @Test
     public void theTimeOfTheCheckInIsOnOneLineWhateverTheRoom() {
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
@@ -816,7 +821,11 @@ public class ThemeTest {
                 for (float scale : TEXT_SCALES) {
                     show(scenario, language + "-w900dp-h900dp-port", scale);
                     final float full = screen.tagged(TestTags.CHECK_IN_TIME).textWidth();
-                    for (String size : NARROW_SCREENS) {
+                    final float smallest = scale == 1f ? 0.66f : 0.77f;
+                    final List<String> sizes = new ArrayList<>(NARROW_SCREENS);
+                    // Here "10:30 PM" at 200% would fit beside the button if it were a little smaller still
+                    sizes.add("w304dp-h653dp-port");
+                    for (String size : sizes) {
                         show(scenario, language + "-" + size, scale);
                         final Node time = screen.tagged(TestTags.CHECK_IN_TIME);
                         final Node button = screen.button("Check In");
@@ -824,8 +833,17 @@ public class ThemeTest {
                                 + time.textWidth() / full + " of its size";
                         assertEquals(what, 1, time.lines());
                         assertFalse(what, time.isCutOff());
-                        assertTrue(what, time.textWidth() / full > 0.65);
-                        assertFalse(what, overlap(time.bounds(), button.bounds()));
+                        assertTrue(what, time.text().endsWith(language.equals("en-rUS") ? "PM" : "pasdites"));
+                        assertTrue(what, time.textWidth() / full >= smallest);
+                        final int[] timeAt = time.bounds();
+                        final int[] buttonAt = button.bounds();
+                        assertEquals(what, screen.tagged(TestTags.CHECK_IN_BAR).bounds()[2] - 16 * density(), buttonAt[2], 1);
+                        if (buttonAt[1] < timeAt[3]) {
+                            assertTrue(what, timeAt[2] + 8 * density() <= buttonAt[0]);
+                            assertEquals(what, timeAt[1] + timeAt[3], buttonAt[1] + buttonAt[3], 2);
+                        } else if (timeAt[2] - timeAt[0] > full + 1) {
+                            assertEquals(what, full, time.textWidth(), 1);
+                        }
                         assertFalse(what, button.isPartlyHidden());
                         assertTrue(what, screen.tagged(TestTags.CHECK_IN_LIST).height() >= 48 * density());
                     }
@@ -847,6 +865,7 @@ public class ThemeTest {
                 show(scenario, language + "-w270dp-h653dp-port", 2f);
                 final Node time = screen.tagged(TestTags.CHECK_IN_TIME);
                 final String what = time.text() + ": " + time.textWidth() / full + " of its size";
+                assertEquals(what, 1, time.lines());
                 assertTrue(what, time.textWidth() < full);
                 assertFalse(what, time.isCutOff());
                 assertTrue(what, screen.button("Check In").bounds()[1] < time.bounds()[3]);
