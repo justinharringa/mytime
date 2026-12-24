@@ -14,6 +14,7 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.annotation.Config;
+import org.robolectric.util.ReflectionHelpers;
 
 /**
  * The launcher icon is adaptive, so a launcher gives it its own shape, and has a monochrome
@@ -28,6 +29,13 @@ public class LauncherIconTest {
     @Test
     public void theAppsIconIsTheAdaptiveOne() {
         assertEquals(R.mipmap.ic_launcher, application.getApplicationInfo().icon);
+    }
+
+    // ApplicationInfo keeps android:roundIcon in a field that is not part of the SDK
+    @Test
+    public void theAppsRoundIconIsDeclared() {
+        final int declared = ReflectionHelpers.getField(application.getApplicationInfo(), "roundIconRes");
+        assertEquals(R.mipmap.ic_launcher_round, declared);
     }
 
     @Test
