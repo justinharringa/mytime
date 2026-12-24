@@ -37,7 +37,6 @@ import com.harringa.mytime.view.listedTime
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZonedDateTime
-import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -82,11 +81,7 @@ private val databaseDispatcher = Dispatchers.IO.limitedParallelism(1)
 // then. So does a delete the user has confirmed.
 private val saveScope = CoroutineScope(SupervisorJob() + databaseDispatcher)
 
-// The custom time that the last check-in was for, once Check In is tapped: until the user picks
-// anything else, or it turns out that nothing was saved. The time that the user sets next is for
-// another check-in then. As long-lived as the save, which can take a while: the time picker can
-// open in the meantime, or the phone be turned.
-private val usedPick = AtomicReference<CheckInTime.Custom?>()
+private val usedPicks = UsedPicks()
 
 // For reading and writing the documents of an export or import, which may be on a network
 // drive and take their time: not something to make the database thread, and with it the next
@@ -388,13 +383,13 @@ class MyTimeMainActivity : ComponentActivity() {
 
     private fun pick(time: CheckInTime) {
         checkInTime = time
-        usedPick.set(null)
+        usedPicks.forgetTheLast()
     }
 
     // The user has confirmed the time that is set in [custom]
     private fun pick(custom: CustomTime) {
         if (customTime === custom) {
-            pick(custom.picked(ZonedDateTime.now(), usedPick.get()))
+            pick(custom.picked(ZonedDateTime.now(), usedPicks::contains))
             close(custom)
         }
     }
@@ -441,11 +436,9 @@ class MyTimeMainActivity : ComponentActivity() {
         val picked = checkInTime
         val newTime = picked.at(ZonedDateTime.now())
 
-        // What is picked stays, for another tap
-        val used = picked as? CheckInTime.Custom
-        val before = usedPick.getAndSet(used)
-        // Not saved: not used, unless an earlier tap has done that
-        val notSaved = { usedPick.compareAndSet(used, before.takeIf { it == used }) }
+        // It stays picked, for another tap
+        val custom = picked as? CheckInTime.Custom
+        custom?.let(usedPicks::saveBegins)
 
         Log.d(TAG, "Saving $newTime")
 
@@ -457,16 +450,13 @@ class MyTimeMainActivity : ComponentActivity() {
         saveScope.launch {
             saved.complete(
                 try {
-                    provider.saveCheckIn(newTime.toInstant()).also { isNew ->
-                        if (!isNew) {
-                            notSaved()
-                        }
-                    }
+                    provider.saveCheckIn(newTime.toInstant())
+                        .also { isSaved -> custom?.let { usedPicks.saveEnds(it, isSaved) } }
                 } catch (e: SQLiteException) {
                     // A full disk, say. Nothing was saved, and the user must hear of it: also
                     // when this activity is gone by now, so not from the code below.
                     Log.e(TAG, "Could not save the check-in", e.withoutMessages())
-                    notSaved()
+                    custom?.let { usedPicks.saveEnds(it, isSaved = false) }
                     outcomes.add(TransferOutcome.CheckInNotSaved(newTime.toLocalDateTime()))
                     null
                 },

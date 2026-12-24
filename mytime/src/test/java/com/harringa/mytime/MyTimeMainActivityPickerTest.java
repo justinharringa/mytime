@@ -1014,8 +1014,10 @@ public class MyTimeMainActivityPickerTest {
                 try {
                     screen.button("Check In").click();
                     if (rotated) {
+                        // Where Check In can be tapped again
                         scenario.recreate();
                         settle();
+                        screen.button("Check In").click();
                     }
                     openTimePicker(screen).set(17, 1);
                 } finally {

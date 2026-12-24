@@ -106,11 +106,12 @@ class CustomTime private constructor(
     /**
      * What the user picks with OK at [now].
      *
-     * @param used the pick that there is a check-in for, if any. If this opened with it, the user
-     * sets the time of another check-in, also if it is the same time, and its day is guessed anew.
+     * @param isUsed whether there is a check-in for a pick already. If this opened with such a one,
+     * the user sets the time of another check-in, also if it is the same time, and its day is
+     * guessed anew.
      */
-    fun picked(now: ZonedDateTime, used: CheckInTime.Custom?): CheckInTime.Custom =
-        if (openedWith == used) {
+    fun picked(now: ZonedDateTime, isUsed: (CheckInTime.Custom) -> Boolean): CheckInTime.Custom =
+        if (isUsed(openedWith)) {
             CheckInTime.confirmed(time, openedOn, now)
         } else {
             openedWith.changedTo(time, openedOn, now)
