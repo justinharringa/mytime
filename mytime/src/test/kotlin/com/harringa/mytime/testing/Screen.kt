@@ -1,6 +1,7 @@
 package com.harringa.mytime.testing
 
 import android.app.Dialog
+import android.graphics.Bitmap
 import android.os.SystemClock
 import android.view.InputDevice
 import android.view.KeyEvent
@@ -51,6 +52,7 @@ import org.junit.runners.model.Statement
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.shadows.ShadowDialog
 import org.robolectric.util.ReflectionHelpers
+import java.io.File
 
 // Longer than a keyboard waits before it repeats a key that is held down
 private const val HOLD_MILLIS = 700L
@@ -187,6 +189,24 @@ class Screen : TestRule {
 
     /** Lets Compose draw whatever has changed. */
     fun settle() = compose.waitForIdle()
+
+    /**
+     * Saves a picture of every window that is open, the screen first and what is over it after
+     * that, and returns the files: `mytime/build/pictures/[name]-1.png`, and so on. For whoever
+     * wants to see what a test only checks: `.claude/skills/verify/SKILL.md` says how. Needs
+     * Robolectric's native graphics, and Android 9 or later for a dialog.
+     */
+    fun savePictures(name: String): List<File> {
+        settle()
+        val windows = compose.onAllNodes(isRoot())
+        return List(windows.fetchSemanticsNodes().size) { index ->
+            File("build/pictures/$name-${index + 1}.png").also { file ->
+                file.parentFile!!.mkdirs()
+                val picture = windows[index].captureToImage().asAndroidBitmap()
+                file.outputStream().use { check(picture.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+            }
+        }
+    }
 
     /** Lets [millis] pass on the clock that Compose tells the time of a gesture by. */
     internal fun advanceBy(millis: Long) {
