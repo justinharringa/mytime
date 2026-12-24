@@ -427,6 +427,12 @@ class MyTimeMainActivity : ComponentActivity() {
         val picked = checkInTime
         val newTime = picked.at(ZonedDateTime.now())
 
+        // What is picked stays, but the next time that the user sets is for another check-in.
+        // From this moment on, not once it is saved: that can take a while, and the time picker
+        // can open in the meantime, or the phone be turned.
+        val used = if (picked is CheckInTime.Custom) picked.copy(day = CheckInTime.Custom.DayIs.USED) else picked
+        checkInTime = used
+
         Log.d(TAG, "Saving $newTime")
 
         // Whether it was saved (false for a duplicate), or null if the database refused it
@@ -451,10 +457,9 @@ class MyTimeMainActivity : ComponentActivity() {
         // Cancelled with the activity, so nothing below touches a destroyed activity
         lifecycleScope.launch {
             val wasSaved = saved.await()
-            // What is picked stays, but the next time that the user sets is for another check-in.
-            // Not if something else was picked in the meantime.
-            if (wasSaved == true && picked is CheckInTime.Custom && checkInTime == picked) {
-                checkInTime = picked.copy(day = CheckInTime.Custom.DayIs.USED)
+            // There is no check-in for it after all
+            if (wasSaved != true && checkInTime == used) {
+                checkInTime = picked
             }
             if (wasSaved == false) {
                 Toast.makeText(

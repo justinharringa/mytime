@@ -403,6 +403,28 @@ public class MyTimeMainActivityDeleteTest {
         }
     }
 
+    // The clock has 01:30 twice that night, an hour apart. The question says which one it is
+    // about: there is no way back from the wrong one.
+    @Test
+    public void ofTwoTimesThatTheClockShowsTwiceTheQuestionSaysWhichItIs() {
+        final Instant first = moment(LocalDateTime.of(2026, 11, 1, 1, 30));
+        final Instant second = first.plusSeconds(60 * 60);
+        assertEquals(3, provider.saveCheckIns(List.of(first, second, second.plusSeconds(60 * 60))));
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            waitForListRows(1);
+            screen.row("11/01/26").longPress();
+            assertEquals(List.of("01:30 EDT", "01:30 EST", "02:30"), textsOf(showingDialog().choices()));
+
+            showingDialog().choices().get(1).click();
+            assertEquals("Delete the 01:30 EST check-in on Sunday, November 1, 2026? This cannot be undone.",
+                    showingDialog().text());
+            answer("Delete");
+
+            waitUntil("the list to show one 01:30", () -> "01:30  02:30".equals(shownTimes("11/01/26")));
+            assertEquals(List.of(second.plusSeconds(60 * 60), first), provider.getAllInstants());
+        }
+    }
+
     // ---- Without a long press ----
 
     // What TalkBack's actions menu offers for a row
@@ -1379,7 +1401,7 @@ public class MyTimeMainActivityDeleteTest {
      * Gives the app's one database thread something to do that does not end until the latch
      * this returns is counted down. The dispatcher is found by its name in MyTimeMainActivity.kt.
      */
-    private static CountDownLatch occupyTheDatabaseThread() throws Exception {
+    static CountDownLatch occupyTheDatabaseThread() throws Exception {
         final Field field = Class.forName("com.harringa.mytime.MyTimeMainActivityKt")
                 .getDeclaredField("databaseDispatcher");
         field.setAccessible(true);

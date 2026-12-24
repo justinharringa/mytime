@@ -65,6 +65,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.TimeZone;
+import java.util.concurrent.CountDownLatch;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -950,6 +951,34 @@ public class MyTimeMainActivityPickerTest {
             assertEquals("Today", day().text());
             checkIn(3);
             assertEquals(today.atTime(17, 0), provider.getAll().get(0));
+        }
+    }
+
+    // The save takes a while, behind an import say. The time that the user sets in the meantime
+    // is for the next check-in already, and so it is after a rotation.
+    @Test
+    public void theNextPickIsGuessedAnewAlsoWhileTheCheckInIsStillBeingSaved() throws Exception {
+        clock.moveToWhereItIs(LocalTime.of(17, 5));
+        for (boolean rotated : new boolean[] {false, true}) {
+            try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
+                pickTime(screen, 17, 0);
+                day().click();
+                final CountDownLatch otherWork = MyTimeMainActivityDeleteTest.occupyTheDatabaseThread();
+                try {
+                    screen.button("Check In").click();
+                    if (rotated) {
+                        scenario.recreate();
+                        settle();
+                    }
+                    openTimePicker(screen).set(9, 0);
+                } finally {
+                    otherWork.countDown();
+                }
+                waitUntil("the check-in to be saved", () -> provider.getAll().size() == 2);
+                timePicker(screen).ok();
+                assertEquals("rotated: " + rotated, "Today", day().text());
+            }
+            assertTrue(provider.deleteCheckIn(provider.getAllSaved().get(0).getId()));
         }
     }
 

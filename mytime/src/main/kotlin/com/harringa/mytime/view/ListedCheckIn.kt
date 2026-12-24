@@ -18,9 +18,18 @@ data class ListedCheckIn(val id: Long, val moment: ZonedDateTime) {
     val dateTime: LocalDateTime
         get() = moment.toLocalDateTime()
 
-    /** Its time as the list shows it: 09:00. */
-    val time: String
-        get() = dateTime.listedTime()
+    /**
+     * Its time as the list shows it, 09:00. When the clocks go back they show an hour twice: a
+     * time in it has its time zone with it, 01:30 EDT and 01:30 EST, to tell the two apart.
+     */
+    fun time(resources: Resources): String {
+        val isShownTwice = moment.withEarlierOffsetAtOverlap() != moment.withLaterOffsetAtOverlap()
+        return if (isShownTwice) {
+            moment.format(TIME_AND_ZONE.withLocale(resources.configuration.locales[0]))
+        } else {
+            dateTime.listedTime()
+        }
+    }
 }
 
 /**
@@ -32,6 +41,7 @@ fun List<ListedCheckIn>.earliestFirst(): List<ListedCheckIn> =
     sortedWith(compareBy({ it.moment.toInstant() }, ListedCheckIn::id))
 
 private val LISTED_TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
+private val TIME_AND_ZONE: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm z")
 
 /** The time of a check-in as the list shows it, 09:00: by the minute, whatever its seconds. */
 fun LocalDateTime.listedTime(): String = format(LISTED_TIME)

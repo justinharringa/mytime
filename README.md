@@ -23,7 +23,7 @@ Under the list are four times to pick from, the time that is, and the **Check In
 
 A time that is not today's is shown with its day.
 
-When the clocks go back, they show an hour twice. A check-in is saved at the moment it is for, so the two are an hour apart and a day's total is the time that passed. A **Custom** time in that hour is the one of the two that is nearest to now.
+When the clocks go back, they show an hour twice. A check-in is saved at the moment it is for, so the two are an hour apart and a day's total is the time that passed. A **Custom** time in that hour is the one of the two that is nearest to now. The question before a delete says which of the two it is about: 01:30 EDT or 01:30 EST.
 
 What you pick stays for as long as you stay in the app, also through a check-in, a rotation, and a visit to About or to a file picker.
 
