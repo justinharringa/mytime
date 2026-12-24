@@ -10,11 +10,7 @@ import static org.junit.Assert.assertTrue;
 import android.app.Activity;
 import android.app.Application;
 import android.graphics.Color;
-import android.graphics.Insets;
-import android.graphics.Rect;
 import android.os.Build;
-import android.view.View;
-import android.view.WindowInsets;
 
 import androidx.core.graphics.ColorUtils;
 import androidx.core.view.WindowInsetsControllerCompat;
@@ -26,6 +22,7 @@ import com.harringa.mytime.testing.Message;
 import com.harringa.mytime.testing.Node;
 import com.harringa.mytime.testing.ResetCheckInContentProviderRule;
 import com.harringa.mytime.testing.Screen;
+import com.harringa.mytime.testing.SystemInsets;
 import com.harringa.mytime.testing.ThemeColors;
 import com.harringa.mytime.testing.Themes;
 import com.harringa.mytime.transfer.TransferOutcome;
@@ -40,7 +37,6 @@ import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
 import org.robolectric.annotation.GraphicsMode;
-import org.robolectric.util.ReflectionHelpers;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -862,43 +858,11 @@ public class ThemeTest {
     }
 
     /** @param cutoutAtTheStart the width of a display cutout at the left. Android 11 and later. */
-    @SuppressWarnings("deprecation") // replaceSystemWindowInsets: what there is before API 30
     private <A extends Activity> int giveSystemBars(
             ActivityScenario<A> scenario, int statusBar, int navigationBar, int cutoutAtTheStart) {
         final int[] windowHeight = new int[1];
-        scenario.onActivity(activity -> {
-            View decor = activity.getWindow().getDecorView();
-            WindowInsets insets;
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                insets = new WindowInsets.Builder()
-                        .setInsets(WindowInsets.Type.statusBars(), Insets.of(0, statusBar, 0, 0))
-                        .setInsets(WindowInsets.Type.navigationBars(), Insets.of(0, 0, 0, navigationBar))
-                        .setInsets(WindowInsets.Type.displayCutout(), Insets.of(cutoutAtTheStart, 0, 0, 0))
-                        .build();
-            } else {
-                assertEquals(0, cutoutAtTheStart);
-                // Before Android 11, a bar is what is in the insets and also in the window's
-                // "stable" insets: what is only in the first is the keyboard. A view cannot be
-                // handed the second, so the window is told.
-                Object window = ReflectionHelpers.callInstanceMethod(decor, "getViewRootImpl");
-                Object attachInfo = ReflectionHelpers.getField(decor, "mAttachInfo");
-                for (Rect stable : List.of(
-                        ReflectionHelpers.<Rect>getField(attachInfo, "mStableInsets"),
-                        ReflectionHelpers.<Rect>getField(window, "mPendingStableInsets"),
-                        ReflectionHelpers.<Rect>getField(window, "mDispatchStableInsets"))) {
-                    stable.set(0, statusBar, 0, navigationBar);
-                }
-                ReflectionHelpers.setField(window, "mLastWindowInsets", null);
-                insets = decor.getRootWindowInsets()
-                        .replaceSystemWindowInsets(0, statusBar, 0, navigationBar);
-            }
-            assertTrue("the window was not laid out", decor.getWidth() > 0 && decor.getHeight() > 0);
-            // Whenever the window hands out insets, which under Robolectric are none: these
-            decor.setOnApplyWindowInsetsListener((view, none) -> view.onApplyWindowInsets(insets));
-            decor.requestApplyInsets();
-            decor.dispatchApplyWindowInsets(insets);
-            windowHeight[0] = decor.getHeight();
-        });
+        scenario.onActivity(activity -> windowHeight[0] = SystemInsets.give(
+                activity.getWindow(), statusBar, navigationBar, cutoutAtTheStart, 0));
         screen.settle();
         return windowHeight[0];
     }

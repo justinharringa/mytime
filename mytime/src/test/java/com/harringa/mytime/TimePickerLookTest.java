@@ -1,17 +1,22 @@
 package com.harringa.mytime;
 
 import static com.harringa.mytime.ThemeTest.assertReadable;
+import static com.harringa.mytime.testing.TimePickerDialogKt.checkInTime;
 import static com.harringa.mytime.testing.TimePickerDialogKt.openTimePicker;
+import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertTrue;
+
+import android.view.WindowManager;
 
 import androidx.test.core.app.ActivityScenario;
 
 import com.harringa.mytime.testing.Node;
 import com.harringa.mytime.testing.ResetCheckInContentProviderRule;
 import com.harringa.mytime.testing.Screen;
+import com.harringa.mytime.testing.SystemInsets;
 import com.harringa.mytime.testing.Themes;
 import com.harringa.mytime.testing.TimePickerDialog;
 
@@ -108,6 +113,126 @@ public class TimePickerLookTest {
                 }
             }
         }
+    }
+
+    // ---- With the keyboard over it ----
+
+    // The keyboard opens with the fields, and takes more than half of a phone that is held
+    // sideways. The field that is typed in and OK are both above it.
+    @Test
+    public void theFieldAndOkAreAboveTheKeyboardOnAPhoneOnItsSide() {
+        for (String size : List.of("w800dp-h360dp-land-mdpi", "w640dp-h360dp-land-mdpi", "w569dp-h320dp-land-mdpi")) {
+            RuntimeEnvironment.setQualifiers(size);
+            try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
+                final TimePickerDialog picker = openTheFields();
+                final int keyboard = size.contains("h320dp") ? 176 : 200;
+
+                final int height = SystemInsets.give(picker.window(), 24, 0, 0, keyboard);
+                screen.settle();
+
+                assertAbove(size, picker.hourField(), 24, height - keyboard);
+                assertAbove(size, picker.okButton(), 24, height - keyboard);
+                picker.typeHour("07");
+                picker.typeMinute("45");
+                assertAbove(size, picker.minuteField(), 24, height - keyboard);
+                assertAbove(size, picker.okButton(), 24, height - keyboard);
+                picker.ok();
+                assertFalse(picker.isShowing());
+                assertEquals(45, checkInTime(screen).getMinute());
+            }
+        }
+    }
+
+    // Upright there is room for all of it above the keyboard, and for Cancel and the way back to
+    // the dial too
+    @Test
+    public void allOfItIsAboveTheKeyboardOnAPhoneThatIsUpright() {
+        for (String size : List.of("w411dp-h891dp-port-mdpi", "w360dp-h640dp-port-mdpi")) {
+            RuntimeEnvironment.setQualifiers(size);
+            try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
+                final TimePickerDialog picker = openTheFields();
+
+                final int height = SystemInsets.give(picker.window(), 24, 48, 0, 300);
+                screen.settle();
+
+                for (Node button : picker.buttons()) {
+                    assertAbove(size, button, 24, height - 300);
+                }
+                assertTrue(picker.canSwitch());
+            }
+        }
+    }
+
+    // A split screen or large text may leave no room for all of it at once. It scrolls then, and
+    // nothing in it is out of reach.
+    @Test
+    public void whatHasNoRoomAboveTheKeyboardIsScrolledTo() {
+        RuntimeEnvironment.setQualifiers("w320dp-h420dp-port-mdpi");
+        RuntimeEnvironment.setFontScale(2f);
+        try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
+            final TimePickerDialog picker = openTheFields();
+            final int height = SystemInsets.give(picker.window(), 24, 48, 0, 250);
+            screen.settle();
+            assertAbove("the field", picker.hourField(), 24, height - 250);
+
+            for (Node button : List.of(picker.cancelButton(), picker.okButton())) {
+                button.scrollIntoView();
+                assertAbove(button.text(), button, 24, height - 250);
+            }
+            picker.ok();
+            assertFalse(picker.isShowing());
+        }
+    }
+
+    // It ends above the navigation bar, and goes back to the middle when the keyboard goes
+    @Test
+    public void thePickerIsWhereItWasWhenTheKeyboardIsGone() {
+        RuntimeEnvironment.setQualifiers("w800dp-h360dp-land-mdpi");
+        try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
+            final TimePickerDialog picker = openTheFields();
+            SystemInsets.give(picker.window(), 24, 48, 0, 0);
+            screen.settle();
+            final int[] before = picker.okButton().bounds();
+
+            SystemInsets.give(picker.window(), 24, 48, 0, 200);
+            screen.settle();
+            assertTrue(picker.okButton().bounds()[3] < before[3]);
+            SystemInsets.give(picker.window(), 24, 48, 0, 0);
+            screen.settle();
+
+            assertArrayEquals(before, picker.okButton().bounds());
+        }
+    }
+
+    // Before Android 11 a window is only told of the keyboard if it asks to be resized for it
+    @Test
+    @Config(sdk = 28)
+    public void thePickerAsksToBeToldOfTheKeyboard() {
+        try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
+            assertEquals(
+                    WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE,
+                    openTheFields().window().getAttributes().softInputMode
+                            & WindowManager.LayoutParams.SOFT_INPUT_MASK_ADJUST);
+        }
+    }
+
+    private ActivityScenario<MyTimeMainActivity> launch() {
+        return ActivityScenario.launch(MyTimeMainActivity.class);
+    }
+
+    private TimePickerDialog openTheFields() {
+        final TimePickerDialog picker = openTimePicker(screen);
+        if (picker.showsTheDial()) {
+            picker.switchToTyping();
+        }
+        return picker;
+    }
+
+    private static void assertAbove(String what, Node node, int top, int bottom) {
+        final int[] bounds = node.bounds();
+        assertFalse(what + ": " + Arrays.toString(bounds) + " is partly hidden", node.isPartlyHidden());
+        assertTrue(what + ": " + Arrays.toString(bounds) + " is not between " + top + " and " + bottom,
+                bounds[1] >= top && bounds[3] <= bottom);
     }
 
     // ---- And can be read ----

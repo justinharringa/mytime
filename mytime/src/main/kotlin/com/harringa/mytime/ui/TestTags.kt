@@ -12,6 +12,7 @@ object TestTags {
     const val CHECK_IN_BAR = "checkInBar"
     const val CHECK_IN_OPTIONS = "checkInOptions"
     const val CHECK_IN_TIME = "checkInTime"
+    const val CHECK_IN_DATE = "checkInDate"
     const val MESSAGE_TITLE = "messageTitle"
     const val MESSAGE_TEXT = "messageText"
     const val DELETE_CHOICE = "deleteChoice"

@@ -3,9 +3,17 @@ package com.harringa.mytime.ui
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.ViewConfiguration
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.wrapContentSize
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -25,6 +33,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -65,7 +74,12 @@ class CustomTime private constructor(
 
     /** Opens on the day [openedOn] at [time], on a clock of 24 hours or of 12 with AM and PM. */
     constructor(openedOn: LocalDate, time: LocalTime, is24Hour: Boolean) :
-        this(UUID.randomUUID().toString(), openedOn, TimePickerState(time.hour, time.minute, is24Hour), typed = false)
+        this(
+            id = UUID.randomUUID().toString(),
+            openedOn = openedOn,
+            state = TimePickerState(time.hour, time.minute, is24Hour),
+            typed = false,
+        )
 
     /** Whether the user would rather type the time than set it on the dial. */
     internal var typed by mutableStateOf(typed)
@@ -135,16 +149,38 @@ class CustomTime private constructor(
  */
 @Composable
 internal fun CustomTimeDialog(custom: CustomTime, onPick: () -> Unit, onClose: () -> Unit) {
-    val dial = dialFor(roomForADialog())
+    val room = roomForADialog()
+    val dial = dialFor(room)
     val mode =
         if (dial == null || custom.typed) TimePickerDisplayMode.Input else TimePickerDisplayMode.Picker
+    // By the size of the screen and not by whether the keyboard is there: a field that moves to
+    // another place in the dialog loses the focus, and the keyboard with it
+    val buttonsBesideTheFields = mode == TimePickerDisplayMode.Input &&
+        room.height < RoomForTheFieldsAndAKeyboard.height && room.width >= RoomForTheFieldsAndAKeyboard.width
+    val cancel = @Composable {
+        TextButton(onClick = onClose) { Text(stringResource(android.R.string.cancel)) }
+    }
+    val ok = @Composable {
+        // While "75" is typed the picker's time is still the last one there was, which nothing
+        // on the screen shows
+        TextButton(onClick = onPick, enabled = custom.state.isInputValid) {
+            Text(stringResource(android.R.string.ok))
+        }
+    }
     TimePickerDialog(
         onDismissRequest = onClose,
         // The picker opens under the finger that tapped Custom, and the second tap of a double
         // tap there is on what the picker has in that place
-        modifier = Modifier.ignoringTouchesThatBeginWhile(custom::tooSoonToAnswer),
-        // A tap beside the dial must not throw away the time that has been set so far
-        properties = DialogProperties(dismissOnClickOutside = false, usePlatformDefaultWidth = false),
+        modifier = Modifier
+            .ignoringTouchesThatBeginWhile(custom::tooSoonToAnswer)
+            .inTheRoomAboveTheKeyboard(scrolls = mode == TimePickerDisplayMode.Input),
+        properties = DialogProperties(
+            // A tap beside the dial must not throw away the time that has been set so far
+            dismissOnClickOutside = false,
+            usePlatformDefaultWidth = false,
+            // The window is the whole screen, and is told of the keyboard
+            decorFitsSystemWindows = false,
+        ),
         title = { TimePickerDialogDefaults.Title(mode) },
         modeToggleButton = {
             if (dial != null) {
@@ -154,16 +190,8 @@ internal fun CustomTimeDialog(custom: CustomTime, onPick: () -> Unit, onClose: (
                 )
             }
         },
-        dismissButton = {
-            TextButton(onClick = onClose) { Text(stringResource(android.R.string.cancel)) }
-        },
-        confirmButton = {
-            // While "75" is typed the picker's time is still the last one there was, which
-            // nothing on the screen shows
-            TextButton(onClick = onPick, enabled = custom.state.isInputValid) {
-                Text(stringResource(android.R.string.ok))
-            }
-        },
+        dismissButton = if (buttonsBesideTheFields) null else cancel,
+        confirmButton = if (buttonsBesideTheFields) ({}) else ok,
     ) {
         if (dial != null && mode == TimePickerDisplayMode.Picker) {
             // The dial cannot show what is not a time, and shows the last one there was. That is
@@ -177,9 +205,38 @@ internal fun CustomTimeDialog(custom: CustomTime, onPick: () -> Unit, onClose: (
         } else {
             // Fields of their own after each time on the dial. A rotation brings back the text of
             // the ones there were, which is not the time any more that the dial was set to since.
-            key(custom.timesOnTheDial) { TimeInput(custom.state) }
+            key(custom.timesOnTheDial) {
+                if (buttonsBesideTheFields) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                        TimeInput(custom.state)
+                        Column(horizontalAlignment = Alignment.End) {
+                            ok()
+                            cancel()
+                        }
+                    }
+                } else {
+                    TimeInput(custom.state)
+                }
+            }
         }
     }
+}
+
+/**
+ * Puts the dialog in the middle of what the system bars, a display cutout and the keyboard leave
+ * of the window. Material's dialog makes no room for the keyboard, which covered OK.
+ *
+ * @param scrolls whether what still has no room can be scrolled to. The dial is only shown where
+ * there is room for it, and needs no keyboard.
+ */
+@Composable
+private fun Modifier.inTheRoomAboveTheKeyboard(scrolls: Boolean): Modifier {
+    val room = fillMaxSize()
+        // As the dialog's window is told of them. WindowInsets.ime, read here, would be those of the
+        // screen under it.
+        .safeDrawingPadding()
+        .wrapContentSize()
+    return if (scrolls) room.verticalScroll(rememberScrollState()) else room
 }
 
 // The window, less the system bars and a display cutout: what a dialog has to itself
@@ -194,6 +251,10 @@ private fun roomForADialog(): DpSize {
         window.height - bars.calculateTopPadding() - bars.calculateBottomPadding(),
     )
 }
+
+// With less height than this, and a keyboard, OK has no room under the fields. It goes beside them
+// where the width allows it, with large text too: on a phone on its side.
+private val RoomForTheFieldsAndAKeyboard = DpSize(500.dp, 480.dp)
 
 // What Material's picker and the dialog around it take: the dial under the time, or beside it
 private val DialUnderTheTime = DpSize(304.dp, 560.dp)

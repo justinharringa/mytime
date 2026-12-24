@@ -19,7 +19,9 @@ Under the list are four times to pick from, the time that is, and the **Check In
 
 - **Now** is what is picked when you open the app or come back to it. The time under it follows the clock.
 - **1 minute after** and **1 minute before** go by the clock too, and are for the check-in that is a minute off, or whose minute is taken: two check-ins cannot be saved in the same minute. Around midnight, that minute can be one of tomorrow or of yesterday.
-- **Custom** opens a time picker, on the time that is shown: a dial, or two fields to type in where you would rather or the screen has no room for the dial. **OK** picks the time, one of today, and **Check In** then saves it. With the app open past midnight it stays on the day it was picked on.
+- **Custom** opens a time picker, on the time that is shown: a dial, or two fields to type in where you would rather or the screen has no room for the dial. **OK** picks the time, and **Check In** then saves it. The day is the one that puts the time nearest to now: today or yesterday, so 23:30 picked at 00:10 is yesterday's. Just before midnight, a time that comes within the hour is tomorrow's. If midnight passes while the time picker is open, a time that is further ahead than an hour is of the day that has ended. With the app open past midnight, a time that was picked stays on its day.
+
+A time that is not today's is shown with its day.
 
 What you pick stays for as long as you stay in the app, also through a check-in, a rotation, and a visit to About or to a file picker.
 
@@ -27,7 +29,7 @@ What you pick stays for as long as you stay in the app, also through a check-in,
 
 Press and hold a day in the list. A day with more than one check-in asks which one. The app then asks again, naming the check-in's time and day ("Delete the 09:00 check-in on Monday, January 5, 2026?"), and deletes nothing before **Delete** is tapped there. With TalkBack, each day also offers this as an action of its own, **Delete a check-in**, in the actions menu, so nobody needs the long press. With a keyboard or a D-pad, go to the day with the arrow keys and hold **Enter**, or the middle of the D-pad, down.
 
-- A delete cannot be undone in the app. **Check In** saves a time of today (or, around midnight, one a minute away), so a deleted check-in of an earlier day can only come back from an exported file (below).
+- A delete cannot be undone in the app. **Check In** goes back no further than yesterday, so a deleted check-in of an earlier day can only come back from an exported file (below).
 - Exactly one check-in is deleted, the one that was named. Two check-ins can be saved at the very same time (an old version of the app allowed it); the day then lists both, and deleting one leaves the other.
 - Once a check-in is deleted, its minute is free again: to move a check-in of today, delete it and check in at the right time.
 - There is no way to delete several at once, or to change a check-in's time.
@@ -347,7 +349,7 @@ This eliminates the need for manual parsing of build.gradle files and reduces th
 - **Jetpack Compose, not Views**: Material Components for Android, the Material library for Views, went into maintenance mode in 2026, and Material 3 Expressive is developed in Compose. The screens are composable functions in `ui/` (`MainScreen`, `AboutScreen`), which the two activities give their state to. The activities keep everything else: the database, the file pickers, the exports and imports that outlive a rotation.
 - **The list** is a `LazyColumn`, which composes the rows that are on the screen. A row is read by TalkBack as one sentence (`Day.spoken`).
 - **Keyboard and D-pad**: Compose scrolls only for Page Up and Page Down, and only while something inside has the focus. So the list takes the focus itself, as one stop for Tab, and `ui/KeyboardScroll.kt` does the rest. In the list the arrow keys go from day to day, as in a `ListView`: the day they are on has a border, Page Up and Page Down go by what is in view, and **Enter** held down there is the long press that asks to delete a check-in. The About text is scrolled by the arrow keys and the Page keys.
-- **The time picker** is Material's, in a dialog (`ui/CustomTime.kt`). Its state belongs to the activity and is not made with `rememberTimePickerState`, which would bring a time back by itself after the user has left the app. The dial has one size, so `dialFor` decides whether there is room for it. The dialog can only be closed with a button or Back, and touches are dropped for the length of a double tap after it opens and after it closes.
+- **The time picker** is Material's, in a dialog (`ui/CustomTime.kt`). Its state belongs to the activity and is not made with `rememberTimePickerState`, which would bring a time back by itself after the user has left the app. The dial has one size, so `dialFor` decides whether there is room for it. Its window is the whole screen (`decorFitsSystemWindows = false`), for the dialog to make room for the keyboard: Material's does not by itself. On a low, wide screen, a phone on its side, OK and Cancel are beside the fields, where the keyboard does not cover them, and what still has no room scrolls. The dialog can only be closed with a button or Back, and touches are dropped for the length of a double tap after it opens and after it closes.
 - **Tests stay in Java**, on Robolectric. Compose's test functions can only be called from Kotlin, so `src/test/kotlin/…/testing/Screen.kt` wraps what the tests need: finding a text or a button, tapping it, and what TalkBack is given for it.
 - **What Compose costs**: the release APK went from about 0.2 MB to about 1.6 MB. R8 removes most of the libraries, and what is left is the Compose runtime and the Material components the screens use.
 

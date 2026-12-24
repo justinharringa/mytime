@@ -188,6 +188,7 @@ class MyTimeMainActivity : ComponentActivity() {
                     checkIns = checkIns,
                     checkInTime = checkInTime,
                     checkInAt = checkInTime.at(now),
+                    today = now.toLocalDate(),
                     onPickTime = { checkInTime = it },
                     onCustom = ::openCustomTime,
                     customTime = customTime,

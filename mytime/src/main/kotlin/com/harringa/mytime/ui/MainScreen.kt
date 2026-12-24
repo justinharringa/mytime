@@ -92,6 +92,7 @@ import com.harringa.mytime.transfer.TransferOutcomes
 import com.harringa.mytime.transfer.describe
 import com.harringa.mytime.transfer.title
 import com.harringa.mytime.view.ListedCheckIn
+import com.harringa.mytime.view.fullDate
 import com.harringa.mytime.view.earliestFirst
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -136,6 +137,7 @@ class CheckInList @JvmOverloads constructor(
  * @param checkIns the list, or null until it has been read for the first time
  * @param checkInTime what the user has picked the check-in to be for
  * @param checkInAt the time that is now, which Check In would save
+ * @param today the day that is now: [checkInAt] is shown with its day if that is another one
  * @param onPickTime called when the user picks one of the times that need no time picker
  * @param onCustom called when the user picks to set the time
  * @param customTime the time picker while it is open, or null
@@ -156,6 +158,7 @@ fun MainScreen(
     checkIns: CheckInList?,
     checkInTime: CheckInTime,
     checkInAt: LocalDateTime,
+    today: LocalDate,
     onPickTime: (CheckInTime) -> Unit,
     onCustom: () -> Unit,
     customTime: CustomTime?,
@@ -186,6 +189,7 @@ fun MainScreen(
             CheckInBar(
                 picked = checkInTime,
                 at = checkInAt,
+                today = today,
                 onPick = onPickTime,
                 onCustom = onCustom,
                 enabled = checkInEnabled,
@@ -459,6 +463,7 @@ private val PickableTimes = listOf(
 private fun CheckInBar(
     picked: CheckInTime,
     at: LocalDateTime,
+    today: LocalDate,
     onPick: (CheckInTime) -> Unit,
     onCustom: () -> Unit,
     enabled: Boolean,
@@ -482,12 +487,25 @@ private fun CheckInBar(
                 .padding(horizontal = dimensionResource(R.dimen.activity_horizontal_margin)),
         ) {
             TimeOptions(picked, onPick, onCustom)
+            // The day of the check-in, if that is not today, which nobody can tell from the time.
+            // On a line of its own: beside the button it would be cut up where text is large.
+            val day = if (at.toLocalDate() == today) null else at.fullDate(LocalResources.current)
+            if (day != null) {
+                Text(
+                    day,
+                    modifier = Modifier
+                        .testTag(TestTags.CHECK_IN_DATE)
+                        // TalkBack says it with the time
+                        .semantics { hideFromAccessibility() },
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
             Row(
                 Modifier.fillMaxWidth().padding(bottom = 8.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                TimeOfTheCheckIn(at, Modifier.weight(1f))
+                TimeOfTheCheckIn(at, day, Modifier.weight(1f))
                 CheckInButton(enabled, onCheckIn)
             }
         }
@@ -529,13 +547,18 @@ private fun TimeOptions(picked: CheckInTime, onPick: (CheckInTime) -> Unit, onCu
     }
 }
 
-// The time that Check In saves, as the system's clock shows a time
+// The time that Check In saves, as the system's clock shows a time. TalkBack is told its [day] with
+// it, which is null for today.
 @Composable
-private fun TimeOfTheCheckIn(at: LocalDateTime, modifier: Modifier) {
+private fun TimeOfTheCheckIn(at: LocalDateTime, day: String?, modifier: Modifier) {
     val context = LocalContext.current
     val shown = DateFormat.getTimeFormat(context)
         .format(Date.from(at.atZone(ZoneId.systemDefault()).toInstant()))
-    val spoken = stringResource(R.string.checkInTimeDescription, shown)
+    val spoken = if (day == null) {
+        stringResource(R.string.checkInTimeDescription, shown)
+    } else {
+        stringResource(R.string.checkInTimeAndDayDescription, shown, day)
+    }
     Text(
         shown,
         modifier = modifier

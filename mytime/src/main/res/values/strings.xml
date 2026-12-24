@@ -13,6 +13,8 @@
     <!-- What TalkBack reads for the time that Check In would save. %1$s is that time as the
          screen shows it: 9:05 AM -->
     <string name="checkInTimeDescription">Check-in time: %1$s</string>
+    <!-- The same for a time that is not today's. %2$s is its day: Monday, January 5, 2026 -->
+    <string name="checkInTimeAndDayDescription">Check-in time: %1$s on %2$s</string>
     <string name="missingCheckInText">Missing Check In</string>
     <string name="duplicateCheckInMessage">Already checked in at %1$s</string>
     <string name="checkInNotSavedMessage">The check-in at %1$s could not be saved.</string>

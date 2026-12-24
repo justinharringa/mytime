@@ -3,6 +3,7 @@ package com.harringa.mytime.testing
 import android.app.Dialog
 import android.os.Looper
 import android.view.ViewConfiguration
+import android.view.Window
 import androidx.activity.ComponentDialog
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -66,6 +67,9 @@ class TimePickerDialog internal constructor(private val screen: Screen, private 
         screen.all(hasContentDescription(HOUR) or hasContentDescription(HOUR_FIELD)).isNotEmpty()
 
     fun isShowing(): Boolean = dialog.isShowing
+
+    /** The window it is in, which is not the one of the screen under it. */
+    fun window(): Window = checkNotNull(dialog.window)
 
     /** Whether it is the dial; if not, it is the two fields. */
     fun showsTheDial(): Boolean = screen.all(hasSetTextAction()).isEmpty()

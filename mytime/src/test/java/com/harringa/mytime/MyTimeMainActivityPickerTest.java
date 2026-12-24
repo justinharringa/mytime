@@ -31,6 +31,7 @@ import com.harringa.mytime.testing.Message;
 import com.harringa.mytime.testing.Node;
 import com.harringa.mytime.testing.ResetCheckInContentProviderRule;
 import com.harringa.mytime.testing.Screen;
+import com.harringa.mytime.testing.TimeZoneRule;
 import com.harringa.mytime.testing.TimePickerDialog;
 import com.harringa.mytime.transfer.TransferOutcome;
 import com.harringa.mytime.transfer.TransferOutcomes;
@@ -49,11 +50,12 @@ import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
-import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 import java.util.TimeZone;
 import java.util.function.Consumer;
 
@@ -74,11 +76,16 @@ public class MyTimeMainActivityPickerTest {
     @Rule
     public final Screen screen = new Screen();
 
+    // About noon, for a time of day to be today's
+    @Rule
+    public final TimeZoneRule clock = new TimeZoneRule("UTC");
+
     private final Application context = ApplicationProvider.getApplicationContext();
     private CheckInContentProvider provider;
 
     @Before
     public void saveAnEarlierCheckIn() {
+        clock.moveToWhereItIs(LocalTime.NOON);
         provider = CheckInContentProvider.getInstance(context);
         assertTrue(provider.saveCheckIn(EARLIER_CHECK_IN));
     }
@@ -523,27 +530,122 @@ public class MyTimeMainActivityPickerTest {
 
     // Nor is one that is confirmed after midnight, in a picker that opened before it
     @Test
-    public void aPickerThatIsOpenAtMidnightIsForTheDayItOpenedOn() {
-        final TimeZone originalZone = TimeZone.getDefault();
-        // Where it is about noon, and 23:30 is yet to come
-        TimeZone.setDefault(TimeZone.getTimeZone(
-                ZoneOffset.ofHours(12 - LocalTime.now(ZoneOffset.UTC).getHour())));
-        final LocalDate openedOn = LocalDate.now().minusDays(1);
+    public void aTimeConfirmedAfterMidnightIsOfTheDayItWasSetOn() {
+        clock.moveToWhereItIs(LocalTime.of(23, 55));
+        final LocalDate monday = LocalDate.now();
         try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
-            openTimePicker(screen).set(23, 30);
-            recreateWith(scenario, state -> {
-                assertEquals(LocalDate.now().toString(), state.getBundle("customTime").getString("day"));
-                state.getBundle("customTime").putString("day", openedOn.toString());
-            });
+            final TimePickerDialog picker = openTimePicker(screen);
+            picker.set(9, 0);
+            clock.letPassOnTheClock(Duration.ofMinutes(10));
+            assertEquals(monday.plusDays(1), LocalDate.now());
+            picker.ok();
+            theNextMinuteStarts();
 
-            readTheDialog();
-            timePicker(screen).ok();
+            assertEquals(LocalTime.of(9, 0), checkInTime(screen));
+            assertEquals(inFull(monday), shownDay());
             checkIn(2);
-
-            assertEquals(openedOn.atTime(23, 30), provider.getAll().get(0));
-        } finally {
-            TimeZone.setDefault(originalZone);
+            assertEquals(monday.atTime(9, 0), provider.getAll().get(0));
         }
+    }
+
+    // But a time that is a few minutes ahead is one of the day that has begun
+    @Test
+    public void aTimeAFewMinutesAheadIsNotADayAgoWhenMidnightPasses() {
+        clock.moveToWhereItIs(LocalTime.of(23, 59));
+        final LocalDate tuesday = LocalDate.now().plusDays(1);
+        try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
+            final TimePickerDialog picker = openTimePicker(screen);
+            picker.set(0, 5);
+            clock.letPassOnTheClock(Duration.ofMinutes(3));
+            picker.ok();
+            theNextMinuteStarts();
+
+            assertEquals(LocalTime.of(0, 5), checkInTime(screen));
+            assertNull(shownDay());
+            checkIn(2);
+            assertEquals(tuesday.atTime(0, 5), provider.getAll().get(0));
+        }
+    }
+
+    // ---- The day is shown when it is not today ----
+
+    @Test
+    public void theDayIsShownNextToATimeOfYesterday() {
+        clock.moveToWhereItIs(LocalTime.of(0, 10));
+        final LocalDate yesterday = LocalDate.now().minusDays(1);
+        try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
+            assertNull(shownDay());
+
+            pickTime(screen, 23, 30);
+
+            assertEquals(LocalTime.of(23, 30), checkInTime(screen));
+            assertEquals(inFull(yesterday), shownDay());
+            assertEquals("Check-in time: 11:30 PM on " + inFull(yesterday), spokenTime());
+            checkIn(2);
+            assertEquals(yesterday.atTime(23, 30), provider.getAll().get(0));
+
+            // And not next to one of today
+            screen.button("Now").click();
+            assertNull(shownDay());
+            assertEquals("Check-in time: 12:10 AM", spokenTime());
+        }
+    }
+
+    @Test
+    public void theDayIsShownNextToAMinuteOfTomorrowOrYesterday() {
+        clock.moveToWhereItIs(LocalTime.of(23, 59));
+        final LocalDate monday = LocalDate.now();
+        try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
+            screen.button("1 minute after").click();
+            assertEquals(LocalTime.MIDNIGHT, checkInTime(screen));
+            assertEquals(inFull(monday.plusDays(1)), shownDay());
+            screen.button("1 minute before").click();
+            assertNull(shownDay());
+
+            clock.letPassOnTheClock(Duration.ofMinutes(1));
+            theNextMinuteStarts();
+            assertEquals(LocalTime.of(23, 59), checkInTime(screen));
+            assertEquals(inFull(monday), shownDay());
+        }
+    }
+
+    // A pick of today becomes one of yesterday when midnight passes, and says so then
+    @Test
+    public void theDayIsShownOnceMidnightHasPassed() {
+        clock.moveToWhereItIs(LocalTime.of(23, 50));
+        final LocalDate monday = LocalDate.now();
+        try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
+            pickTime(screen, 23, 30);
+            assertNull(shownDay());
+
+            clock.letPassOnTheClock(Duration.ofMinutes(20));
+            theNextMinuteStarts();
+
+            assertEquals(LocalTime.of(23, 30), checkInTime(screen));
+            assertEquals(inFull(monday), shownDay());
+        }
+    }
+
+    /** The day that is shown with the time of the check-in, or null if there is none. */
+    private String shownDay() {
+        final List<Node> days = screen.allTagged(com.harringa.mytime.ui.TestTags.CHECK_IN_DATE);
+        assertTrue(days.size() <= 1);
+        return days.isEmpty() ? null : days.get(0).text();
+    }
+
+    private String spokenTime() {
+        return screen.tagged(com.harringa.mytime.ui.TestTags.CHECK_IN_TIME)
+                .contentDescription().replace('\u202f', ' ');
+    }
+
+    private static String inFull(LocalDate day) {
+        return day.format(DateTimeFormatter.ofPattern("EEEE, MMMM d, yyyy", Locale.US));
+    }
+
+    /** The screen looks at the clock again then, which a test sets while no time passes for it. */
+    private void theNextMinuteStarts() {
+        letPass(60_000);
+        screen.settle();
     }
 
     // On the day the clocks go forward there is no 02:30. What is shown is what is saved.
