@@ -424,7 +424,8 @@ class MyTimeMainActivity : ComponentActivity() {
         checkInEnabled = false
 
         // By the clock at this moment, not the one of the last full minute
-        val newTime = checkInTime.at(ZonedDateTime.now())
+        val picked = checkInTime
+        val newTime = picked.at(ZonedDateTime.now())
 
         Log.d(TAG, "Saving $newTime")
 
@@ -449,7 +450,13 @@ class MyTimeMainActivity : ComponentActivity() {
 
         // Cancelled with the activity, so nothing below touches a destroyed activity
         lifecycleScope.launch {
-            if (saved.await() == false) {
+            val wasSaved = saved.await()
+            // What is picked stays, but the next time that the user sets is for another check-in.
+            // Not if something else was picked in the meantime.
+            if (wasSaved == true && picked is CheckInTime.Custom && checkInTime == picked) {
+                checkInTime = picked.copy(day = CheckInTime.Custom.DayIs.USED)
+            }
+            if (wasSaved == false) {
                 Toast.makeText(
                     this@MyTimeMainActivity,
                     getString(

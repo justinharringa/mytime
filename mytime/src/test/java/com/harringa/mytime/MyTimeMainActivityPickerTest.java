@@ -903,19 +903,73 @@ public class MyTimeMainActivityPickerTest {
             assertEquals(LocalTime.of(9, 0), checkInTime(screen));
             assertEquals(inShort(today.minusDays(1)), day().text());
 
-            // Another time is another pick
-            pickTime(screen, 9, 1);
-            assertEquals("Today", day().text());
-            day().click();
+            // Nor does another time change the day that the user has put right, also with a
+            // rotation while the picker is open
+            openTimePicker(screen).set(9, 1);
+            scenario.recreate();
+            readTheDialog();
+            timePicker(screen).ok();
+            assertEquals(LocalTime.of(9, 1), checkInTime(screen));
+            assertEquals(inShort(today.minusDays(1)), day().text());
+
             screen.button("Now").click();
             assertNull(shownDay());
 
             pickTime(screen, 9, 0);
+            assertEquals("Today", day().text());
             day().click();
             scenario.moveToState(Lifecycle.State.CREATED);
             scenario.moveToState(Lifecycle.State.RESUMED);
             assertEquals("Now", optionPicked(screen));
             assertNull(shownDay());
+            pickTime(screen, 9, 1);
+            assertEquals("Today", day().text());
+        }
+    }
+
+    // Yesterday's forgotten 17:00 is done then, and the next one is today's as likely as any
+    @Test
+    public void afterACheckInWithASwitchedDayTheNextPickIsGuessedAnew() {
+        clock.moveToWhereItIs(LocalTime.of(17, 5));
+        final LocalDate today = LocalDate.now();
+        try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
+            pickTime(screen, 17, 0);
+            day().click();
+            checkIn(2);
+            assertEquals(today.minusDays(1).atTime(17, 0), provider.getAll().get(0));
+            // What is picked stays, as ever
+            assertEquals(inShort(today.minusDays(1)), day().text());
+            scenario.recreate();
+            settle();
+            assertEquals(inShort(today.minusDays(1)), day().text());
+
+            // The picker opens at 17:00, and OK can only mean another one
+            openTimePicker(screen).ok();
+
+            assertEquals(LocalTime.of(17, 0), checkInTime(screen));
+            assertEquals("Today", day().text());
+            checkIn(3);
+            assertEquals(today.atTime(17, 0), provider.getAll().get(0));
+        }
+    }
+
+    // Its minute is taken, so the user goes on to the next: of the same day
+    @Test
+    public void aSwitchedDayStaysWhenItsMinuteWasTaken() {
+        clock.moveToWhereItIs(LocalTime.of(17, 5));
+        final LocalDate yesterday = LocalDate.now().minusDays(1);
+        assertTrue(CheckIns.save(provider, yesterday.atTime(17, 0)));
+        try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
+            pickTime(screen, 17, 0);
+            day().click();
+            screen.button("Check In").click();
+            waitUntil("the button", () -> screen.button("Check In").isEnabled());
+
+            pickTime(screen, 17, 1);
+
+            assertEquals(inShort(yesterday), day().text());
+            checkIn(3);
+            assertEquals(yesterday.atTime(17, 1), provider.getAll().get(0));
         }
     }
 

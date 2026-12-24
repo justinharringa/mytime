@@ -8,7 +8,7 @@ import java.time.ZonedDateTime
 import java.time.temporal.ChronoUnit
 
 private const val SAVED_FROM_NOW = "now"
-private const val SAVED_SECOND = " second"
+private const val SAVED_SECOND = "second"
 private const val MILLIS_IN_A_MINUTE = 60_000L
 private val SOON: Duration = Duration.ofHours(1)
 private val HALF_A_DAY: Duration = Duration.ofHours(12)
@@ -42,8 +42,29 @@ sealed interface CheckInTime {
      *
      * @param second whether it is the later one of the two moments that the clock shows this time
      * at, when it goes back. Any other time has only one, and there this says nothing.
+     * @param day what becomes of its day when the user sets another time
      */
-    data class Custom(val picked: LocalDateTime, val second: Boolean = false) : CheckInTime {
+    data class Custom @JvmOverloads constructor(
+        val picked: LocalDateTime,
+        val second: Boolean = false,
+        val day: DayIs = DayIs.GUESSED,
+    ) : CheckInTime {
+
+        /** Where the day of a time comes from. */
+        enum class DayIs {
+            /** From [confirmed]. It is guessed anew for another time. */
+            GUESSED,
+
+            /** From the user, who has switched it. It is the day of another time as well. */
+            SWITCHED,
+
+            /**
+             * There is a check-in for this time now. What the user sets next is for another one,
+             * also if it is the same time, and its day is guessed.
+             */
+            USED,
+        }
+
         // The clock skips an hour in spring. A time in it is saved as the moment that the clock
         // calls an hour later, so that is what it is from here on: on the screen, in the
         // database and in a message.
@@ -66,9 +87,26 @@ sealed interface CheckInTime {
         }
 
         /** The same time on [nextDay]. */
-        fun onTheNextDay(now: ZonedDateTime): Custom = nearest(nextDay(now).atTime(picked.toLocalTime()), now)
+        fun onTheNextDay(now: ZonedDateTime): Custom =
+            nearest(nextDay(now).atTime(picked.toLocalTime()), now).copy(day = DayIs.SWITCHED)
 
-        override fun toSaved(): String = picked.toString() + if (second) SAVED_SECOND else ""
+        /**
+         * What this is once the user confirms [time] at [now], in a picker that opened with this
+         * on [openedOn]. The same time is the same moment.
+         */
+        fun changedTo(time: LocalTime, openedOn: LocalDate, now: ZonedDateTime): Custom {
+            val before = at(now)
+            return when {
+                day == DayIs.USED -> confirmed(time, openedOn, now)
+                time == before.toLocalTime() -> this
+                day == DayIs.SWITCHED -> nearest(before.toLocalDate().atTime(time), now).copy(day = DayIs.SWITCHED)
+                else -> confirmed(time, openedOn, now)
+            }
+        }
+
+        override fun toSaved(): String =
+            listOfNotNull(picked, SAVED_SECOND.takeIf { second }, day.takeIf { it != DayIs.GUESSED })
+                .joinToString(" ")
     }
 
     companion object {
@@ -110,6 +148,9 @@ sealed interface CheckInTime {
         /** The moment that [time] is at [now], as a time that the user has set. */
         @JvmStatic
         fun custom(time: CheckInTime, now: ZonedDateTime): Custom {
+            if (time is Custom) {
+                return time
+            }
             val moment = time.at(now)
             return Custom(moment.toLocalDateTime(), second = moment != moment.withEarlierOffsetAtOverlap())
         }
@@ -131,9 +172,11 @@ sealed interface CheckInTime {
             if (saved.startsWith(SAVED_FROM_NOW)) {
                 FromNow(saved.removePrefix(SAVED_FROM_NOW).toLong())
             } else {
+                val parts = saved.split(" ")
                 Custom(
-                    LocalDateTime.parse(saved.removeSuffix(SAVED_SECOND)),
-                    second = saved.endsWith(SAVED_SECOND),
+                    LocalDateTime.parse(parts.first()),
+                    second = SAVED_SECOND in parts,
+                    day = Custom.DayIs.entries.find { it.name in parts } ?: Custom.DayIs.GUESSED,
                 )
             }
     }

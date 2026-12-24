@@ -103,16 +103,8 @@ class CustomTime private constructor(
     /** The time it is set to. The last one there was, while what is typed is none. */
     private val time: LocalTime get() = LocalTime.of(state.hour, state.minute)
 
-    /**
-     * What the user picks with OK at [now]. The time it opened with is still the moment that it
-     * was, on the day that it had. Any other is one of the day in [CheckInTime.confirmed].
-     */
-    fun picked(now: ZonedDateTime): CheckInTime.Custom =
-        if (time == openedWith.at(now).toLocalTime()) {
-            openedWith
-        } else {
-            CheckInTime.confirmed(time, openedOn, now)
-        }
+    /** What the user picks with OK at [now]. */
+    fun picked(now: ZonedDateTime): CheckInTime.Custom = openedWith.changedTo(time, openedOn, now)
 
     /** What [fromSaved] opens the same picker from. */
     fun toSaved() = Bundle().apply {

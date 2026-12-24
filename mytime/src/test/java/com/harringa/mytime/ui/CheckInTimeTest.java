@@ -3,6 +3,8 @@ package com.harringa.mytime.ui;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
+import com.harringa.mytime.ui.CheckInTime.Custom.DayIs;
+
 import org.junit.Test;
 
 import java.time.Duration;
@@ -194,23 +196,46 @@ public class CheckInTimeTest {
     @Test
     public void theDayGoesOnToTheNextOfThree() {
         final ZonedDateTime now = newYork(2026, 1, 1, 9, 0, 0);
-        assertEquals(custom("2026-01-01T21:00"), custom("2026-01-02T21:00").onTheNextDay(now));
-        assertEquals(custom("2025-12-31T21:00"), custom("2026-01-01T21:00").onTheNextDay(now));
-        assertEquals(custom("2026-01-02T21:00"), custom("2025-12-31T21:00").onTheNextDay(now));
+        assertEquals(switched("2026-01-01T21:00"), custom("2026-01-02T21:00").onTheNextDay(now));
+        assertEquals(switched("2025-12-31T21:00"), custom("2026-01-01T21:00").onTheNextDay(now));
+        assertEquals(switched("2026-01-02T21:00"), custom("2025-12-31T21:00").onTheNextDay(now));
         // With the app open for days, or the clock set back
-        assertEquals(custom("2026-01-01T21:00"), custom("2025-12-28T21:00").onTheNextDay(now));
-        assertEquals(custom("2026-01-01T21:00"), custom("2026-01-05T21:00").onTheNextDay(now));
+        assertEquals(switched("2026-01-01T21:00"), custom("2025-12-28T21:00").onTheNextDay(now));
+        assertEquals(switched("2026-01-01T21:00"), custom("2026-01-05T21:00").onTheNextDay(now));
+    }
+
+    // The picker opened with a time of yesterday at 09:00, and the user sets one
+    @Test
+    public void whatBecomesOfTheDayWhenAnotherTimeIsSet() {
+        final Object[][] table = {
+            // the day was, the time that is set, what it is
+            {DayIs.GUESSED, "17:00", custom("2026-01-05T17:00")},
+            {DayIs.GUESSED, "17:15", custom("2026-01-06T17:15")},
+            {DayIs.SWITCHED, "17:00", switched("2026-01-05T17:00")},
+            {DayIs.SWITCHED, "17:15", switched("2026-01-05T17:15")},
+            {DayIs.USED, "17:00", custom("2026-01-06T17:00")},
+            {DayIs.USED, "17:15", custom("2026-01-06T17:15")},
+        };
+        final ZonedDateTime now = newYork(2026, 1, 6, 9, 0, 0);
+        for (Object[] row : table) {
+            assertEquals(row[0] + " " + row[1], row[2], custom("2026-01-05T17:00", (DayIs) row[0])
+                    .changedTo(LocalTime.parse((String) row[1]), now.toLocalDate(), now));
+        }
+        // On the day the clocks went back, the later of two moments is the nearer one
+        assertEquals(new CheckInTime.Custom(LocalDateTime.parse("2026-11-01T01:50"), true, DayIs.SWITCHED),
+                switched("2026-11-01T17:00").changedTo(
+                        LocalTime.of(1, 50), LocalDate.of(2026, 11, 2), newYork(2026, 11, 2, 9, 0, 0)));
     }
 
     @Test
     public void theDaySwitchedToMayBeOneThatTheClocksChange() {
         // Yesterday's 01:50: the later of the two is nearer
         final ZonedDateTime monday = newYork(2026, 11, 2, 9, 0, 0);
-        assertEquals(new CheckInTime.Custom(LocalDateTime.parse("2026-11-01T01:50"), true),
+        assertEquals(new CheckInTime.Custom(LocalDateTime.parse("2026-11-01T01:50"), true, DayIs.SWITCHED),
                 custom("2026-11-02T01:50").onTheNextDay(monday));
         // Tomorrow's: the earlier
         final ZonedDateTime saturday = newYork(2026, 10, 31, 9, 0, 0);
-        assertEquals(custom("2026-11-01T01:50"), custom("2026-10-30T01:50").onTheNextDay(saturday));
+        assertEquals(switched("2026-11-01T01:50"), custom("2026-10-30T01:50").onTheNextDay(saturday));
         // 02:30 is skipped, and 02:30 again on a day that has it
         final ZonedDateTime sunday = newYork(2026, 3, 8, 9, 0, 0);
         assertEquals("2026-03-08T03:30", at(custom("2026-03-09T02:30").onTheNextDay(sunday), sunday));
@@ -273,13 +298,23 @@ public class CheckInTimeTest {
     public void isTheSameAgainAfterItWasSaved() {
         final List<CheckInTime> times =
                 List.of(AFTER, NOW, BEFORE, custom("2026-01-05T00:00"), custom("2026-01-05T23:59"),
-                        custom("2026-11-01T01:30"), new CheckInTime.Custom(LocalDateTime.parse("2026-11-01T01:30"), true));
+                        custom("2026-11-01T01:30"), new CheckInTime.Custom(LocalDateTime.parse("2026-11-01T01:30"), true),
+                        switched("2026-11-01T01:30"), custom("2026-11-01T01:30", DayIs.USED),
+                        new CheckInTime.Custom(LocalDateTime.parse("2026-11-01T01:30"), true, DayIs.USED));
         times.forEach(time -> assertEquals(time, CheckInTime.fromSaved(time.toSaved())));
-        assertEquals(7, times.stream().map(CheckInTime::toSaved).collect(Collectors.toSet()).size());
+        assertEquals(10, times.stream().map(CheckInTime::toSaved).collect(Collectors.toSet()).size());
     }
 
     private static CheckInTime.Custom custom(String picked) {
-        return new CheckInTime.Custom(LocalDateTime.parse(picked), false);
+        return custom(picked, DayIs.GUESSED);
+    }
+
+    private static CheckInTime.Custom switched(String picked) {
+        return custom(picked, DayIs.SWITCHED);
+    }
+
+    private static CheckInTime.Custom custom(String picked, DayIs day) {
+        return new CheckInTime.Custom(LocalDateTime.parse(picked), false, day);
     }
 
     private static ZonedDateTime newYork(int year, int month, int day, int hour, int minute, int second) {
