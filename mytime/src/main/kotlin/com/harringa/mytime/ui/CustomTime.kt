@@ -21,6 +21,8 @@ import androidx.compose.material3.isInputValid
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -44,6 +46,7 @@ private const val MINUTE_INPUT = "minuteInput"
 private const val SETS_MINUTE = "setsMinute"
 private const val IS_24_HOUR = "is24Hour"
 private const val TYPED = "typed"
+private const val TIMES_ON_THE_DIAL = "timesOnTheDial"
 
 /**
  * The time picker while it is open. Another one each time it opens.
@@ -66,6 +69,9 @@ class CustomTime private constructor(
 
     /** Whether the user would rather type the time than set it on the dial. */
     internal var typed by mutableStateOf(typed)
+
+    /** How often the dial has been there: what was typed before it is out of date. */
+    internal var timesOnTheDial by mutableIntStateOf(0)
 
     private val openedAt = SystemClock.uptimeMillis()
 
@@ -92,6 +98,7 @@ class CustomTime private constructor(
         putBoolean(SETS_MINUTE, state.selection == TimePickerSelectionMode.Minute)
         putBoolean(IS_24_HOUR, state.is24hour)
         putBoolean(TYPED, typed)
+        putInt(TIMES_ON_THE_DIAL, timesOnTheDial)
     }
 
     companion object {
@@ -114,7 +121,7 @@ class CustomTime private constructor(
                 openedOn = LocalDate.parse(saved.getString(DAY)),
                 state = state,
                 typed = saved.getBoolean(TYPED),
-            )
+            ).apply { timesOnTheDial = saved.getInt(TIMES_ON_THE_DIAL) }
         }
     }
 }
@@ -164,10 +171,13 @@ internal fun CustomTimeDialog(custom: CustomTime, onPick: () -> Unit, onClose: (
             LaunchedEffect(custom) {
                 custom.state.hour = custom.state.hour
                 custom.state.minute = custom.state.minute
+                custom.timesOnTheDial++
             }
             TimePicker(custom.state, layoutType = dial)
         } else {
-            TimeInput(custom.state)
+            // Fields of their own after each time on the dial. A rotation brings back the text of
+            // the ones there were, which is not the time any more that the dial was set to since.
+            key(custom.timesOnTheDial) { TimeInput(custom.state) }
         }
     }
 }

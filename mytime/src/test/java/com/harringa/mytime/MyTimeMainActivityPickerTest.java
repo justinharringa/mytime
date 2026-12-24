@@ -41,6 +41,7 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
+import org.robolectric.RuntimeEnvironment;
 import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.Config;
 
@@ -461,6 +462,40 @@ public class MyTimeMainActivityPickerTest {
             pickTime(screen, 16, 45);
             openTimePicker(screen).switchToTyping();
             assertEquals("04", timePicker(screen).hourField().typed());
+        }
+    }
+
+    // Turned upright there is room for the dial, and what it is set to is the time from then on:
+    // not what was typed before, which the fields would bring back
+    @Test
+    @Config(qualifiers = PickerScreens.LOW)
+    public void theFieldsShowWhatTheDialWasSetToAfterARotation() {
+        try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
+            openTimePicker(screen).set(9, 20);
+
+            RuntimeEnvironment.setQualifiers(PickerScreens.PHONE);
+            scenario.recreate();
+            final TimePickerDialog upright = timePicker(screen);
+            assertTrue(upright.showsTheDial());
+            readTheDialog();
+            upright.toTheHours();
+            upright.tapOnTheDial("7 o'clock");
+            upright.tapOnTheDial("30 minutes");
+
+            // Back on its side, where there are only the fields, and by the button
+            RuntimeEnvironment.setQualifiers(PickerScreens.LOW);
+            scenario.recreate();
+            assertEquals("30", timePicker(screen).minuteField().typed());
+            timePicker(screen).typeMinute("40");
+            RuntimeEnvironment.setQualifiers(PickerScreens.PHONE);
+            scenario.recreate();
+            readTheDialog();
+            timePicker(screen).switchToTyping();
+            assertEquals("40", timePicker(screen).minuteField().typed());
+
+            readTheDialog();
+            timePicker(screen).ok();
+            assertEquals(LocalTime.of(7, 40), checkInTime(screen));
         }
     }
 
