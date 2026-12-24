@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
@@ -34,6 +35,7 @@ import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.foundation.text.modifiers.TextAutoSizeLayoutScope
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
@@ -74,12 +76,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.IntrinsicMeasurable
-import androidx.compose.ui.layout.IntrinsicMeasureScope
-import androidx.compose.ui.layout.LayoutModifier
-import androidx.compose.ui.layout.Measurable
-import androidx.compose.ui.layout.MeasureResult
-import androidx.compose.ui.layout.MeasureScope
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -103,9 +100,11 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -536,13 +535,7 @@ private fun CheckInBar(
             if (showsTheDay && !dayBesideTheTime) {
                 DayOfTheCheckIn(picked, now, onPick)
             }
-            // The button goes under the time where the time would get too small beside it
-            FlowRow(
-                Modifier.fillMaxWidth().padding(bottom = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-                itemVerticalAlignment = Alignment.CenterVertically,
-            ) {
-                TimeOfTheCheckIn(at, anotherDay, Modifier.weight(1f))
+            TimeOfTheCheckIn(at, anotherDay) {
                 if (showsTheDay && dayBesideTheTime) {
                     DayOfTheCheckIn(picked, now, onPick)
                 }
@@ -672,10 +665,16 @@ private fun TimeOption(
     )
 }
 
-// The time that Check In saves, as the system's clock shows a time. TalkBack is told its day with
-// it if that is not today.
+// The time that Check In saves, as the system's clock shows a time, and the buttons for it.
+// TalkBack is told its day with it if that is not today.
+//
+// The time is on one line: on two, or without its AM or PM, it would be hard to read, or wrong.
+// With large text it gets smaller to stay beside the buttons, down to the size of the totals in
+// the list. Where that is not enough the buttons go under it, all of them, so that the one for the
+// day stays where it was tapped when the next day is shorter. In a window too low for that, the
+// time gets as small as it must.
 @Composable
-private fun TimeOfTheCheckIn(at: ZonedDateTime, anotherDay: Boolean, modifier: Modifier) {
+private fun TimeOfTheCheckIn(at: ZonedDateTime, anotherDay: Boolean, buttons: @Composable RowScope.() -> Unit) {
     val context = LocalContext.current
     val shown = DateFormat.getTimeFormat(context)
         .format(Date.from(at.toInstant()))
@@ -685,33 +684,55 @@ private fun TimeOfTheCheckIn(at: ZonedDateTime, anotherDay: Boolean, modifier: M
         stringResource(R.string.checkInTimeDescription, shown)
     }
     val style = MaterialTheme.typography.headlineSmall
-    // As small as it may get to stay beside the button: the size of the totals in the list
+    val measurer = rememberTextMeasurer()
+    val fullHeight = measurer.measure(shown, style, maxLines = 1, softWrap = false).size.height
     val small = style.copy(fontSize = MaterialTheme.typography.bodyLarge.fontSize)
-    val smallWidth = rememberTextMeasurer().measure(shown, small, maxLines = 1, softWrap = false).size.width
-    Text(
-        shown,
-        modifier = modifier
-            .then(NeedsWidth(smallWidth))
-            .testTag(TestTags.CHECK_IN_TIME)
-            .semantics { contentDescription = spoken },
-        // Smaller where there is too little room, as with large text: on two lines, or without its
-        // AM or PM, it would be hard to read, or wrong. The least is for a time that is too long
-        // for the whole width of the screen.
-        autoSize = TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = style.fontSize),
-        maxLines = 1,
-        style = style,
-    )
+    val smallWidth = measurer.measure(shown, small, maxLines = 1, softWrap = false).size.width
+    Layout(
+        content = {
+            Text(
+                shown,
+                modifier = Modifier
+                    .testTag(TestTags.CHECK_IN_TIME)
+                    .semantics { contentDescription = spoken },
+                autoSize = FullSizeOrSmaller(style.fontSize),
+                maxLines = 1,
+                style = style,
+            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                content = buttons,
+            )
+        },
+        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+    ) { (timeText, buttonRow), constraints ->
+        // First, so that Check In is there whatever the room
+        val row = buttonRow.measure(constraints.copy(minWidth = 0, minHeight = 0))
+        val besideRow = (constraints.maxWidth - row.width - 8.dp.roundToPx()).coerceAtLeast(0)
+        val under = smallWidth > besideRow && fullHeight + row.height <= constraints.maxHeight
+        val timeWidth = if (under) constraints.maxWidth else besideRow
+        val time = timeText.measure(
+            Constraints(minWidth = timeWidth, maxWidth = timeWidth, maxHeight = constraints.maxHeight),
+        )
+        val height = if (under) time.height + row.height else maxOf(time.height, row.height)
+        layout(constraints.maxWidth, height) {
+            time.placeRelative(0, if (under) 0 else (height - time.height) / 2)
+            row.placeRelative(constraints.maxWidth - row.width, if (under) time.height else (height - row.height) / 2)
+        }
+    }
 }
 
-// What a FlowRow is told that this needs, when it decides what goes on a line. Of a text by itself
-// that is its longest word in full size, also when the text can get smaller.
-private data class NeedsWidth(private val width: Int) : LayoutModifier {
-    override fun MeasureScope.measure(measurable: Measurable, constraints: Constraints): MeasureResult {
-        val content = measurable.measure(constraints)
-        return layout(content.width, content.height) { content.place(0, 0) }
-    }
+// StepBased by itself can stop just short of the full size, as its steps begin at the smallest
+private data class FullSizeOrSmaller(private val full: TextUnit) : TextAutoSize {
+    private val smaller = TextAutoSize.StepBased(minFontSize = 4.sp, maxFontSize = full)
 
-    override fun IntrinsicMeasureScope.minIntrinsicWidth(measurable: IntrinsicMeasurable, height: Int) = width
+    override fun TextAutoSizeLayoutScope.getFontSize(constraints: Constraints, text: AnnotatedString): TextUnit =
+        if (performLayout(constraints, text, full).hasVisualOverflow) {
+            with(smaller) { getFontSize(constraints, text) }
+        } else {
+            full
+        }
 }
 
 @Composable

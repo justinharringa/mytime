@@ -11,8 +11,10 @@ import static org.junit.Assert.assertTrue;
 import android.app.Activity;
 import android.app.Application;
 import android.graphics.Color;
+import android.graphics.Paint;
 import android.os.Build;
 import android.provider.Settings;
+import android.util.TypedValue;
 
 import androidx.core.graphics.ColorUtils;
 import androidx.core.view.WindowInsetsControllerCompat;
@@ -848,6 +850,65 @@ public class ThemeTest {
                 assertTrue(what, time.textWidth() < full);
                 assertFalse(what, time.isCutOff());
                 assertTrue(what, screen.button("Check In").bounds()[1] < time.bounds()[3]);
+            }
+        }
+    }
+
+    // Dates are not all as wide. If one makes the bar higher or lower, a second tap on the same
+    // spot must not pick another time, or check in.
+    @Test
+    public void theDayButtonStaysUnderTheFingerThatSwitchesIt() {
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            pickTime(screen, 22, 30);
+            for (int width = 500; width <= 540; width += 4) {
+                show(scenario, "en-rUS-w" + width + "dp-h320dp-land", 2f);
+                final int[] tapped = screen.button(screen.tagged(TestTags.CHECK_IN_DATE).text()).bounds();
+                final int x = (tapped[0] + tapped[2]) / 2;
+                final int y = (tapped[1] + tapped[3]) / 2;
+                for (int tap = 1; tap <= 3; tap++) {
+                    screen.button(screen.tagged(TestTags.CHECK_IN_DATE).text()).click();
+                    screen.settle();
+                    final Node day = screen.tagged(TestTags.CHECK_IN_DATE);
+                    final int[] at = screen.button(day.text()).bounds();
+                    assertTrue(day.text() + " at " + Arrays.toString(at) + " after tap " + tap + " at " + x + ", " + y
+                            + ", " + width + "dp wide", at[0] <= x && x < at[2] && at[1] <= y && y < at[3]);
+                }
+            }
+        }
+    }
+
+    // A small part of a split screen. Lower than this there is no room for the bar by itself.
+    @Test
+    public void theButtonIsThereInTheLowestWindow() {
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            pickTime(screen, 22, 30);
+            for (String window : List.of("en-rUS-w280dp", "sq-rAL-w360dp")) {
+                for (int height = 170; height <= 260; height += 10) {
+                    show(scenario, window + "-h" + height + "dp", 2f);
+                    final String what = window + " " + height + "dp high";
+                    assertEquals(what, 1, screen.allTagged(TestTags.CHECK_IN_TIME).size());
+                    final Node button = screen.button("Check In");
+                    assertFalse(what, button.isPartlyHidden());
+                    assertFalse(what, button.texts().get(0).isCutOff());
+                    assertFalse(what, screen.tagged(TestTags.CHECK_IN_TIME).isCutOff());
+                }
+            }
+        }
+    }
+
+    // As large as the user has asked for, to the pixel, at every size of text
+    @Test
+    @Config(sdk = 36, qualifiers = "w411dp-h891dp")
+    public void theTimeOfTheCheckInHasItsFullSizeWhereThereIsRoom() {
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            pickTime(screen, 22, 30);
+            for (float scale : new float[] {0.85f, 1f, 1.15f, 1.3f, 1.5f, 1.8f, 2f}) {
+                show(scenario, "en-rUS-w411dp-h891dp-420dpi", scale);
+                final Node time = screen.tagged(TestTags.CHECK_IN_TIME);
+                final Paint paint = new Paint();
+                scenario.onActivity(activity -> paint.setTextSize(TypedValue.applyDimension(
+                        TypedValue.COMPLEX_UNIT_SP, 24, activity.getResources().getDisplayMetrics())));
+                assertEquals("at " + scale, paint.measureText(time.text()), time.textWidth(), 1.5);
             }
         }
     }
