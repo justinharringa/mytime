@@ -25,7 +25,6 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -75,6 +74,12 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.IntrinsicMeasurable
+import androidx.compose.ui.layout.IntrinsicMeasureScope
+import androidx.compose.ui.layout.LayoutModifier
+import androidx.compose.ui.layout.Measurable
+import androidx.compose.ui.layout.MeasureResult
+import androidx.compose.ui.layout.MeasureScope
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -99,6 +104,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.unit.dp
@@ -451,8 +457,6 @@ private fun TotalOfTheDay(day: Day) {
         Text(
             day.total,
             modifier = Modifier
-                // Goes on in a second line before it takes the room of the check mark
-                .weight(1f, fill = false)
                 .testTag(TestTags.DAY_TOTAL)
                 .semantics { hideFromAccessibility() },
             color = if (day.reachedTarget) totalColors.reachedTarget else totalColors.belowTarget,
@@ -687,7 +691,7 @@ private fun TimeOfTheCheckIn(at: ZonedDateTime, anotherDay: Boolean, modifier: M
     Text(
         shown,
         modifier = modifier
-            .widthIn(min = with(LocalDensity.current) { smallWidth.toDp() })
+            .then(NeedsWidth(smallWidth))
             .testTag(TestTags.CHECK_IN_TIME)
             .semantics { contentDescription = spoken },
         // Smaller where there is too little room, as with large text: on two lines, or without its
@@ -697,6 +701,17 @@ private fun TimeOfTheCheckIn(at: ZonedDateTime, anotherDay: Boolean, modifier: M
         maxLines = 1,
         style = style,
     )
+}
+
+// What a FlowRow is told that this needs, when it decides what goes on a line. Of a text by itself
+// that is its longest word in full size, also when the text can get smaller.
+private data class NeedsWidth(private val width: Int) : LayoutModifier {
+    override fun MeasureScope.measure(measurable: Measurable, constraints: Constraints): MeasureResult {
+        val content = measurable.measure(constraints)
+        return layout(content.width, content.height) { content.place(0, 0) }
+    }
+
+    override fun IntrinsicMeasureScope.minIntrinsicWidth(measurable: IntrinsicMeasurable, height: Int) = width
 }
 
 @Composable

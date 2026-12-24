@@ -12,6 +12,7 @@ import android.app.Activity;
 import android.app.Application;
 import android.graphics.Color;
 import android.os.Build;
+import android.provider.Settings;
 
 import androidx.core.graphics.ColorUtils;
 import androidx.core.view.WindowInsetsControllerCompat;
@@ -49,8 +50,10 @@ import java.nio.file.Paths;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -747,8 +750,11 @@ public class ThemeTest {
     // It used to get what the total left of the line: 01, /0, 7/ and 26 under each other
     @Test
     public void theDateOfADayIsOnOneLineWhateverTheRoom() {
+        final List<String> sizes = new ArrayList<>(NARROW_SCREENS);
+        // At 200% these have room for both, but next to none between them (Android 8, and 16)
+        sizes.addAll(List.of("w406dp-h891dp-port", "w408dp-h891dp-port"));
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
-            for (String size : NARROW_SCREENS) {
+            for (String size : sizes) {
                 for (float scale : TEXT_SCALES) {
                     show(scenario, "en-rUS-" + size, scale);
                     int rows = 0;
@@ -778,18 +784,21 @@ public class ThemeTest {
         }
     }
 
-    // There it has always been: under the date it would cost the list a line
+    // There it has always been: under the date it would cost the list a line. The totals line up.
     @Test
     @Config(qualifiers = "w411dp-h891dp")
     public void theTotalOfADayIsBesideTheDateWhereThereIsRoom() {
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
             for (float scale : TEXT_SCALES) {
                 show(scenario, "w411dp-h891dp", scale);
+                final Set<Integer> ends = new HashSet<>();
                 for (Node row : screen.allTagged(TestTags.DAY)) {
                     final int[] date = row.tagged(TestTags.DAY_DATE).get(0).bounds();
                     final int[] total = row.tagged(TestTags.DAY_TOTAL).get(0).bounds();
                     assertTrue("at " + scale, date[2] < total[0] && date[1] < total[3] && total[1] < date[3]);
+                    ends.add(total[2]);
                 }
+                assertEquals("at " + scale, 1, ends.size());
             }
         }
     }
@@ -819,6 +828,26 @@ public class ThemeTest {
                         assertTrue(what, screen.tagged(TestTags.CHECK_IN_LIST).height() >= 48 * density());
                     }
                 }
+            }
+        }
+    }
+
+    // "22:30", or "22.30" in Finnish, has no space to break a line at, and gets smaller all the
+    // same before the button goes under it, which costs the list a line
+    @Test
+    public void aTimeWithoutASpaceGetsSmallerToStayBesideTheButton() {
+        Settings.System.putString(application.getContentResolver(), Settings.System.TIME_12_24, "24");
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            pickTime(screen, 22, 30);
+            for (String language : List.of("en-rUS", "fi-rFI")) {
+                show(scenario, language + "-w900dp-h900dp-port", 2f);
+                final float full = screen.tagged(TestTags.CHECK_IN_TIME).textWidth();
+                show(scenario, language + "-w270dp-h653dp-port", 2f);
+                final Node time = screen.tagged(TestTags.CHECK_IN_TIME);
+                final String what = time.text() + ": " + time.textWidth() / full + " of its size";
+                assertTrue(what, time.textWidth() < full);
+                assertFalse(what, time.isCutOff());
+                assertTrue(what, screen.button("Check In").bounds()[1] < time.bounds()[3]);
             }
         }
     }
