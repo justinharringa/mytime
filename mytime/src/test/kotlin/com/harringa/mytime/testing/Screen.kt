@@ -25,7 +25,6 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.performClick
@@ -198,7 +197,7 @@ class Screen : TestRule {
      */
     fun savePictures(name: String): List<File> {
         settle()
-        val windows = compose.onAllNodes(isRoot())
+        val windows = compose.onAllNodes(isAWholeWindow, useUnmergedTree = true)
         return List(windows.fetchSemanticsNodes().size) { index ->
             File("build/pictures/$name-${index + 1}.png").also { file ->
                 file.parentFile!!.mkdirs()
@@ -220,6 +219,18 @@ class Screen : TestRule {
         private const val MORE_OPTIONS = "More options"
 
         val isText = SemanticsMatcher.keyIsDefined(SemanticsProperties.Text)
+
+        // Compose takes the picture of a dialog or a menu only of what is marked as one: the root
+        // above it stands for the screen under it
+        private val isAWholeWindow = SemanticsMatcher("is all of a window") { node ->
+            isOverTheScreen(node) || (node.isRoot && !holdsWhatIsOverTheScreen(node))
+        }
+
+        private fun isOverTheScreen(node: SemanticsNode): Boolean =
+            node.config.contains(SemanticsProperties.IsDialog) || node.config.contains(SemanticsProperties.IsPopup)
+
+        private fun holdsWhatIsOverTheScreen(node: SemanticsNode): Boolean =
+            node.children.any { isOverTheScreen(it) || holdsWhatIsOverTheScreen(it) }
 
         // What can be clicked in a menu, which Compose shows in a popup
         private val isMenuItem = hasClickAction() and SemanticsMatcher("is in a popup") { node ->

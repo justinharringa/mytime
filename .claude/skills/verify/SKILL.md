@@ -1,6 +1,6 @@
 ---
 name: verify
-description: Check a change to the My Time app before committing it. Runs the tests, draws the screens the change touches and has you look at them by day, by night, small and with large text, and lists what only a phone can show. Use after any change to the app, the timecalc library or the Gradle build, and whenever asked whether a change works. Not for a change to words only.
+description: Check a change to the My Time app before committing it. Runs the tests, draws the screens the change touches and has you look at them by day, by night, small and with large text, and lists what only a phone can show. Use after any change to the app, the timecalc library or the Gradle build, and whenever asked whether a change works. Not for a change to docs or comments only.
 ---
 
 # Verify a change to My Time
@@ -13,8 +13,8 @@ known broke, not that the screen looks right.
 **Only docs, comments or `.claude/` changed?** Skip this, and say so.
 
 **Releasing is the owner's.** Checking a release script never means running one for real:
-`scripts/version.sh` without `--dry-run` pushes a tag that starts a release. Its tests are
-`python3 -m unittest discover -s scripts -p 'test_*.py'`.
+`scripts/version.sh` without `--dry-run` pushes a tag that starts a release, and no test covers
+it. The Play scripts have tests: `python3 -m unittest discover -s scripts -p 'test_*.py'`.
 
 ## 1. Run the tests of what you touched
 
@@ -72,8 +72,8 @@ rm -rf mytime/build/pictures
 ```
 
 `--rerun` matters: without it Gradle can answer from its cache, and you look at old pictures.
-They are in `mytime/build/pictures/`, one for each open window. `SavedPicturesTest` is a
-working example.
+They are in `mytime/build/pictures/`, one for each open window: the screen is `-1`, a dialog or
+a menu over it `-2`. `SavedPicturesTest` is a working example.
 
 Draw at least these:
 
