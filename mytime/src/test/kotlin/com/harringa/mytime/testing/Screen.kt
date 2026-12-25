@@ -1,6 +1,7 @@
 package com.harringa.mytime.testing
 
 import android.app.Dialog
+import android.graphics.Bitmap
 import android.os.SystemClock
 import android.view.InputDevice
 import android.view.KeyEvent
@@ -24,7 +25,6 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.ComposeTestRule
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.performClick
@@ -51,6 +51,7 @@ import org.junit.runners.model.Statement
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.shadows.ShadowDialog
 import org.robolectric.util.ReflectionHelpers
+import java.io.File
 
 // Longer than a keyboard waits before it repeats a key that is held down
 private const val HOLD_MILLIS = 700L
@@ -188,6 +189,24 @@ class Screen : TestRule {
     /** Lets Compose draw whatever has changed. */
     fun settle() = compose.waitForIdle()
 
+    /**
+     * Saves a picture of every window that is open, the screen first and what is over it after
+     * that, and returns the files: `mytime/build/pictures/[name]-1.png`, and so on. For whoever
+     * wants to see what a test only checks: `.claude/skills/verify/SKILL.md` says how. Needs
+     * Robolectric's native graphics, and Android 9 or later for a dialog.
+     */
+    fun savePictures(name: String): List<File> {
+        settle()
+        val windows = compose.onAllNodes(isAWholeWindow, useUnmergedTree = true)
+        return List(windows.fetchSemanticsNodes().size) { index ->
+            File("build/pictures/$name-${index + 1}.png").also { file ->
+                file.parentFile!!.mkdirs()
+                val picture = windows[index].captureToImage().asAndroidBitmap()
+                file.outputStream().use { check(picture.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+            }
+        }
+    }
+
     /** Lets [millis] pass on the clock that Compose tells the time of a gesture by. */
     internal fun advanceBy(millis: Long) {
         compose.mainClock.advanceTimeBy(millis)
@@ -200,6 +219,18 @@ class Screen : TestRule {
         private const val MORE_OPTIONS = "More options"
 
         val isText = SemanticsMatcher.keyIsDefined(SemanticsProperties.Text)
+
+        // Compose takes the picture of a dialog or a menu only of what is marked as one: the root
+        // above it stands for the screen under it
+        private val isAWholeWindow = SemanticsMatcher("is all of a window") { node ->
+            isOverTheScreen(node) || (node.isRoot && !holdsWhatIsOverTheScreen(node))
+        }
+
+        private fun isOverTheScreen(node: SemanticsNode): Boolean =
+            node.config.contains(SemanticsProperties.IsDialog) || node.config.contains(SemanticsProperties.IsPopup)
+
+        private fun holdsWhatIsOverTheScreen(node: SemanticsNode): Boolean =
+            node.children.any { isOverTheScreen(it) || holdsWhatIsOverTheScreen(it) }
 
         // What can be clicked in a menu, which Compose shows in a popup
         private val isMenuItem = hasClickAction() and SemanticsMatcher("is in a popup") { node ->
