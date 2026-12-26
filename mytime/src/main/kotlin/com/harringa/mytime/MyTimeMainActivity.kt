@@ -130,6 +130,9 @@ class MyTimeMainActivity : ComponentActivity() {
     // it (see letMessagesThroughAfter())
     private var messagesWaitFor: Any? = null
 
+    // When the user dismissed the last message
+    private var messageReadAt: Long? = null
+
     private lateinit var foregroundSessions: ForegroundSessions
 
     // What the next check-in is for, and the time picker while it is open; and the stay in the
@@ -199,17 +202,21 @@ class MyTimeMainActivity : ComponentActivity() {
                     onCustomClosed = ::close,
                     checkInEnabled = checkInEnabled,
                     onCheckIn = ::checkIn,
-                    // When the time picker or a question about a delete closes, nothing opens
-                    // in its place, and the second tap of a double tap on its OK or Cancel
-                    // reaches the screen under it. A touch that begins there while either is
-                    // open, or was a moment ago, is that tap.
-                    checkInBarIgnoresTouch = { messagesWaitFor != null },
+                    // When the time picker, a question about a delete or the last message
+                    // closes, nothing opens in its place, and the second tap of a double tap on
+                    // its OK or Cancel reaches the screen under it. A touch that begins there a
+                    // moment after one has closed is that tap.
+                    ignoresTaps = { messagesWaitFor != null || aMessageWasJustRead() },
                     onExport = ::export,
                     onImport = ::import,
                     onAbout = { startActivity(Intent(this, AboutActivity::class.java)) },
                     message = shownOutcome,
                     // Its collector below then shows the next in line, or none
-                    onMessageRead = { transferOutcomes.seen(it) },
+                    onMessageRead = {
+                        messageReadAt = SystemClock.uptimeMillis()
+                        transferOutcomes.seen(it)
+                    },
+                    onAddTo = ::openCustomTimeFor,
                     onDeleteFrom = ::askWhichToDelete,
                     deleteQuestion = deleteQuestion,
                     onDeletePicked = ::askWhetherToDelete,
@@ -324,6 +331,10 @@ class MyTimeMainActivity : ComponentActivity() {
         shownOutcome = unseen.takeUnless { isFinishing || messagesWaitFor != null }
     }
 
+    private fun aMessageWasJustRead(): Boolean = messageReadAt.let {
+        it != null && SystemClock.uptimeMillis() - it < ViewConfiguration.getDoubleTapTimeout()
+    }
+
     // The list shows a day in one row, so the first question is which of the day's check-ins,
     // unless it has only one. [day] is earliest first, as the row shows it, and two check-ins
     // at the same time are two entries: each is its own row in the database.
@@ -366,18 +377,19 @@ class MyTimeMainActivity : ComponentActivity() {
         }
     }
 
-    // Opens the time picker, at the time that Check In would save now. One thing at a time, as
-    // in askWhichToDelete(): the tap may have been on its way when the other opened.
-    private fun openCustomTime() {
+    // Opens the time picker, at the time that Check In would save now
+    private fun openCustomTime() = open { now, is24Hour -> CustomTime(checkInTime, now, is24Hour) }
+
+    // The same for [day], which the list shows as missing a check-in
+    private fun openCustomTimeFor(day: LocalDate) = open { now, is24Hour -> CustomTime(day, now, is24Hour) }
+
+    // One thing at a time, as in askWhichToDelete(): the tap may have been on its way when the
+    // other opened.
+    private fun open(picker: (now: ZonedDateTime, is24Hour: Boolean) -> CustomTime) {
         if (shownOutcome != null || deleteQuestion != null || customTime != null) {
             return
         }
-        val opened = ZonedDateTime.now()
-        customTime = CustomTime(
-            checkInTime,
-            opened,
-            is24Hour = DateFormat.is24HourFormat(this),
-        )
+        customTime = picker(ZonedDateTime.now(), DateFormat.is24HourFormat(this))
         messagesWaitFor = customTime
     }
 
@@ -472,7 +484,9 @@ class MyTimeMainActivity : ComponentActivity() {
                     Toast.LENGTH_SHORT,
                 ).show()
             }
-            updateCheckInList()
+            // One of an earlier day is not at the top, where a new check-in shows
+            val day = newTime.toLocalDate()
+            updateCheckInList(showing = day.takeIf { it.isBefore(LocalDate.now().minusDays(1)) })
             // Re-enable button after operation completes
             checkInEnabled = true
         }
@@ -491,14 +505,15 @@ class MyTimeMainActivity : ComponentActivity() {
     // Reloads the list shortly, once however often it is asked to in the meantime. A new list
     // starts at its top, which is where a new check-in shows. With [keepPlace] it stays where
     // the user has scrolled it to, and TalkBack stays on the day it was reading: after a
-    // delete, that is the day whose total just changed.
-    private fun updateCheckInList(keepPlace: Boolean = false) {
+    // delete, that is the day whose total just changed. With [showing] it goes to that day, or
+    // stays where it is if the day is in view.
+    private fun updateCheckInList(keepPlace: Boolean = false, showing: LocalDate? = null) {
         reload?.cancel()
         reload = lifecycleScope.launch {
             delay(RELOAD_DEBOUNCE_MILLIS)
             val read = checkInDays.load()
             if (!isFinishing) {
-                checkIns = CheckInList(read, keepsItsPlace = keepPlace)
+                checkIns = CheckInList(read, keepsItsPlace = keepPlace, showing = showing)
             }
         }
     }

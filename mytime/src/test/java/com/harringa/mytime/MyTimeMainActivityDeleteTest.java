@@ -173,11 +173,11 @@ public class MyTimeMainActivityDeleteTest {
         }
     }
 
-    // Only a long press asks. A tap on a day does nothing, as ever, and neither does a finger
-    // that lifts before the press is a long one.
+    // Only a long press asks. A tap on a day that has its check-ins does nothing, as ever, and
+    // neither does a finger that lifts before the press is a long one.
     @Test
     public void aTapOnADayAsksNothing() {
-        save(DAY.atTime(9, 0));
+        save(DAY.atTime(9, 0), DAY.atTime(17, 0));
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
             waitForListRows(1);
             final Node row = screen.row(MONDAY);
@@ -191,7 +191,7 @@ public class MyTimeMainActivityDeleteTest {
             row.fingerUp();
             settle();
             assertNoDialog();
-            assertEquals(List.of(DAY.atTime(9, 0)), provider.getAll());
+            assertEquals(2, provider.getAll().size());
         }
     }
 
@@ -465,14 +465,11 @@ public class MyTimeMainActivityDeleteTest {
                             : action.getLabel().toString());
                 }
             }
-            assertEquals(List.of("long click: Delete a check-in", "Delete a check-in"), labels);
+            assertEquals(
+                    List.of("add the missing check-in", "long click: Delete a check-in", "Delete a check-in"), labels);
             assertEquals("Delete a check-in", row.longClickLabel());
             assertTrue(row.isReadAsOne());
             assertEquals("Monday, January 5, 2026. Missing check in. Times: 9:00 AM", row.contentDescription());
-            // Nothing to tap: a tap on a day does nothing
-            assertFalse(row.canBeClicked());
-            assertFalse(info.isClickable());
-
             row.accessibilityLongClick();
 
             assertEquals(NINE_ON_MONDAY, showingDialog().text());
@@ -540,7 +537,7 @@ public class MyTimeMainActivityDeleteTest {
     // A press is not a long press
     @Test
     public void enterThatIsNotHeldAsksNothing() {
-        save(DAY.atTime(9, 0));
+        save(DAY.atTime(9, 0), DAY.atTime(17, 0));
         screen.isUsedWithAKeyboard();
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
             waitForListRows(1);
@@ -717,6 +714,8 @@ public class MyTimeMainActivityDeleteTest {
 
             assertEquals(EXPORT_FAILED, waitForDialogAfter(second).text());
             waitForDialogAfter(second).ok();
+            // At once it would be the second tap of a double tap on OK
+            readTheDialog();
             screen.button("Check In").click();
             waitUntil("the check-in to be saved", () -> provider.getAll().size() == 3);
         }

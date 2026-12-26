@@ -51,8 +51,13 @@ fun LocalDate.fullDate(resources: Resources): String = format(
     DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL).withLocale(resources.configuration.locales[0]),
 )
 
-/** A day where there is little room, in the phone's language: Mon, Jan 5. */
-fun LocalDate.shortDate(resources: Resources): String {
+/**
+ * A day where there is little room, in the phone's language: Mon, Jan 5. Where the other one with
+ * that date would be about as near to [today], with its year, and then without the day of the week:
+ * Jan 5, 2026.
+ */
+fun LocalDate.shortDate(resources: Resources, today: LocalDate): String {
     val locale = resources.configuration.locales[0]
-    return format(DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(locale, "EEEMMMd"), locale))
+    val parts = if (isAfter(today.minusMonths(6))) "EEEMMMd" else "yMMMd"
+    return format(DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(locale, parts), locale))
 }

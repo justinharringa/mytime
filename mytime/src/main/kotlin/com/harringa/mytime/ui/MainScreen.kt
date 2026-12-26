@@ -1,5 +1,6 @@
 package com.harringa.mytime.ui
 
+import android.content.res.Resources
 import android.text.format.DateFormat
 import android.view.ViewConfiguration
 import androidx.annotation.StringRes
@@ -27,6 +28,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.relocation.BringIntoViewRequester
@@ -134,10 +136,13 @@ import com.harringa.mytime.view.shortDate
  * on the day it was reading, when this takes the place of the check-ins it showed: after a
  * delete, that is the day whose total just changed. Otherwise the list shows its start, which
  * is where a new check-in is.
+ * @param showing a day that the list shows instead: one further down that has a new check-in. The
+ * list stays where it is if the day is in view.
  */
 class CheckInList @JvmOverloads constructor(
     checkInsByDate: Map<LocalDate, List<ListedCheckIn>>,
     val keepsItsPlace: Boolean = false,
+    val showing: LocalDate? = null,
 ) {
     private val shown = checkInsByDate.filterValues { it.isNotEmpty() }
 
@@ -168,10 +173,12 @@ class CheckInList @JvmOverloads constructor(
  * @param customTime the time picker while it is open, or null
  * @param onCustomPicked called when the user has set the time in the picker and confirmed it
  * @param onCustomClosed called when the user closes the picker without
- * @param checkInBarIgnoresTouch whether a touch that begins under the list now is dropped: see
+ * @param ignoresTaps whether a tap that begins now, in the list or under it, is dropped: see
  * [ignoringTouchesThatBeginWhile]
  * @param message the outcome of an export or import to tell the user now, or null
  * @param onMessageRead called when the user has dismissed the message about an outcome
+ * @param onAddTo called with a day that is missing a check-in when the user taps it, or presses
+ * Enter on the row that the keys have chosen
  * @param onDeleteFrom called with a day's check-ins, as its row shows them, when the user asks
  * to delete one of them: by a long press on the row, by the action the row offers TalkBack, or
  * by holding Enter down on the row that the keys have chosen
@@ -190,12 +197,13 @@ fun MainScreen(
     onCustomClosed: (CustomTime) -> Unit,
     checkInEnabled: Boolean,
     onCheckIn: () -> Unit,
-    checkInBarIgnoresTouch: () -> Boolean,
+    ignoresTaps: () -> Boolean,
     onExport: () -> Unit,
     onImport: () -> Unit,
     onAbout: () -> Unit,
     message: TransferOutcomes.Unseen?,
     onMessageRead: (TransferOutcomes.Unseen) -> Unit,
+    onAddTo: (LocalDate) -> Unit,
     onDeleteFrom: (List<ListedCheckIn>) -> Unit,
     deleteQuestion: DeleteQuestion?,
     onDeletePicked: (ListedCheckIn) -> Unit,
@@ -217,12 +225,12 @@ fun MainScreen(
                 onCustom = onCustom,
                 enabled = checkInEnabled,
                 onCheckIn = onCheckIn,
-                ignoresTouch = checkInBarIgnoresTouch,
+                ignoresTouch = ignoresTaps,
             )
         },
     ) { padding ->
         if (checkIns != null) {
-            DayList(checkIns, padding, onDeleteFrom)
+            DayList(checkIns, now.toLocalDate(), padding, ignoresTaps, onAddTo, onDeleteFrom)
         }
     }
     if (customTime != null) {
@@ -285,22 +293,32 @@ private fun MainMenu(onExport: () -> Unit, onImport: () -> Unit, onAbout: () -> 
 @Composable
 private fun DayList(
     checkIns: CheckInList,
+    today: LocalDate,
     padding: PaddingValues,
+    ignoresTaps: () -> Boolean,
+    onAddTo: (LocalDate) -> Unit,
     onDeleteFrom: (List<ListedCheckIn>) -> Unit,
 ) {
     val state = rememberLazyListState()
     // Whenever the list has been read again, it shows its start: the newest day, which is
-    // where a check-in just made has gone. Not after a delete.
+    // where a check-in just made has gone. Not after a delete, or for one of an earlier day.
     LaunchedEffect(checkIns) {
-        if (!checkIns.keepsItsPlace) {
+        val row = checkIns.dates.indexOf(checkIns.showing)
+        if (row >= 0) {
+            if (!state.showsAllOf(checkIns.dates[row].toEpochDay())) {
+                state.scrollToItem(row)
+            }
+        } else if (!checkIns.keepsItsPlace) {
             state.scrollToItem(0)
         }
     }
+    // Each row's day as it shows it, worked out when the row comes into view
+    fun dayOf(row: Int, resources: Resources) = Day.of(checkIns.days[row].map { it.moment }, resources)
     val listDescription = stringResource(R.string.checkInListDescription)
     val resources = LocalResources.current
     // For a keyboard or a D-pad the list is one stop, as the old list was: it takes the focus,
-    // and the keys then go from row to row. The row they have chosen shows it, and holding
-    // Enter down on it is what a long press is for a finger.
+    // and the keys then go from row to row. The row they have chosen shows it, and Enter
+    // on it is a tap, or held down what a long press is for a finger.
     val interactions = remember { MutableInteractionSource() }
     val focused by interactions.collectIsFocusedAsState()
     var chosen by remember { mutableIntStateOf(0) }
@@ -309,6 +327,7 @@ private fun DayList(
     // and in touch mode the system may hand it the focus that something else gave up.
     val showsItsRow = focused && LocalInputModeManager.current.inputMode == InputMode.Keyboard
     val step = with(LocalDensity.current) { KeyboardScrollStep.toPx() }
+    val press = remember { KeyPress() }
     LazyColumn(
         modifier = Modifier
             // Between the bars, not behind them: what is under the list is under it for a
@@ -322,6 +341,12 @@ private fun DayList(
                 step = step,
                 chosen = { rowForKeys },
                 choose = { chosen = it },
+                press = press,
+                onClick = { row ->
+                    if (row in checkIns.days.indices && dayOf(row, resources).isMissingACheckIn) {
+                        onAddTo(checkIns.dates[row])
+                    }
+                },
                 onLongPress = { row -> checkIns.days.getOrNull(row)?.let(onDeleteFrom) },
             )
             // With no row there is nothing to show the focus, and nothing for a key to do
@@ -331,16 +356,25 @@ private fun DayList(
         // A row is its day's for as long as the day is in the list, whatever is read anew or
         // deleted around it. So TalkBack stays on the day it was reading, and a finger that
         // is held on a row while the list changes is still on that day, or on none.
-        itemsIndexed(checkIns.days, key = { row, _ -> checkIns.dates[row].toEpochDay() }) { row, day ->
+        itemsIndexed(checkIns.days, key = { row, _ -> checkIns.dates[row].toEpochDay() }) { row, checkInsOfTheDay ->
+            // Again when the list has been read again: today's total counts up to now. And when
+            // midnight has passed: what was open yesterday is missing then.
+            val day = remember(checkIns, checkInsOfTheDay, resources, today) { dayOf(row, resources) }
             DayRow(
-                // Worked out when the row comes into view, and again when the list has been
-                // read again: today's total counts up to now
-                remember(checkIns, day, resources) { Day.of(day.map { it.moment }, resources) },
+                day,
                 chosenByKeys = showsItsRow && row == rowForKeys,
-                onDelete = { onDeleteFrom(day) },
+                ignoresTaps = ignoresTaps,
+                onAdd = if (day.isMissingACheckIn) ({ onAddTo(day.date) }) else null,
+                onDelete = { onDeleteFrom(checkInsOfTheDay) },
             )
         }
     }
+}
+
+// Whether all of the row with this key is in view
+private fun LazyListState.showsAllOf(key: Any): Boolean = layoutInfo.visibleItemsInfo.any {
+    it.key == key &&
+        it.offset >= layoutInfo.viewportStartOffset && it.offset + it.size <= layoutInfo.viewportEndOffset
 }
 
 /**
@@ -348,16 +382,28 @@ private fun DayList(
  * it, and none has a contentDescription of its own.
  *
  * @param chosenByKeys whether to show that the keys of a keyboard act on this row
+ * @param ignoresTaps whether a tap that begins now is dropped. Not a long press, which is
+ * nobody's second tap.
+ * @param onAdd called when the user taps the row, or null if a tap does nothing
  * @param onDelete called when the user asks to delete one of the day's check-ins: with a long
  * press, or with the action that the row offers accessibility services for those who cannot
  * press and hold, or do not think to
  */
 @Composable
-private fun DayRow(day: Day, chosenByKeys: Boolean, onDelete: () -> Unit) {
+private fun DayRow(
+    day: Day,
+    chosenByKeys: Boolean,
+    ignoresTaps: () -> Boolean,
+    onAdd: (() -> Unit)?,
+    onDelete: () -> Unit,
+) {
     val focusColor = MaterialTheme.colorScheme.primary
+    val addLabel = stringResource(R.string.addMissingCheckInAction)
     val deleteLabel = stringResource(R.string.deleteCheckInTitle)
     // The row as it is now, for a press that began on an earlier one
+    val add by rememberUpdatedState(onAdd)
     val delete by rememberUpdatedState(onDelete)
+    val dropsTaps by rememberUpdatedState(ignoresTaps)
     val interactions = remember { MutableInteractionSource() }
     val haptics = LocalHapticFeedback.current
     Column(
@@ -377,11 +423,13 @@ private fun DayRow(day: Day, chosenByKeys: Boolean, onDelete: () -> Unit) {
                     )
                 }
             }
-            // The row shows a finger that stays on it, though only a long press does something
+            // The row shows a finger that stays on it, or a tap that does something
             .indication(interactions, LocalIndication.current)
             .pointerInput(Unit) {
+                var dropped = false
                 detectTapGestures(
                     onPress = { where ->
+                        dropped = dropsTaps()
                         // Not at once: a finger that goes down to scroll the list, or for a
                         // tap, is not on its way to a long press
                         val gone = withTimeoutOrNull(ViewConfiguration.getTapTimeout().toLong()) {
@@ -394,6 +442,15 @@ private fun DayRow(day: Day, chosenByKeys: Boolean, onDelete: () -> Unit) {
                             interactions.emit(
                                 if (lifted) PressInteraction.Release(press) else PressInteraction.Cancel(press),
                             )
+                        } else if (gone && add != null && !dropped) {
+                            val press = PressInteraction.Press(where)
+                            interactions.emit(press)
+                            interactions.emit(PressInteraction.Release(press))
+                        }
+                    },
+                    onTap = {
+                        if (!dropped) {
+                            add?.invoke()
                         }
                     },
                     onLongPress = {
@@ -406,6 +463,12 @@ private fun DayRow(day: Day, chosenByKeys: Boolean, onDelete: () -> Unit) {
                 contentDescription = day.spoken
                 if (chosenByKeys) {
                     selected = true
+                }
+                if (onAdd != null) {
+                    onClick(addLabel) {
+                        onAdd()
+                        true
+                    }
                 }
                 // What a service does for a long press, and the same under its name in
                 // TalkBack's menu of actions for the row
@@ -465,7 +528,8 @@ private fun TotalOfTheDay(day: Day) {
             style = MaterialTheme.typography.bodyLarge,
         )
         // Colour is not the only sign of a total at the target: it also gets a check mark.
-        // Every row keeps the room for one, so the totals line up.
+        // Every row keeps the room for one, so the totals line up. A day to add a check-in to has
+        // a plus sign there.
         Spacer(Modifier.width(4.dp))
         if (day.reachedTarget) {
             Icon(
@@ -477,6 +541,17 @@ private fun TotalOfTheDay(day: Day) {
                     .testTag(TestTags.TARGET_REACHED)
                     .semantics { hideFromAccessibility() },
                 tint = totalColors.reachedTarget,
+            )
+        } else if (day.isMissingACheckIn) {
+            Icon(
+                painterResource(R.drawable.ic_add),
+                // TalkBack says what a tap does
+                contentDescription = null,
+                modifier = Modifier
+                    .size(CheckMarkSize)
+                    .testTag(TestTags.ADDS_A_CHECK_IN)
+                    .semantics { hideFromAccessibility() },
+                tint = totalColors.belowTarget,
             )
         } else {
             Spacer(Modifier.size(CheckMarkSize))
@@ -527,9 +602,9 @@ private fun CheckInBar(
                     ScaffoldDefaults.contentWindowInsets
                         .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom),
                 )
-                // When the time picker or a question about a delete closes, nothing opens in its
-                // place, and the second tap of a double tap on one of its buttons reaches this
-                // screen. It must not check in, or pick another time than the one just set.
+                // When the time picker, a question about a delete or the last message closes, nothing
+                // opens in its place, and the second tap of a double tap on one of its buttons
+                // reaches this screen. It must not check in, or pick another time than the one just set.
                 .ignoringTouchesThatBeginWhile { ignoresTouch() }
                 .padding(horizontal = dimensionResource(R.dimen.activity_horizontal_margin)),
         ) {
@@ -539,7 +614,7 @@ private fun CheckInBar(
             val savesHeight = window.height < LowScreen * density.fontScale
             val at = picked.at(now)
             // The day of the check-in, if that is not today, which nobody can tell from the time.
-            // Of a time that the user has set it is a guess, which they can put right: always.
+            // Of a time that the user has set always: it can be a guess, which they can put right.
             val anotherDay = at.toLocalDate() != now.toLocalDate()
             val showsTheDay = anotherDay || picked is CheckInTime.Custom
             // On a line of its own where it would be cut up between the time and the button
@@ -568,7 +643,7 @@ private val WideScreen = 500.dp
 private fun DayOfTheCheckIn(picked: CheckInTime, now: ZonedDateTime, onPick: (CheckInTime) -> Unit) {
     val resources = LocalResources.current
     val day = picked.at(now).toLocalDate()
-    val shown = if (day == now.toLocalDate()) stringResource(R.string.today) else day.shortDate(resources)
+    val shown = if (day == now.toLocalDate()) stringResource(R.string.today) else day.shortDate(resources, now.toLocalDate())
     if (picked !is CheckInTime.Custom) {
         Text(
             shown,
@@ -588,8 +663,8 @@ private fun DayOfTheCheckIn(picked: CheckInTime, now: ZonedDateTime, onPick: (Ch
         label = {
             Text(
                 shown,
+                // In two lines rather than cut off, on a very narrow screen with large text
                 Modifier.testTag(TestTags.CHECK_IN_DATE).semantics { contentDescription = spoken },
-                maxLines = 1,
             )
         },
         modifier = Modifier.semantics {

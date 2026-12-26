@@ -37,6 +37,7 @@ private val NO_BREAK_SPACES = Regex("[\u00A0\u202F]")
  * @param dateText the day, as the row shows it
  * @param times the day's check-in times, earliest first
  * @param total the time between the check-ins, or that the day is missing a check-in
+ * @param isMissingACheckIn whether the day is over and a check-in has no pair: there is one to add
  * @param reachedTarget whether [total] is a total of at least the target
  * @param spoken the whole row as one sentence. The visible texts do not read aloud well
  * ("01/05/26", "08h 30m", "09:00  17:30"): here the date is spelled out, the total is in words,
@@ -47,6 +48,7 @@ class Day(
     val dateText: String,
     val times: String,
     val total: String,
+    val isMissingACheckIn: Boolean,
     val reachedTarget: Boolean,
     val spoken: String,
 ) {
@@ -71,6 +73,7 @@ class Day(
                         Locale.ENGLISH, "%02dh %02dm", totalTime.toHours(), totalTime.toMinutes() % 60,
                     )
                 },
+                isMissingACheckIn = totalTime == null,
                 reachedTarget = totalTime != null && totalTime.toHours() >= TARGET_HOURS,
                 spoken = describe(checkIns, totalTime, resources),
             )

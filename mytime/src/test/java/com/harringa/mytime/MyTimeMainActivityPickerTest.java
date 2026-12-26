@@ -1518,6 +1518,8 @@ public class MyTimeMainActivityPickerTest {
             assertNull(timePicker(screen));
             assertTrue(message.isShowing());
             message.ok();
+            // At once it would be the second tap of a double tap on OK
+            readTheDialog();
             assertNotNull(openTimePicker(screen));
         }
     }
