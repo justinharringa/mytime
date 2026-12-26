@@ -10,10 +10,12 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -37,11 +39,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
+import com.harringa.mytime.R
+import com.harringa.mytime.view.fullDate
+import com.harringa.mytime.view.shortDate
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZonedDateTime
@@ -49,6 +57,7 @@ import java.util.UUID
 
 private const val ID = "id"
 private const val DAY = "day"
+private const val IS_FOR = "isFor"
 private const val OPENED_WITH = "openedWith"
 private const val HOUR = "hour"
 private const val MINUTE = "minute"
@@ -71,6 +80,8 @@ class CustomTime private constructor(
     internal val id: String,
     private val openedOn: LocalDate,
     private val openedWith: CheckInTime.Custom,
+    /** The day that the user opened it for, which it sets a time of; or null if it is a guess. */
+    internal val isFor: LocalDate?,
     internal val state: TimePickerState,
     typed: Boolean,
 ) {
@@ -81,7 +92,22 @@ class CustomTime private constructor(
             id = UUID.randomUUID().toString(),
             openedOn = now.toLocalDate(),
             openedWith = CheckInTime.custom(shown, now),
-            state = shown.at(now).let { TimePickerState(it.hour, it.minute, is24Hour) },
+            isFor = null,
+            state = stateOf(shown, now, is24Hour),
+            typed = false,
+        )
+
+    /** Opens at [now] for a check-in on [day], with the time that it is. */
+    constructor(day: LocalDate, now: ZonedDateTime, is24Hour: Boolean) :
+        this(CheckInTime.onDay(day, now), day, now, is24Hour)
+
+    private constructor(shown: CheckInTime.Custom, isFor: LocalDate, now: ZonedDateTime, is24Hour: Boolean) :
+        this(
+            id = UUID.randomUUID().toString(),
+            openedOn = now.toLocalDate(),
+            openedWith = shown,
+            isFor = isFor,
+            state = stateOf(shown, now, is24Hour),
             typed = false,
         )
 
@@ -108,10 +134,10 @@ class CustomTime private constructor(
      *
      * @param isUsed whether there is a check-in for a pick already. If this opened with such a one,
      * the user sets the time of another check-in, also if it is the same time, and its day is
-     * guessed anew.
+     * guessed anew. Not if the user opened this for that day.
      */
     fun picked(now: ZonedDateTime, isUsed: (CheckInTime.Custom) -> Boolean): CheckInTime.Custom =
-        if (isUsed(openedWith)) {
+        if (isFor == null && isUsed(openedWith)) {
             CheckInTime.confirmed(time, openedOn, now)
         } else {
             openedWith.changedTo(time, openedOn, now)
@@ -122,6 +148,7 @@ class CustomTime private constructor(
         putString(ID, id)
         putString(DAY, openedOn.toString())
         putString(OPENED_WITH, openedWith.toSaved())
+        putString(IS_FOR, isFor?.toString())
         putInt(HOUR, state.hour)
         putInt(MINUTE, state.minute)
         // What is typed, which may be no time ("75"). The fields bring their text back by
@@ -135,6 +162,9 @@ class CustomTime private constructor(
     }
 
     companion object {
+        private fun stateOf(shown: CheckInTime, now: ZonedDateTime, is24Hour: Boolean) =
+            shown.at(now).let { TimePickerState(it.hour, it.minute, is24Hour) }
+
         fun fromSaved(saved: Bundle): CustomTime {
             val state = TimePickerState(
                 initialHour = saved.getInt(HOUR),
@@ -153,6 +183,7 @@ class CustomTime private constructor(
                 id = checkNotNull(saved.getString(ID)),
                 openedOn = LocalDate.parse(saved.getString(DAY)),
                 openedWith = CheckInTime.fromSaved(checkNotNull(saved.getString(OPENED_WITH))) as CheckInTime.Custom,
+                isFor = saved.getString(IS_FOR)?.let(LocalDate::parse),
                 state = state,
                 typed = saved.getBoolean(TYPED),
             ).apply { timesOnTheDial = saved.getInt(TIMES_ON_THE_DIAL) }
@@ -201,7 +232,9 @@ internal fun CustomTimeDialog(custom: CustomTime, onPick: () -> Unit, onClose: (
             // The window is the whole screen, and is told of the keyboard
             decorFitsSystemWindows = false,
         ),
-        title = { TimePickerDialogDefaults.Title(mode) },
+        title = {
+            if (custom.isFor == null) TimePickerDialogDefaults.Title(mode) else TitleWithTheDay(custom.isFor)
+        },
         modeToggleButton = {
             if (dial != null) {
                 TimePickerDialogDefaults.DisplayModeToggle(
@@ -240,6 +273,20 @@ internal fun CustomTimeDialog(custom: CustomTime, onPick: () -> Unit, onClose: (
             }
         }
     }
+}
+
+// For a day that the user has tapped in the list, which the dialog may cover. The day alone fits
+// on one line with the largest text too: the dial has no room for a second. Otherwise as
+// Material's own title is.
+@Composable
+private fun TitleWithTheDay(day: LocalDate) {
+    val resources = LocalResources.current
+    val inFull = stringResource(R.string.checkInOnDay, day.fullDate(resources))
+    Text(
+        day.shortDate(resources, LocalDate.now()),
+        Modifier.padding(bottom = 20.dp).semantics { contentDescription = inFull },
+        style = MaterialTheme.typography.labelMedium,
+    )
 }
 
 /**

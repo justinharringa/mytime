@@ -141,6 +141,11 @@ sealed interface CheckInTime {
             return Custom(moment.toLocalDateTime(), second = moment != moment.withEarlierOffsetAtOverlap())
         }
 
+        /** The time that it is at [now], on [day], which the user has chosen. */
+        @JvmStatic
+        fun onDay(day: LocalDate, now: ZonedDateTime): Custom =
+            nearest(day.atTime(now.toLocalTime().truncatedTo(ChronoUnit.MINUTES)), now).copy(switched = true)
+
         // When the clocks go back, they show an hour twice. The one of the two that is nearest to
         // now, as with the day: at 01:30 the second time, 01:20 is ten minutes ago.
         private fun nearest(picked: LocalDateTime, now: ZonedDateTime): Custom {

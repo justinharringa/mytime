@@ -2,6 +2,7 @@ package com.harringa.mytime.ui;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import com.harringa.mytime.view.ListedCheckIn;
@@ -99,6 +100,7 @@ public class CheckInListTest {
 
         assertFalse(new CheckInList(byDate).getKeepsItsPlace());
         assertTrue(new CheckInList(byDate, true).getKeepsItsPlace());
+        assertNull(new CheckInList(byDate).getShowing());
     }
 
     private static ListedCheckIn listed(long id, LocalDateTime time) {

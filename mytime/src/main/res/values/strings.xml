@@ -24,6 +24,12 @@
          that it goes to: Monday, January 5, 2026 -->
     <string name="switchDayAction">switch to %1$s</string>
     <string name="missingCheckInText">Missing Check In</string>
+    <!-- What a tap on a day that is missing a check-in does, which TalkBack reads after
+         "Double-tap to" -->
+    <string name="addMissingCheckInAction">add the missing check-in</string>
+    <!-- What TalkBack reads for the title of the time picker for that day, which is the day alone.
+         %1$s is the day in full: Monday, January 5, 2026 -->
+    <string name="checkInOnDay">Check-in on %1$s</string>
     <string name="duplicateCheckInMessage">Already checked in at %1$s</string>
     <string name="checkInNotSavedMessage">The check-in at %1$s could not be saved.</string>
     <!-- The same two for a check-in that is not for today. %2$s is its day in full: Monday,

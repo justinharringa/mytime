@@ -76,6 +76,7 @@ public class DayTest {
         Day day = dayOf(PAST_DAY.atTime(1, 0), PAST_DAY.atTime(12, 0), PAST_DAY.atTime(13, 0));
 
         assertEquals("Missing Check In", day.getTotal());
+        assertTrue(day.isMissingACheckIn());
         // Eleven hours are there, but the day is not one to mark as done
         assertFalse(day.getReachedTarget());
     }
