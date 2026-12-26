@@ -275,8 +275,8 @@ internal fun CustomTimeDialog(custom: CustomTime, onPick: () -> Unit, onClose: (
     }
 }
 
-// For a day that the user has tapped in the list, which the dialog may cover. The day alone fits
-// on one line with the largest text too: the dial has no room for a second. Otherwise as
+// For a day that the user has tapped in the list, which the dialog may cover. Only the day, to
+// fit on one line with large text too: the dial takes nearly all the room there is. Otherwise as
 // Material's own title is.
 @Composable
 private fun TitleWithTheDay(day: LocalDate) {

@@ -30,9 +30,9 @@ What you pick stays for as long as you stay in the app, also through a check-in,
 
 ## Adding a missing check-in
 
-A day before today with a check-in that has no pair says **Missing Check In**, with a plus sign. Tap the day, however long ago it is: the time picker opens for it, with the day as its title. **OK** picks the time, and **Check In** then saves it on that day. The day is shown with the time, as for any other **Custom** time, and stays when you correct the time. A tap on it goes to today; to get back to the earlier day, tap that day in the list again. The list then shows the day with its new total. With TalkBack, double-tap the day; with a keyboard or a D-pad, go to the day with the arrow keys and press **Enter**.
+A day before today with a check-in that has no pair says **Missing Check In**, with a plus sign. Tap the day, however long ago it is: the time picker opens for it, with the day as its title. **OK** picks the time, and **Check In** then saves it on that day, which the list shows with its new total. The day is shown with the time, as for any other **Custom** time, and stays when you correct the time. A tap on it goes to today; to get back to the earlier day, tap that day in the list again. With TalkBack, double-tap the day; with a keyboard or a D-pad, go to the day with the arrow keys and press **Enter**.
 
-Only a day that is missing a check-in takes one this way. There is no way to add one to a day before yesterday that has none, or that has a pair for each.
+Only a day that is missing a check-in takes one this way. There is no way to add one by hand to a day before yesterday that has none, or that has a pair for each.
 
 ## Deleting a check-in
 

@@ -46,6 +46,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Locale;
 
@@ -132,9 +133,13 @@ public class MyTimeMainActivityMissingCheckInTest {
     public void okOnTheTimeThePickerOpensWithIsOfThatDay() {
         try (ActivityScenario<MyTimeMainActivity> scenario = launch(1)) {
             screen.button("+1 min").click();
+            // Allow for the clock going on to the next minute in between
+            final LocalTime before = LocalTime.now().truncatedTo(ChronoUnit.MINUTES);
             tap(missing).ok();
+            final LocalTime after = LocalTime.now().truncatedTo(ChronoUnit.MINUTES);
 
-            assertEquals(LocalTime.NOON, checkInTime(screen).withMinute(0));
+            final LocalTime shown = checkInTime(screen);
+            assertTrue(shown + " at " + before, shown.equals(before) || shown.equals(after));
             assertEquals(inShort(missing), shownDay());
         }
     }
@@ -241,7 +246,7 @@ public class MyTimeMainActivityMissingCheckInTest {
         final LocalDate old = LocalDate.now().minusYears(1);
         save(old.atTime(9, 0));
         try (ActivityScenario<MyTimeMainActivity> scenario = launch(2)) {
-            final String shown = old.format(DateTimeFormatter.ofPattern("EEE, MMM d, yyyy", Locale.US));
+            final String shown = old.format(DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.US));
             final TimePickerDialog picker = tap(old);
             assertEquals(1, titles(shown).size());
             picker.ok();
@@ -296,6 +301,30 @@ public class MyTimeMainActivityMissingCheckInTest {
         }
     }
 
+    // The list can get another row while the key is down, and another day is then in the place of
+    // the one that it went down on
+    @Test
+    public void enterDoesNotOpenThePickerForAnotherDayThanItWentDownOn() {
+        save(missing.minusDays(1).atTime(9, 0));
+        screen.isUsedWithAKeyboard();
+        try (ActivityScenario<MyTimeMainActivity> scenario = launch(2)) {
+            final Node list = screen.tagged(TestTags.CHECK_IN_LIST);
+            list.press("Tab");
+            list.press("Down");
+            assertEquals(List.of(listed(missing.minusDays(1))), screen.chosenDays());
+            list.enterDown();
+            screen.button("Check In").accessibilityClick();
+            waitUntil("the day that is new", () -> screen.rowCount() == 3);
+            assertEquals(List.of(listed(missing)), screen.chosenDays());
+
+            list.enterUp();
+
+            assertNull(timePicker(screen));
+            list.press("Enter");
+            assertEquals(1, titles(inShort(missing)).size());
+        }
+    }
+
     // ---- The list ----
 
     // A check-in of today shows at the top of the list, and one of a day further down does not
@@ -334,8 +363,9 @@ public class MyTimeMainActivityMissingCheckInTest {
 
             checkIn(82);
 
-            waitUntil("the day", () -> screen.rowOrNull(listed(missing)) != null
-                    && "08h 00m".equals(total(missing)));
+            // In one look, while the rows are changing
+            waitUntil("the day", () -> screen.shownDates().contains(listed(missing)));
+            waitUntil("the total", () -> "08h 00m".equals(total(missing)));
 
             // And one of today shows at the top as ever
             list.scrollToRow(30, 0);
@@ -401,6 +431,49 @@ public class MyTimeMainActivityMissingCheckInTest {
         }
     }
 
+    // Nor does the second tap on a message's OK, which is in the middle of the list
+    @Test
+    public void aSecondTapOnTheOkOfAMessageDoesNotOpenThePicker() {
+        try (ActivityScenario<MyTimeMainActivity> scenario = launch(1)) {
+            TransferOutcomes.of(ApplicationProvider.getApplicationContext())
+                    .add(TransferOutcome.ExportFailed.INSTANCE);
+            waitUntil("the message", () -> screen.latestMessage() != null);
+            final Node row = screen.row(listed(missing));
+            final long tapped = SystemClock.uptimeMillis();
+            screen.latestMessage().ok();
+
+            final long left = tapped + ViewConfiguration.getDoubleTapTimeout() * 2L / 3 - SystemClock.uptimeMillis();
+            assertTrue("it is later than that already, by " + -left, left >= 0);
+            letPass(left);
+            row.fingerDown();
+            readTheDialog();
+            row.fingerUp();
+            settle();
+
+            assertNull(timePicker(screen));
+            assertNotNull(tap(missing));
+        }
+    }
+
+    // A check-in that is open becomes a missing one at midnight, with the app open too
+    @Test
+    public void theDayThatHasJustEndedCanBeAddedTo() {
+        clock.moveToWhereItIs(LocalTime.of(23, 58));
+        final LocalDate today = LocalDate.now();
+        save(today.atTime(20, 0));
+        try (ActivityScenario<MyTimeMainActivity> scenario = launch(2)) {
+            assertEquals("03h 58m", total(today));
+            assertFalse(screen.row(listed(today)).canBeClicked());
+
+            clock.letPassOnTheClock(Duration.ofMinutes(3));
+            letPass(Duration.ofMinutes(1).toMillis());
+
+            waitUntil("the day to be over", () -> "Missing Check In".equals(total(today)));
+            tap(today).ok();
+            assertEquals(inShort(today), shownDay());
+        }
+    }
+
     // ---- Small screens and large text ----
 
     @Test
@@ -427,6 +500,38 @@ public class MyTimeMainActivityMissingCheckInTest {
                     assertEquals(where, inShort(missing), shownDay());
                     assertFalse(where, screen.tagged(TestTags.CHECK_IN_DATE).isCutOff());
                 }
+            }
+        }
+    }
+
+    // The year is what tells the day from the same date a year later: it must not be the part that
+    // has no room. The longest dates are not the English ones.
+    @Test
+    @Config(sdk = 36)
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    public void theYearOfADayLongPastIsNotCutOff() {
+        final LocalDate old = LocalDate.now().minusMonths(10);
+        save(old.atTime(9, 0));
+        for (String size : List.of("en-rUS-w280dp-h653dp", "pt-rBR-w320dp-h640dp", "pt-rBR-w360dp-h740dp")) {
+            RuntimeEnvironment.setQualifiers(size + "-port-xhdpi");
+            RuntimeEnvironment.setFontScale(2f);
+            try (ActivityScenario<MyTimeMainActivity> scenario = launch(2)) {
+                screen.tagged(TestTags.CHECK_IN_LIST).scrollToRow(1, 0);
+                // Not a tap, for which the middle of the row has to be in view
+                screen.row(listed(old)).accessibilityClick();
+                readTheDialog();
+                // Not timePicker(), which knows Material's picker by its English texts
+                final Node title = screen.texts().stream()
+                        .filter(text -> String.valueOf(text.contentDescription()).startsWith("Check-in on "))
+                        .findFirst().orElseThrow();
+                assertTrue(title.text(), title.text().contains(String.valueOf(old.getYear())));
+                assertFalse(size, title.isCutOff());
+                assertEquals(size, 1, title.lines());
+                screen.button("OK").click();
+                readTheDialog();
+                final Node day = screen.tagged(TestTags.CHECK_IN_DATE);
+                assertTrue(day.text(), day.text().contains(String.valueOf(old.getYear())));
+                assertFalse(size + ": " + day.text(), day.isCutOff());
             }
         }
     }

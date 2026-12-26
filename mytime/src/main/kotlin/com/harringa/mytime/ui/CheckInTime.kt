@@ -43,8 +43,8 @@ sealed interface CheckInTime {
      *
      * @param second whether it is the later one of the two moments that the clock shows this time
      * at, when it goes back. Any other time has only one, and there this says nothing.
-     * @param switched whether its day is one that the user has switched to, and not the guess of
-     * [confirmed]. Then it is the day of another time as well: see [changedTo].
+     * @param switched whether its day is one that the user has switched to, or chosen in the list,
+     * and not the guess of [confirmed]. Then it is the day of another time as well: see [changedTo].
      */
     data class Custom @JvmOverloads constructor(
         val picked: LocalDateTime,
@@ -61,8 +61,8 @@ sealed interface CheckInTime {
         /**
          * The day that a tap on this one's goes on to at [now]: from tomorrow to today, to
          * yesterday, and to tomorrow again. So one tap takes a time of today to yesterday, for
-         * the check-out that was forgotten, and one of tomorrow to today. Any other day, with
-         * the app open for days, goes to today.
+         * the check-out that was forgotten, and one of tomorrow to today. Any other day goes
+         * to today: one that the user chose in the list, or with the app open for days.
          */
         fun nextDay(now: ZonedDateTime): LocalDate {
             val today = now.toLocalDate()

@@ -230,7 +230,7 @@ fun MainScreen(
         },
     ) { padding ->
         if (checkIns != null) {
-            DayList(checkIns, padding, ignoresTaps, onAddTo, onDeleteFrom)
+            DayList(checkIns, now.toLocalDate(), padding, ignoresTaps, onAddTo, onDeleteFrom)
         }
     }
     if (customTime != null) {
@@ -293,6 +293,7 @@ private fun MainMenu(onExport: () -> Unit, onImport: () -> Unit, onAbout: () -> 
 @Composable
 private fun DayList(
     checkIns: CheckInList,
+    today: LocalDate,
     padding: PaddingValues,
     ignoresTaps: () -> Boolean,
     onAddTo: (LocalDate) -> Unit,
@@ -356,8 +357,9 @@ private fun DayList(
         // deleted around it. So TalkBack stays on the day it was reading, and a finger that
         // is held on a row while the list changes is still on that day, or on none.
         itemsIndexed(checkIns.days, key = { row, _ -> checkIns.dates[row].toEpochDay() }) { row, checkInsOfTheDay ->
-            // Again when the list has been read again: today's total counts up to now
-            val day = remember(checkIns, checkInsOfTheDay, resources) { dayOf(row, resources) }
+            // Again when the list has been read again: today's total counts up to now. And when
+            // midnight has passed: what was open yesterday is missing then.
+            val day = remember(checkIns, checkInsOfTheDay, resources, today) { dayOf(row, resources) }
             DayRow(
                 day,
                 chosenByKeys = showsItsRow && row == rowForKeys,
@@ -612,7 +614,7 @@ private fun CheckInBar(
             val savesHeight = window.height < LowScreen * density.fontScale
             val at = picked.at(now)
             // The day of the check-in, if that is not today, which nobody can tell from the time.
-            // Of a time that the user has set it is a guess, which they can put right: always.
+            // Of a time that the user has set always: it can be a guess, which they can put right.
             val anotherDay = at.toLocalDate() != now.toLocalDate()
             val showsTheDay = anotherDay || picked is CheckInTime.Custom
             // On a line of its own where it would be cut up between the time and the button
@@ -661,8 +663,8 @@ private fun DayOfTheCheckIn(picked: CheckInTime, now: ZonedDateTime, onPick: (Ch
         label = {
             Text(
                 shown,
+                // In two lines rather than cut off, on a very narrow screen with large text
                 Modifier.testTag(TestTags.CHECK_IN_DATE).semantics { contentDescription = spoken },
-                maxLines = 1,
             )
         },
         modifier = Modifier.semantics {

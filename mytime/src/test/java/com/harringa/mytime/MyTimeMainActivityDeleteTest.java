@@ -714,6 +714,8 @@ public class MyTimeMainActivityDeleteTest {
 
             assertEquals(EXPORT_FAILED, waitForDialogAfter(second).text());
             waitForDialogAfter(second).ok();
+            // At once it would be the second tap of a double tap on OK
+            readTheDialog();
             screen.button("Check In").click();
             waitUntil("the check-in to be saved", () -> provider.getAll().size() == 3);
         }

@@ -534,6 +534,18 @@ class Node internal constructor(
         screen.settle()
     }
 
+    /** Enter goes down on it, and stays down until [enterUp]. */
+    fun enterDown() {
+        interaction.performKeyInput { keyDown(Key.Enter) }
+        screen.settle()
+    }
+
+    /** The Enter that went down on it is let go. */
+    fun enterUp() {
+        interaction.performKeyInput { keyUp(Key.Enter) }
+        screen.settle()
+    }
+
     /**
      * What the screen it is on gets of a key that was pressed before the screen was there, and
      * is held down still: the key's repeats, and then its release. "Enter" or "Center".

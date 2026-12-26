@@ -90,7 +90,7 @@ internal fun Modifier.rowsChosenByKeys(
         if (press.key != event.key) {
             return@onPreviewKeyEvent false
         }
-        val click = press.row == row && !event.nativeKeyEvent.isCanceled
+        val click = press.on == state.keyOf(row) && !event.nativeKeyEvent.isCanceled
         press.ends()
         if (click) {
             onClick(row)
@@ -136,7 +136,7 @@ internal fun Modifier.rowsChosenByKeys(
         }
         else -> {
             if (event.key.isAClickKey && event.nativeKeyEvent.repeatCount == 0) {
-                press.begins(event.key, row)
+                press.begins(event.key, on = state.keyOf(row))
             }
             // The first repeat of a key that is held down comes when a press has become a
             // long one
@@ -154,12 +154,14 @@ internal fun Modifier.rowsChosenByKeys(
 internal class KeyPress {
     var key: Key? = null
         private set
-    var row = 0
+
+    /** The key of the row in the list: another row can be in its place when the key is let go. */
+    var on: Any? = null
         private set
 
-    fun begins(key: Key, row: Int) {
+    fun begins(key: Key, on: Any?) {
         this.key = key
-        this.row = row
+        this.on = on
     }
 
     fun ends() {
@@ -204,6 +206,9 @@ private fun LazyListState.rowAfterAPage(chosen: Int): Int {
     }
     return if (whole.any { it.index == chosen }) chosen else whole.firstOrNull()?.index ?: rowForKeys(chosen)
 }
+
+// The one that the list knows the row by
+private fun LazyListState.keyOf(row: Int): Any? = layoutInfo.visibleItemsInfo.firstOrNull { it.index == row }?.key
 
 // How many pixels of the row are out of view at the end that [direction] goes to
 private fun LazyListState.hiddenOf(row: Int, direction: Int): Int {

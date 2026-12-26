@@ -130,6 +130,9 @@ class MyTimeMainActivity : ComponentActivity() {
     // it (see letMessagesThroughAfter())
     private var messagesWaitFor: Any? = null
 
+    // When the user dismissed the last message
+    private var messageReadAt: Long? = null
+
     private lateinit var foregroundSessions: ForegroundSessions
 
     // What the next check-in is for, and the time picker while it is open; and the stay in the
@@ -199,17 +202,20 @@ class MyTimeMainActivity : ComponentActivity() {
                     onCustomClosed = ::close,
                     checkInEnabled = checkInEnabled,
                     onCheckIn = ::checkIn,
-                    // When the time picker or a question about a delete closes, nothing opens
-                    // in its place, and the second tap of a double tap on its OK or Cancel
-                    // reaches the screen under it. A touch that begins there while either is
-                    // open, or was a moment ago, is that tap.
-                    ignoresTaps = { messagesWaitFor != null },
+                    // When the time picker, a question about a delete or a message closes,
+                    // nothing opens in its place, and the second tap of a double tap on its OK
+                    // or Cancel reaches the screen under it. A touch that begins there while
+                    // either is open, or was a moment ago, is that tap.
+                    ignoresTaps = { messagesWaitFor != null || aMessageWasJustRead() },
                     onExport = ::export,
                     onImport = ::import,
                     onAbout = { startActivity(Intent(this, AboutActivity::class.java)) },
                     message = shownOutcome,
                     // Its collector below then shows the next in line, or none
-                    onMessageRead = { transferOutcomes.seen(it) },
+                    onMessageRead = {
+                        messageReadAt = SystemClock.uptimeMillis()
+                        transferOutcomes.seen(it)
+                    },
                     onAddTo = ::openCustomTimeFor,
                     onDeleteFrom = ::askWhichToDelete,
                     deleteQuestion = deleteQuestion,
@@ -323,6 +329,10 @@ class MyTimeMainActivity : ComponentActivity() {
     // having read it. The message shows when the question has been answered.
     private fun show(unseen: TransferOutcomes.Unseen?) {
         shownOutcome = unseen.takeUnless { isFinishing || messagesWaitFor != null }
+    }
+
+    private fun aMessageWasJustRead(): Boolean = messageReadAt.let {
+        it != null && SystemClock.uptimeMillis() - it < ViewConfiguration.getDoubleTapTimeout()
     }
 
     // The list shows a day in one row, so the first question is which of the day's check-ins,
