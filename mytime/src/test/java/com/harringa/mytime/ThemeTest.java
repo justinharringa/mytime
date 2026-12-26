@@ -952,6 +952,29 @@ public class ThemeTest {
         }
     }
 
+    // A phone on its side is wide, but low: a day must not take more of the list there
+    @Test
+    public void aWideScreenHasNoMoreSpaceAroundThings() {
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            show(scenario, "en-rUS-w411dp-h891dp-port", 1f);
+            final int dayOnAPhone = daysApart();
+            for (String size : List.of("w800dp-h411dp-land", "w918dp-h411dp-land", "w1280dp-h800dp-land")) {
+                show(scenario, "en-rUS-" + size, 1f);
+                assertEquals(size, dayOnAPhone, daysApart());
+                final int edge = screen.tagged(TestTags.SCREEN_TITLE).bounds()[0];
+                assertEquals(size, edge, screen.allTagged(TestTags.DAY_DATE).get(0).bounds()[0], 1);
+                assertEquals(size, edge, screen.tagged(TestTags.CHECK_IN_TIME).bounds()[0], 1);
+            }
+        }
+    }
+
+    // From the top of a day in the list to that of the next
+    private int daysApart() {
+        final List<Node> dates = screen.allTagged(TestTags.DAY_DATE);
+        assertTrue("only one day is on the screen", dates.size() > 1);
+        return dates.get(1).bounds()[1] - dates.get(0).bounds()[1];
+    }
+
     private void show(ActivityScenario<MyTimeMainActivity> scenario, String qualifiers, float scale) {
         RuntimeEnvironment.setQualifiers(qualifiers);
         RuntimeEnvironment.setFontScale(scale);
