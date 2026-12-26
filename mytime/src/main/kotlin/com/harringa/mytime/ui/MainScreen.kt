@@ -602,9 +602,9 @@ private fun CheckInBar(
                     ScaffoldDefaults.contentWindowInsets
                         .only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom),
                 )
-                // When the time picker or a question about a delete closes, nothing opens in its
-                // place, and the second tap of a double tap on one of its buttons reaches this
-                // screen. It must not check in, or pick another time than the one just set.
+                // When the time picker, a question about a delete or the last message closes, nothing
+                // opens in its place, and the second tap of a double tap on one of its buttons
+                // reaches this screen. It must not check in, or pick another time than the one just set.
                 .ignoringTouchesThatBeginWhile { ignoresTouch() }
                 .padding(horizontal = dimensionResource(R.dimen.activity_horizontal_margin)),
         ) {

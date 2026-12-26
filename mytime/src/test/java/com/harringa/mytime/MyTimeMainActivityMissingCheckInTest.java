@@ -512,7 +512,9 @@ public class MyTimeMainActivityMissingCheckInTest {
     public void theYearOfADayLongPastIsNotCutOff() {
         final LocalDate old = LocalDate.now().minusMonths(10);
         save(old.atTime(9, 0));
-        for (String size : List.of("en-rUS-w280dp-h653dp", "pt-rBR-w320dp-h640dp", "pt-rBR-w360dp-h740dp")) {
+        // On the second one the day takes two lines
+        for (String size : List.of(
+                "en-rUS-w280dp-h653dp", "pt-rBR-w280dp-h653dp", "pt-rBR-w320dp-h640dp", "pt-rBR-w360dp-h740dp")) {
             RuntimeEnvironment.setQualifiers(size + "-port-xhdpi");
             RuntimeEnvironment.setFontScale(2f);
             try (ActivityScenario<MyTimeMainActivity> scenario = launch(2)) {
@@ -526,7 +528,9 @@ public class MyTimeMainActivityMissingCheckInTest {
                         .findFirst().orElseThrow();
                 assertTrue(title.text(), title.text().contains(String.valueOf(old.getYear())));
                 assertFalse(size, title.isCutOff());
-                assertEquals(size, 1, title.lines());
+                if (!size.startsWith("pt-rBR-w280dp")) {
+                    assertEquals(size, 1, title.lines());
+                }
                 screen.button("OK").click();
                 readTheDialog();
                 final Node day = screen.tagged(TestTags.CHECK_IN_DATE);

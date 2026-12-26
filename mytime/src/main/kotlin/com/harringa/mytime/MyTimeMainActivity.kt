@@ -202,10 +202,10 @@ class MyTimeMainActivity : ComponentActivity() {
                     onCustomClosed = ::close,
                     checkInEnabled = checkInEnabled,
                     onCheckIn = ::checkIn,
-                    // When the time picker, a question about a delete or a message closes,
-                    // nothing opens in its place, and the second tap of a double tap on its OK
-                    // or Cancel reaches the screen under it. A touch that begins there while
-                    // either is open, or was a moment ago, is that tap.
+                    // When the time picker, a question about a delete or the last message
+                    // closes, nothing opens in its place, and the second tap of a double tap on
+                    // its OK or Cancel reaches the screen under it. A touch that begins there a
+                    // moment after one has closed is that tap.
                     ignoresTaps = { messagesWaitFor != null || aMessageWasJustRead() },
                     onExport = ::export,
                     onImport = ::import,
