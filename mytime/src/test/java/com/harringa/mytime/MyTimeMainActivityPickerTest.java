@@ -126,14 +126,15 @@ public class MyTimeMainActivityPickerTest {
         }
     }
 
-    // The short labels leave the list more room. TalkBack has room for all of it.
+    // The short labels leave the list more room. TalkBack has room for all of it, after what
+    // is on the button: "tap plus 1 min" only works if the spoken name has it.
     @Test
     public void talkBackSaysInWordsWhatTheShortLabelsMean() {
         try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
             assertNull(screen.button("Custom").contentDescription());
-            assertEquals("1 minute after", screen.button("+1 min").contentDescription());
+            assertEquals("+1 min, 1 minute after", screen.button("+1 min").contentDescription());
             assertNull(screen.button("Now").contentDescription());
-            assertEquals("1 minute before", screen.button("−1 min").contentDescription());
+            assertEquals("−1 min, 1 minute before", screen.button("−1 min").contentDescription());
         }
     }
 
@@ -1076,7 +1077,7 @@ public class MyTimeMainActivityPickerTest {
         }
     }
 
-    // "+1 min" and "before" have the day that the clock gives them: it is shown, and
+    // "+1 min" and "−1 min" have the day that the clock gives them: it is shown, and
     // there is nothing to switch
     @Test
     public void theDayOfAMinuteFromNowIsNotSwitched() {
