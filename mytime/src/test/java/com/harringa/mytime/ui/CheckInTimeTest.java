@@ -96,7 +96,7 @@ public class CheckInTimeTest {
         }
     }
 
-    // A minute or so after midnight is tomorrow's already, as it is for "1 minute after"
+    // A minute or so after midnight is tomorrow's already, as it is for "+1 min"
     @Test
     public void aTimeRightAfterTheNextMidnightIsTomorrows() {
         final String[][] table = {

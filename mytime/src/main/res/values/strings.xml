@@ -5,11 +5,14 @@
 
     <string name="checkInButton">Check In</string>
     <!-- What a check-in is for, which the user picks from these four. Custom opens a time
-         picker; the other three go by the clock. -->
+         picker; the other three go by the clock. Short, for the four to fit in one row on a
+         phone. What TalkBack reads for the two that are cut short is below. -->
     <string name="customTime">Custom</string>
-    <string name="minuteAfter">1 minute after</string>
+    <string name="minuteAfter">+1 min</string>
     <string name="now">Now</string>
-    <string name="minuteBefore">1 minute before</string>
+    <string name="minuteBefore">−1 min</string>
+    <string name="minuteAfterDescription">1 minute after</string>
+    <string name="minuteBeforeDescription">1 minute before</string>
     <!-- What TalkBack reads for the time that Check In would save. %1$s is that time as the
          screen shows it: 9:05 AM -->
     <string name="checkInTimeDescription">Check-in time: %1$s</string>

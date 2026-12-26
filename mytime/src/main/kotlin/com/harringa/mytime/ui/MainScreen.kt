@@ -488,12 +488,22 @@ private val CheckMarkSize = 18.dp
 
 private val FocusBorderWidth = 2.dp
 
+/**
+ * @param spoken what TalkBack reads for it, where that is not the label
+ * @param time what it picks, or null for Custom
+ */
+private class PickableTime(
+    @param:StringRes val label: Int,
+    val time: CheckInTime?,
+    @param:StringRes val spoken: Int? = null,
+)
+
 // What a check-in can be for, in the order of issue #9
 private val PickableTimes = listOf(
-    R.string.customTime to null,
-    R.string.minuteAfter to CheckInTime.FromNow(1),
-    R.string.now to CheckInTime.NOW,
-    R.string.minuteBefore to CheckInTime.FromNow(-1),
+    PickableTime(R.string.customTime, null),
+    PickableTime(R.string.minuteAfter, CheckInTime.FromNow(1), R.string.minuteAfterDescription),
+    PickableTime(R.string.now, CheckInTime.NOW),
+    PickableTime(R.string.minuteBefore, CheckInTime.FromNow(-1), R.string.minuteBeforeDescription),
 )
 
 // Under the list: what the check-in is for, the time that is, and the button that saves it
@@ -611,27 +621,28 @@ private fun TimeOptions(
     inOneRow: Boolean,
 ) {
     val modifier = Modifier.testTag(TestTags.CHECK_IN_OPTIONS).selectableGroup()
-    val space = Arrangement.spacedBy(8.dp)
+    // With 8dp the four are just too wide for a phone of 360dp
+    val space = Arrangement.spacedBy(4.dp)
     if (inOneRow) {
         Row(modifier.horizontalScroll(rememberScrollState()), space) {
-            PickableTimes.forEach { (label, time) -> TimeOption(label, time, picked, onPick, onCustom) }
+            PickableTimes.forEach { TimeOption(it, picked, onPick, onCustom) }
         }
     } else {
         FlowRow(modifier, space) {
-            PickableTimes.forEach { (label, time) -> TimeOption(label, time, picked, onPick, onCustom) }
+            PickableTimes.forEach { TimeOption(it, picked, onPick, onCustom) }
         }
     }
 }
 
-/** @param time what this one picks, or null for Custom */
 @Composable
 private fun TimeOption(
-    @StringRes label: Int,
-    time: CheckInTime?,
+    option: PickableTime,
     picked: CheckInTime,
     onPick: (CheckInTime) -> Unit,
     onCustom: () -> Unit,
 ) {
+    val time = option.time
+    val spoken = option.spoken?.let { stringResource(it) }
     val selected = if (time == null) picked is CheckInTime.Custom else picked == time
     // The one that is picked can be out of view, in a row that scrolls. All of it must be in view,
     // also what the check mark adds to it.
@@ -646,7 +657,13 @@ private fun TimeOption(
         selected = selected,
         // Custom opens the picker also when it is picked already, to change the time
         onClick = { if (time == null) onCustom() else onPick(time) },
-        label = { Text(stringResource(label), maxLines = 1) },
+        label = {
+            Text(
+                stringResource(option.label),
+                if (spoken == null) Modifier else Modifier.semantics { contentDescription = spoken },
+                maxLines = 1,
+            )
+        },
         // A chip calls itself a box to tick, of which there can be more than one
         modifier = Modifier
             .bringIntoViewRequester(intoView)

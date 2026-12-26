@@ -656,14 +656,38 @@ public class ThemeTest {
     public void theTimeThatIsPickedHasACheckMark() {
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
             waitForListRows(3);
-            for (String picked : List.of("Now", "1 minute after", "1 minute before")) {
+            for (String picked : List.of("Now", "+1 min", "−1 min")) {
                 screen.button(picked).click();
-                for (String option : List.of("Custom", "1 minute after", "Now", "1 minute before")) {
+                for (String option : List.of("Custom", "+1 min", "Now", "−1 min")) {
                     final Node chip = screen.button(option);
                     assertEquals(option, option.equals(picked), chip.isSelected());
                     final int beforeTheLabel = chip.texts().get(0).bounds()[0] - chip.bounds()[0];
                     assertEquals(option + " with " + picked + " picked: " + beforeTheLabel + " before the label",
                             option.equals(picked), beforeTheLabel >= 18 * density() + 8 * density());
+                }
+            }
+        }
+    }
+
+    // A second row is one that the list loses. The most common narrow phones are 360dp wide. With
+    // the pixels of a real phone: with fewer, each label is rounded up to a wider one.
+    @Test
+    public void theTimesToPickFromAreInOneRowOnAPhone() {
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            for (String size : List.of("w360dp-h640dp-port-xxhdpi", "w411dp-h891dp-port-420dpi")) {
+                show(scenario, "en-rUS-" + size, 1f);
+                final List<String> options = List.of("Custom", "+1 min", "Now", "−1 min");
+                for (String picked : options) {
+                    if (picked.equals("Custom")) {
+                        pickTime(screen, 22, 30);
+                    } else {
+                        screen.button(picked).click();
+                    }
+                    final int row = screen.button(picked).bounds()[1];
+                    for (String option : options) {
+                        assertEquals(option + " with " + picked + " picked, " + size,
+                                row, screen.button(option).bounds()[1]);
+                    }
                 }
             }
         }
@@ -701,7 +725,7 @@ public class ThemeTest {
     private void assertTheBarHasRoomForEverything() {
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
             waitForListRows(3);
-            for (String option : List.of("Custom", "1 minute after", "Now", "1 minute before")) {
+            for (String option : List.of("Custom", "+1 min", "Now", "−1 min")) {
                 // The one that is picked is the widest, as it has a check mark
                 if (option.equals("Custom")) {
                     // Yesterday's: a date is longer than "Today"
@@ -712,7 +736,7 @@ public class ThemeTest {
                 }
                 final int[] bar = screen.tagged(TestTags.CHECK_IN_BAR).bounds();
                 final List<Node> parts = new ArrayList<>();
-                for (String label : List.of("Custom", "1 minute after", "Now", "1 minute before", "Check In")) {
+                for (String label : List.of("Custom", "+1 min", "Now", "−1 min", "Check In")) {
                     parts.add(screen.button(label).texts().get(0));
                     assertEquals(label, parts.get(parts.size() - 1).text());
                 }
