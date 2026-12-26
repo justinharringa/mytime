@@ -426,7 +426,7 @@ public class MyTimeMainActivityMissingCheckInTest {
             assertNull(timePicker(screen));
 
             screen.latestMessage().ok();
-            settle();
+            readTheDialog();
             assertNotNull(tap(missing));
         }
     }
