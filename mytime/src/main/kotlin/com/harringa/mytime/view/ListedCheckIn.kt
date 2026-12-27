@@ -66,7 +66,11 @@ fun LocalDate.listedDate(resources: Resources): String {
         FormatStyle.SHORT, null, IsoChronology.INSTANCE, locale,
     )
     // That is M/d/yy in the US, and has all four digits of the year elsewhere
-    val inTwoDigits = pattern.replace(INVISIBLE, "").replace(ANY_YEAR, "yy").replace(ANY_MONTH, "MM").replace(ANY_DAY, "dd")
+    val inTwoDigits = pattern
+        .replace(INVISIBLE, "")
+        .replace(ANY_YEAR, "yy")
+        .replace(ANY_MONTH, "MM")
+        .replace(ANY_DAY, "dd")
     return format(DateTimeFormatter.ofPattern(inTwoDigits, locale))
 }
 
