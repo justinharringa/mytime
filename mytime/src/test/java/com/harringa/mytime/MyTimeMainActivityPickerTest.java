@@ -1124,8 +1124,8 @@ public class MyTimeMainActivityPickerTest {
         final LocalDate today = LocalDate.now();
         try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
             pickTime(screen, 9, 0);
-            screen.button("−1 min").focus();
-            screen.button("−1 min").press("Tab");
+            screen.button("+1 min").focus();
+            screen.button("+1 min").press("Tab");
             assertTrue(day().hasFocus());
 
             day().press("Enter");
