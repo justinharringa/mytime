@@ -5,6 +5,8 @@ import android.text.TextUtils
 import com.harringa.mytime.R
 import com.harringa.mytime.dayTotal
 import com.harringa.mytime.view.fullDate
+import com.harringa.mytime.view.inWords
+import com.harringa.mytime.view.listedDate
 import com.harringa.mytime.view.listedTime
 import java.time.Duration
 import java.time.LocalDate
@@ -13,9 +15,6 @@ import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.util.Locale
 
-/** The total at which a day has reached its target, in hours. */
-private const val TARGET_HOURS = 8
-
 /**
  * The most check-ins a day may have for [Day.spoken] to give each time in the words of the
  * device's language ("5:30 PM"). The sentence goes to TalkBack in one message of limited size,
@@ -23,8 +22,6 @@ private const val TARGET_HOURS = 8
  * could not be read at all. Beyond this, the times are as short as the row shows them.
  */
 private const val MOST_SPOKEN_TIMES = 200
-
-private val DATE_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("MM/dd/yy")
 
 // Between the time and AM or PM, the formats of some languages have a space that does not
 // break. A speech engine may not know it for a space.
@@ -56,15 +53,16 @@ class Day(
 
         /**
          * @param checkIns the check-ins of one day, earliest first, and at least one
+         * @param target the total at which the day has reached its target
          * @param resources for the texts, in the language of their configuration
          */
         @JvmStatic
-        fun of(checkIns: List<ZonedDateTime>, resources: Resources): Day {
+        fun of(checkIns: List<ZonedDateTime>, target: Duration, resources: Resources): Day {
             val first = checkIns.first()
             val totalTime = dayTotal(checkIns)
             return Day(
                 date = first.toLocalDate(),
-                dateText = first.format(DATE_FORMATTER),
+                dateText = first.toLocalDate().listedDate(resources),
                 times = checkIns.joinToString("  ") { it.toLocalDateTime().listedTime() },
                 total = if (totalTime == null) {
                     resources.getString(R.string.missingCheckInText)
@@ -74,7 +72,7 @@ class Day(
                     )
                 },
                 isMissingACheckIn = totalTime == null,
-                reachedTarget = totalTime != null && totalTime.toHours() >= TARGET_HOURS,
+                reachedTarget = totalTime != null && totalTime >= target,
                 spoken = describe(checkIns, totalTime, resources),
             )
         }
@@ -103,26 +101,11 @@ class Day(
                 TextUtils.expandTemplate(
                     resources.getText(R.string.dayDescription),
                     date,
-                    describe(totalTime, resources),
+                    totalTime.inWords(resources),
                     times,
                 )
             }
             return description.toString()
-        }
-
-        private fun describe(duration: Duration, resources: Resources): String {
-            val hours = duration.toHours().toInt()
-            val minutes = (duration.toMinutes() % 60).toInt()
-            val hoursText = resources.getQuantityString(R.plurals.durationHours, hours, hours)
-            val minutesText =
-                resources.getQuantityString(R.plurals.durationMinutes, minutes, minutes)
-            return when {
-                hours == 0 -> minutesText
-                minutes == 0 -> hoursText
-                else -> TextUtils.expandTemplate(
-                    resources.getText(R.string.durationHoursAndMinutes), hoursText, minutesText,
-                ).toString()
-            }
         }
     }
 }

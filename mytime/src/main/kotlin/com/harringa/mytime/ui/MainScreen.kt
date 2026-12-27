@@ -121,6 +121,7 @@ import com.harringa.mytime.transfer.title
 import com.harringa.mytime.view.ListedCheckIn
 import com.harringa.mytime.view.fullDate
 import com.harringa.mytime.view.earliestFirst
+import java.time.Duration
 import java.time.LocalDate
 import java.time.ZonedDateTime
 import java.util.Date
@@ -165,6 +166,7 @@ class CheckInList @JvmOverloads constructor(
  * see to that for what they place, and the check-in bar does for itself.
  *
  * @param checkIns the list, or null until it has been read for the first time
+ * @param dailyTarget the total at which a day has reached its target
  * @param checkInTime what the user has picked the check-in to be for
  * @param now the clock, which says what time that is
  * @param onPickTime called when the user picks one of the times that need no time picker, or
@@ -189,6 +191,7 @@ class CheckInList @JvmOverloads constructor(
 @Composable
 fun MainScreen(
     checkIns: CheckInList?,
+    dailyTarget: Duration,
     checkInTime: CheckInTime,
     now: ZonedDateTime,
     onPickTime: (CheckInTime) -> Unit,
@@ -201,6 +204,7 @@ fun MainScreen(
     ignoresTaps: () -> Boolean,
     onExport: () -> Unit,
     onImport: () -> Unit,
+    onSettings: () -> Unit,
     onHelp: () -> Unit,
     onAbout: () -> Unit,
     message: TransferOutcomes.Unseen?,
@@ -217,7 +221,7 @@ fun MainScreen(
         topBar = {
             TopAppBar(
                 title = { Text(stringResource(R.string.app_name), Modifier.testTag(TestTags.SCREEN_TITLE)) },
-                actions = { MainMenu(onExport, onImport, onHelp, onAbout) },
+                actions = { MainMenu(onExport, onImport, onSettings, onHelp, onAbout) },
             )
         },
         bottomBar = {
@@ -233,7 +237,9 @@ fun MainScreen(
         },
     ) { padding ->
         if (checkIns != null) {
-            DayList(checkIns, now, padding, ignoresTaps, onAddTo, onNothingToAdd, onDeleteFrom)
+            DayList(
+                checkIns, dailyTarget, now, padding, ignoresTaps, onAddTo, onNothingToAdd, onDeleteFrom,
+            )
             if (checkIns.days.isEmpty()) {
                 NoCheckInsYet(Modifier.padding(padding))
             }
@@ -264,7 +270,13 @@ fun MainScreen(
 // The overflow menu. To add an entry: an item here, and what it does in MyTimeMainActivity.
 // About stays last.
 @Composable
-private fun MainMenu(onExport: () -> Unit, onImport: () -> Unit, onHelp: () -> Unit, onAbout: () -> Unit) {
+private fun MainMenu(
+    onExport: () -> Unit,
+    onImport: () -> Unit,
+    onSettings: () -> Unit,
+    onHelp: () -> Unit,
+    onAbout: () -> Unit,
+) {
     var open by remember { mutableStateOf(false) }
     Box {
         IconButton(onClick = { open = true }) {
@@ -278,6 +290,7 @@ private fun MainMenu(onExport: () -> Unit, onImport: () -> Unit, onHelp: () -> U
             for ((title, action) in listOf(
                 R.string.exportTitle to onExport,
                 R.string.importTitle to onImport,
+                R.string.settingsTitle to onSettings,
                 R.string.helpTitle to onHelp,
                 R.string.aboutTitle to onAbout,
             )) {
@@ -316,6 +329,7 @@ private fun NoCheckInsYet(modifier: Modifier) {
 @Composable
 private fun DayList(
     checkIns: CheckInList,
+    dailyTarget: Duration,
     now: ZonedDateTime,
     padding: PaddingValues,
     ignoresTaps: () -> Boolean,
@@ -337,7 +351,7 @@ private fun DayList(
         }
     }
     // Each row's day as it shows it, worked out when the row comes into view
-    fun dayOf(row: Int, resources: Resources) = Day.of(checkIns.days[row].map { it.moment }, resources)
+    fun dayOf(row: Int, resources: Resources) = Day.of(checkIns.days[row].map { it.moment }, dailyTarget, resources)
     val listDescription = stringResource(R.string.checkInListDescription)
     val resources = LocalResources.current
     // For a keyboard or a D-pad the list is one stop, as the old list was: it takes the focus,
@@ -386,7 +400,9 @@ private fun DayList(
             // missing then.
             val today = now.toLocalDate()
             val minute = now.takeIf { checkIns.dates[row] == today }
-            val day = remember(checkIns, checkInsOfTheDay, resources, today, minute) { dayOf(row, resources) }
+            val day = remember(checkIns, checkInsOfTheDay, dailyTarget, resources, today, minute) {
+                dayOf(row, resources)
+            }
             DayRow(
                 day,
                 chosenByKeys = showsItsRow && row == rowForKeys,
@@ -601,12 +617,12 @@ private class PickableTime(
     @param:StringRes val spoken: Int? = null,
 )
 
-// What a check-in can be for, in the order of issue #9
+// What a check-in can be for. The minute before now comes before it, and the one after comes after.
 private val PickableTimes = listOf(
     PickableTime(R.string.customTime, null),
-    PickableTime(R.string.minuteAfter, CheckInTime.FromNow(1), R.string.minuteAfterDescription),
-    PickableTime(R.string.now, CheckInTime.NOW),
     PickableTime(R.string.minuteBefore, CheckInTime.FromNow(-1), R.string.minuteBeforeDescription),
+    PickableTime(R.string.now, CheckInTime.NOW),
+    PickableTime(R.string.minuteAfter, CheckInTime.FromNow(1), R.string.minuteAfterDescription),
 )
 
 // Under the list: what the check-in is for, the time that is, and the button that saves it
