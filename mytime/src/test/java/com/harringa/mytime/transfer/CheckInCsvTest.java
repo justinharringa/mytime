@@ -304,6 +304,9 @@ public class CheckInCsvTest {
         assertEquals(expected, read(" mytime-check-ins-v2 , zone,day ,\"list\" \n"
                 + "2026-01-05T09:00-05:00 , America/New_York , , \n\n"
                 + "\t2026-01-05T17:00-05:00,,,\n" + END + "2 , ,,\n"));
+        // Rows that were cleared
+        assertEquals(expected, read(HEADER_V2 + "\n,,,\n2026-01-05T09:00-05:00,America/New_York,,\n \"\",,,\n"
+                + "2026-01-05T17:00-05:00,,,\n,\n" + END + "2,,,\n,,,\n,,,"));
     }
 
     @Test
@@ -313,13 +316,15 @@ public class CheckInCsvTest {
                 "2026-01-05T09:00-05:00;America/New_York;;",
                 "2026-01-05T09:00-05:00,New York,,",
                 "2026-01-05T09:00-05:00,=1+1,,",
+                // A comma is gone, and what was behind it is where the zone goes
+                "2026-01-05T09:00-05:00,2026-01-05,",
+                "2026-01-05T09:00-05:00,2026-01-05T17:00-05:00",
                 "2026-01-05T09:00-05:00,\"America/New_York,,",
                 "2026-01-05T09:00-05:00,America/\"New_York\",,",
                 "2026-01-05T09:00-05:00,\"America\"/New_York,,",
                 "2026-01-05T09:00-05:00," + "a".repeat(101) + ",,",
                 "lunch,America/New_York,,",
                 ",America/New_York,,",
-                ",,,",
                 END + "0,,,,",
                 END + "0,America/New_York,,")) {
             assertEquals(line, new CsvProblem.NotACheckIn(2, line, true), read(HEADER_V2 + "\n" + line + "\n"));
@@ -361,6 +366,10 @@ public class CheckInCsvTest {
         assertEquals(
                 new CsvProblem.NotACheckIn(2, "2026-01-05T09:00-05:00,,,"),
                 read(HEADER + "\n2026-01-05T09:00-05:00,,,\n" + END + "1\n"));
+        // Nor is there more to the quotes than there was
+        for (String line : List.of("\"2026-01-05T09:00-05:00\",", ",", "\" 2026-01-05T09:00-05:00\"")) {
+            assertEquals(new CsvProblem.NotACheckIn(2, line), read(HEADER + "\n" + line + "\n" + END + "1\n"));
+        }
     }
 
     @Test
@@ -493,6 +502,7 @@ public class CheckInCsvTest {
     @Test
     public void theHeaderWithAnotherColumnIsNotAnExport() throws IOException {
         assertEquals(new CsvProblem.NotAnExport(1, HEADER), read(HEADER + ",note\n2026-01-05T09:00,lunch\n"));
+        assertEquals(new CsvProblem.NotAnExport(1, HEADER), read("\"" + HEADER + "\",note\n2026-01-05T09:00,lunch\n"));
         assertEquals(new CsvProblem.NotAnExport(1, HEADER), read(HEADER + ",\n2026-01-05T09:00,\n"));
     }
 
@@ -533,6 +543,7 @@ public class CheckInCsvTest {
     public void aLaterFormatVersionIsRecognisedWithMoreColumns() throws IOException {
         assertEquals(new CsvProblem.NewerFormat("4"), read("mytime-check-ins-v4,note\n2026-01-05T09:00,lunch\n"));
         assertEquals(new CsvProblem.NewerFormat("3"), read("\"mytime-check-ins-v3\" , \"note\"\n"));
+        assertEquals(new CsvProblem.NewerFormat("3"), read("\"mytime-check-ins-v3,zone,day,list,note\"\n"));
     }
 
     @Test

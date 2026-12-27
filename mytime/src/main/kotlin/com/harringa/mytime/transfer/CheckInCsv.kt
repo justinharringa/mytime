@@ -119,10 +119,11 @@ object CheckInCsv {
             "(:[0-5][0-9](\\.[0-9]{3}|\\.[0-9]{6}|\\.[0-9]{9})?)?" +
             "(Z|[+-][0-9]{2}:[0-9]{2}(:[0-9]{2})?)"
 
-    // The characters that a zone's ID can have, as ZoneId has them: also one of a fixed offset. The
+    // What a zone's ID can be, as ZoneId has it: also one of a fixed offset. Not a day or a time, which
+    // would be here on a line that has lost a comma. The
     // longest has 32. Without a limit, an import could take one that makes the line too long to be
     // read again after the next export.
-    private const val ZONE_ID = "[A-Za-z0-9~/._+:-]{1,100}"
+    private const val ZONE_ID = "[A-Za-z+-][A-Za-z0-9~/._+:-]{0,99}"
 
     private val WRITTEN_CHECK_IN: Pattern = Pattern.compile("$WRITTEN_TIME,($ZONE_ID)?,,")
     private val WRITTEN_CHECK_IN_V1: Pattern = Pattern.compile(WRITTEN_TIME)
@@ -203,6 +204,10 @@ object CheckInCsv {
             // Blank lines are skipped anywhere: editors and spreadsheets add them at the end
             val text = line.text?.removePrefix(if (line.number == 1) BYTE_ORDER_MARK else "")?.trim()
             if (text != null && text.isEmpty()) {
+                continue
+            }
+            // Such as a row that was cleared in a spreadsheet
+            if (format == Format.V2 && text != null && values(text)?.all(String::isEmpty) == true) {
                 continue
             }
             val lineBefore = lastLineWithText
@@ -324,8 +329,7 @@ object CheckInCsv {
         return version?.takeIf { it.toInt() > 2 }?.let(CsvProblem::NewerFormat)
     }
 
-    // What to say that the first line should be: with the one of version 2 in its place, the lines of
-    // a file of version 1 would be read as something else
+    // What to say that the first line should be: the one of the version that the file has
     private fun nearestHeader(firstLine: String?): String =
         if (firstLine != null && DAMAGED_HEADER_V1.containsMatchIn(firstLine)) HEADER_V1 else HEADER
 

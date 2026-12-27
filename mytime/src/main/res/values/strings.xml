@@ -77,7 +77,7 @@
     <string name="checkInNotSavedTitle">Not saved</string>
     <string name="checkInNotSavedMessage">The check-in at %1$s could not be saved.</string>
     <!-- In place of the list when the database cannot be opened or read. The title, and what to do. -->
-    <string name="checkInsNotReadTitle">Check-ins not shown</string>
+    <string name="checkInsNotReadTitle">Check-ins not opened</string>
     <string name="checkInsNotReadMessage">Your check-ins could not be opened. The phone may be out of space: free some up, then open My Time again. Do not uninstall My Time or clear its storage, as that deletes your check-ins.</string>
     <!-- The same two for a check-in that is not for today. %2$s is its day in full: Monday,
          January 5, 2026 -->

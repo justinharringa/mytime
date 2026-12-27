@@ -34,41 +34,42 @@ class CheckInContentProvider private constructor(context: Context) {
      * What is saved is the moment, not what the clock shows then: when the clocks go back, that is
      * the same for two moments, an hour apart. With it goes the time zone, see [zoneFor].
      *
-     * @param today the day it is for the user
+     * @param now what time it is for the user, on the phone's clock: that of the check-in, if it is
+     * for now
      */
-    fun saveAllNew(moments: List<ZonedDateTime>, today: LocalDate): List<SavedCheckIn>? = database.transaction {
+    fun saveAllNew(moments: List<ZonedDateTime>, now: ZonedDateTime): List<SavedCheckIn>? = database.transaction {
         val savedBefore = TreeSet(savedMillis())
         if (moments.any { savedBefore.hasOneInTheMinuteOf(it.toInstant().toEpochMilli()) }) {
             Log.d(TAG, "Not saving ${moments.size}: a duplicate")
             null
         } else {
-            moments.map { insert(CheckIn(it.toInstant(), zoneFor(it, today))) }
+            moments.map { insert(CheckIn(it.toInstant(), zoneFor(it, now))) }
         }
     }
 
     /**
-     * The zone to save with a check-in at [moment]: the phone's, but not for a time that is added to
-     * a day before [today] with check-ins. The user may have travelled since, and that day was where
-     * its other check-ins were: the one before it, or the first if there is none. If those have no
-     * zone, this one has none either, so that they stay together wherever they are shown.
+     * The zone to save with a check-in at [moment]: the phone's, but not for a time that is added
+     * later to a day that has check-ins. The user may have travelled since, and that day was where its
+     * other check-ins were: the one before it, or the first if there is none. If those have no zone,
+     * this one has none either, so that they stay together wherever they are shown.
      *
-     * That day is first of all the one where a check-in was made. Nine to six in Tokyo is from one
-     * evening to the next morning in New York, and still one day. Then it is the one on the phone,
-     * where the user may have found the other check-ins.
+     * A day is one on the clock where the check-in was made. Nine to six in Tokyo is from one evening
+     * to the next morning in New York, and still one day.
      */
-    private fun SQLiteDatabase.zoneFor(moment: ZonedDateTime, today: LocalDate): String? {
-        if (!moment.toLocalDate().isBefore(today)) {
-            return moment.zone.id
+    private fun SQLiteDatabase.zoneFor(moment: ZonedDateTime, now: ZonedDateTime): String? {
+        val thatDay = checkInsAround(moment.toInstant()).filter {
+            val zone = it.knownZone() ?: moment.zone
+            val day = moment.dayIn(zone)
+            // Over there or here. On a day that is not over, the user may have landed since: then the
+            // time is most likely one of here.
+            it.moment.atZone(zone).toLocalDate() == day &&
+                (day.isBefore(now.dayIn(zone)) || moment.toLocalDate().isBefore(now.toLocalDate()))
         }
-        val around = checkInsAround(moment.toInstant())
-        val thatDay = around.filter { it.isOnTheDayOf(moment, it.knownZone() ?: moment.zone) }
-            .ifEmpty { around.filter { it.isOnTheDayOf(moment, moment.zone) } }
         val nearest = thatDay.lastOrNull { it.moment <= moment.toInstant() } ?: thatDay.firstOrNull()
         return if (nearest == null) moment.zone.id else nearest.zone
     }
 
-    private fun CheckIn.isOnTheDayOf(other: ZonedDateTime, zone: ZoneId): Boolean =
-        moment.atZone(zone).toLocalDate() == other.withZoneSameInstant(zone).toLocalDate()
+    private fun ZonedDateTime.dayIn(zone: ZoneId): LocalDate = withZoneSameInstant(zone).toLocalDate()
 
     // Earliest first, and all that are on the same day as [moment] in any zone: a day has 25 hours
     // at most

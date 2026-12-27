@@ -646,13 +646,13 @@ class MyTimeMainActivity : ComponentActivity() {
         // Locals, so the save does not hold on to the activity
         val provider = checkInContentProvider
         val outcomes = transferOutcomes
-        // One for now is of today, also if midnight has come since the button was touched. "Still
-        // checked in" is for now as well, and ends today.
-        val today = if (picked == CheckInTime.NOW) moments.last().toLocalDate() else now.toLocalDate()
+        // For now is the minute that the button named, also if midnight has come since it was touched.
+        // "Still checked in" is for now as well, and ends then.
+        val now = if (picked == CheckInTime.NOW) moments.last() else now
         saveScope.launch {
             saved.complete(
                 try {
-                    val new = provider.saveAllNew(moments, today)
+                    val new = provider.saveAllNew(moments, now)
                     custom?.let { usedPicks.saveEnds(it, isSaved = new != null) }
                     // Not one that had the minute already: what is picked stays, to be put right
                     new?.zip(moments) { row, moment -> ListedCheckIn(row.id, moment) }
@@ -739,6 +739,9 @@ class MyTimeMainActivity : ComponentActivity() {
                 }
                 return@launch
             }
+            // Not over the list that it says is not there
+            transferOutcomes.unseen.value.filter { it.outcome == TransferOutcome.CheckInsNotRead }
+                .forEach(transferOutcomes::seen)
             if (!isFinishing) {
                 checkIns = CheckInList(read, keepsItsPlace = keepPlace, showing = showing)
                 listIsBehind = false

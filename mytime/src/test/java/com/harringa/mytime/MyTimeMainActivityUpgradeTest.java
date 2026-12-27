@@ -26,6 +26,7 @@ import org.junit.Rule;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
+import org.robolectric.shadows.ShadowLog;
 
 import java.io.File;
 import java.io.IOException;
@@ -65,26 +66,44 @@ public class MyTimeMainActivityUpgradeTest {
         execute("ALTER TABLE CheckIn ADD COLUMN list INTEGER NOT NULL DEFAULT 1");
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
             final Message message = waitForMessage(screen);
-            assertEquals("Check-ins not shown", message.title().text());
+            assertEquals("Check-ins not opened", message.title().text());
             assertEquals(
                     "Your check-ins could not be opened. The phone may be out of space: free some up, then open My Time"
                             + " again. Do not uninstall My Time or clear its storage, as that deletes your check-ins.",
                     message.text());
             assertFalse(screen.checkInButton().isEnabled());
 
-            // Once, however often it is tried
-            leaveAndComeBack(scenario);
-            screen.settle();
-            assertEquals(1, TransferOutcomes.of(ApplicationProvider.getApplicationContext()).getUnseen().getValue().size());
-            message.ok();
-
+            // As the message says, without a tap on OK
             execute("ALTER TABLE CheckIn DROP COLUMN list");
             leaveAndComeBack(scenario);
 
             waitUntil("the list", () -> screen.rowCount() > 0);
+            waitUntil("the message to go", () -> !message.isShowing());
             waitUntil("the button", () -> screen.checkInButton().isEnabled());
         }
         assertEquals(74, CheckInContentProvider.getInstance(context).getAllSaved().size());
+    }
+
+    @Test
+    public void anUpgradeThatFailsAgainIsToldAgainButNotTwice() {
+        execute("ALTER TABLE CheckIn ADD COLUMN list INTEGER NOT NULL DEFAULT 1");
+        final TransferOutcomes outcomes = TransferOutcomes.of(ApplicationProvider.getApplicationContext());
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            final Message message = waitForMessage(screen);
+            leaveAndComeBack(scenario);
+            waitUntil("it to be tried again", () -> failures() == 2);
+            assertEquals(1, outcomes.getUnseen().getValue().size());
+
+            message.ok();
+            leaveAndComeBack(scenario);
+            assertEquals("Check-ins not opened", waitForMessage(screen).title().text());
+        }
+    }
+
+    private static long failures() {
+        return ShadowLog.getLogsForTag("MyTimeMainActivity").stream()
+                .filter(item -> item.msg.equals("Could not read the check-ins"))
+                .count();
     }
 
     private static void leaveAndComeBack(ActivityScenario<MyTimeMainActivity> scenario) {
