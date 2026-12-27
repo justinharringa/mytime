@@ -119,7 +119,7 @@ private fun Resources.nothingImported(why: String): String =
 private fun CsvProblem.describe(resources: Resources): String = when (this) {
     CsvProblem.Empty -> resources.getString(R.string.importEmptyFile)
     is CsvProblem.NotAnExport ->
-        resources.getString(R.string.importNotAnExport, line.toString(), header)
+        resources.getString(R.string.importNotAnExport, line.toString(), CheckInCsv.HEADER)
     is CsvProblem.NewerFormat -> resources.getString(R.string.importNewerFormat, version)
     is CsvProblem.NotACheckIn ->
         resources.getString(R.string.importNotACheckIn, line.toString(), quoted(text), exampleCheckIn(withZone))

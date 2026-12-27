@@ -304,7 +304,7 @@ public class CheckInCsvTest {
         assertEquals(expected, read(" mytime-check-ins-v2 , zone,day ,\"list\" \n"
                 + "2026-01-05T09:00-05:00 , America/New_York , , \n\n"
                 + "\t2026-01-05T17:00-05:00,,,\n" + END + "2 , ,,\n"));
-        // Rows that were cleared
+        // Empty rows
         assertEquals(expected, read(HEADER_V2 + "\n,,,\n2026-01-05T09:00-05:00,America/New_York,,\n \"\",,,\n"
                 + "2026-01-05T17:00-05:00,,,\n,\n" + END + "2,,,\n,,,\n,,,"));
     }
@@ -495,15 +495,15 @@ public class CheckInCsvTest {
         assertEquals(new CsvProblem.NotAnExport(1), read("check-in\n2026-01-05T09:00\n"));
         assertEquals(new CsvProblem.NotAnExport(1), read("mytime-check-ins\n2026-01-05T09:00\n"));
         assertEquals(new CsvProblem.NotAnExport(1), read("MYTIME-CHECK-INS-V1\n2026-01-05T09:00\n"));
-        assertEquals(new CsvProblem.NotAnExport(1, HEADER), read(HEADER + "x\n2026-01-05T09:00\n"));
+        assertEquals(new CsvProblem.NotAnExport(1), read(HEADER + "x\n2026-01-05T09:00\n"));
     }
 
     // Version 1 has one column
     @Test
     public void theHeaderWithAnotherColumnIsNotAnExport() throws IOException {
-        assertEquals(new CsvProblem.NotAnExport(1, HEADER), read(HEADER + ",note\n2026-01-05T09:00,lunch\n"));
-        assertEquals(new CsvProblem.NotAnExport(1, HEADER), read("\"" + HEADER + "\",note\n2026-01-05T09:00,lunch\n"));
-        assertEquals(new CsvProblem.NotAnExport(1, HEADER), read(HEADER + ",\n2026-01-05T09:00,\n"));
+        assertEquals(new CsvProblem.NotAnExport(1), read(HEADER + ",note\n2026-01-05T09:00,lunch\n"));
+        assertEquals(new CsvProblem.NotAnExport(1), read("\"" + HEADER + "\",note\n2026-01-05T09:00,lunch\n"));
+        assertEquals(new CsvProblem.NotAnExport(1), read(HEADER + ",\n2026-01-05T09:00,\n"));
     }
 
     // The line numbers are those a text editor shows

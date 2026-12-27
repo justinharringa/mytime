@@ -49,24 +49,44 @@ class CheckInContentProvider private constructor(context: Context) {
 
     /**
      * The zone to save with a check-in at [moment]: the phone's, but not for a time that is added
-     * later to a day that has check-ins. The user may have travelled since, and that day was where its
-     * other check-ins were: the one before it, or the first if there is none. If those have no zone,
-     * this one has none either, so that they stay together wherever they are shown.
-     *
-     * A day is one on the clock where the check-in was made. Nine to six in Tokyo is from one evening
-     * to the next morning in New York, and still one day.
+     * later, once its day is over. The user may have travelled since, and nothing on the screen
+     * asks where they were. So it is where the check-in that it belongs with was made, or not known
+     * if that is not: see [belongsWith].
      */
     private fun SQLiteDatabase.zoneFor(moment: ZonedDateTime, now: ZonedDateTime): String? {
-        val thatDay = checkInsAround(moment.toInstant()).filter {
-            val zone = it.knownZone() ?: moment.zone
-            val day = moment.dayIn(zone)
-            // Over there or here. On a day that is not over, the user may have landed since: then the
-            // time is most likely one of here.
-            it.moment.atZone(zone).toLocalDate() == day &&
-                (day.isBefore(now.dayIn(zone)) || moment.toLocalDate().isBefore(now.toLocalDate()))
+        val other = belongsWith(moment, now) ?: return moment.zone.id
+        val there = other.knownZone() ?: moment.zone
+        // Over there, or here. Until then the user may have landed since, and mean a time of here.
+        val isOver = moment.dayIn(there).isBefore(now.dayIn(there)) || moment.toLocalDate().isBefore(now.toLocalDate())
+        return if (isOver) other.zone else moment.zone.id
+    }
+
+    /**
+     * The check-in whose zone one at [moment] has, or null if there is none:
+     *
+     * - The one before it, if that is still open: this one checks out of it, also after midnight.
+     * - Or else the next one of the day: this one checks in to it.
+     * - Or else, for a day that is over here, the last one of that day.
+     *
+     * A day is one on the clock where the other check-in was made. Nine to six in Tokyo is from one
+     * evening to the next morning in New York, and still one day.
+     */
+    private fun SQLiteDatabase.belongsWith(moment: ZonedDateTime, now: ZonedDateTime): CheckIn? {
+        fun CheckIn.isOnTheDayOf(other: Instant): Boolean {
+            val there = knownZone() ?: moment.zone
+            return this.moment.atZone(there).toLocalDate() == other.atZone(there).toLocalDate()
         }
-        val nearest = thatDay.lastOrNull { it.moment <= moment.toInstant() } ?: thatDay.firstOrNull()
-        return if (nearest == null) moment.zone.id else nearest.zone
+        val (before, after) = checkInsAround(moment.toInstant()).partition { it.moment <= moment.toInstant() }
+        val last = before.lastOrNull()
+        val next = after.firstOrNull()
+        return when {
+            last != null && before.count { last.isOnTheDayOf(it.moment) } % 2 == 1 &&
+                Duration.between(last.moment, moment) <= LONGEST_SHIFT -> last
+            next != null && next.isOnTheDayOf(moment.toInstant()) -> next
+            last != null && last.isOnTheDayOf(moment.toInstant()) &&
+                moment.toLocalDate().isBefore(now.toLocalDate()) -> last
+            else -> null
+        }
     }
 
     private fun ZonedDateTime.dayIn(zone: ZoneId): LocalDate = withZoneSameInstant(zone).toLocalDate()
@@ -258,6 +278,9 @@ class CheckInContentProvider private constructor(context: Context) {
         private const val TAG = "CheckInContentProvider"
         private const val ONE_MINUTE_IN_MILLIS = 60_000L
         private val A_DAY_OR_MORE = Duration.ofHours(48)
+
+        // As the question whether the user is still checked in has it
+        private val LONGEST_SHIFT = Duration.ofHours(16)
 
         // ResetCheckInContentProviderRule clears this field by name between tests.
         private var instance: CheckInContentProvider? = null

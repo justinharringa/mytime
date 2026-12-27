@@ -740,8 +740,13 @@ class MyTimeMainActivity : ComponentActivity() {
                 return@launch
             }
             // Not over the list that it says is not there
-            transferOutcomes.unseen.value.filter { it.outcome == TransferOutcome.CheckInsNotRead }
-                .forEach(transferOutcomes::seen)
+            transferOutcomes.unseen.value.filter { it.outcome == TransferOutcome.CheckInsNotRead }.forEach {
+                if (it === shownOutcome) {
+                    // A tap on its OK may be on its way
+                    changedAt = SystemClock.uptimeMillis()
+                }
+                transferOutcomes.seen(it)
+            }
             if (!isFinishing) {
                 checkIns = CheckInList(read, keepsItsPlace = keepPlace, showing = showing)
                 listIsBehind = false

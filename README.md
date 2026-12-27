@@ -87,7 +87,15 @@ The format is `CheckInCsv` in `mytime/src/main/kotlin/com/harringa/mytime/transf
 
 ## The time zone of a check-in
 
-Each check-in is saved with the time zone that the phone is in. A time that is added to an earlier day gets the zone of that day's other check-ins instead, or none if they have none, as the user may have travelled since. The day is the one it was where those check-ins were made: from nine to six in Tokyo is one day, also when the time is added in New York. As long as that day is not over, there or on the phone, a time gets the phone's zone, as it does on a day without other check-ins. The app does not show the zone yet: all times are on the phone's clock ([#113](https://github.com/justinharringa/mytime/issues/113)). Check-ins from before the app saved it have none.
+Each check-in is saved with the time zone that the phone is in. The user may have travelled by the time they add one that they forgot, so once its day is over, it gets the zone of the check-in that it belongs with, or none if that has none:
+
+- A check-out gets the zone of the check-in before it, also after midnight.
+- A check-in gets that of the next time of its day, or else of the last one before it on that day.
+- On a day without other times it gets the phone's.
+
+A day is over once it is over where those times were made, or on the phone. From nine to six in Tokyo is one day, also when the check-out is added in New York. This is a guess where the app cannot know: a time is saved right in any case, and only the zone can be another one.
+
+The app does not show the zone yet: all times are on the phone's clock ([#113](https://github.com/justinharringa/mytime/issues/113)). Check-ins from before the app saved it have none.
 
 The table is in `DatabaseHelper`. It also has a column each for #115 and #116, which nothing uses yet. An older version of the app does not open a newer database, and leaves it as it is. A phone without the space for the new columns shows a message instead of the list, and tries again the next time the app opens. Nothing is lost by that.
 

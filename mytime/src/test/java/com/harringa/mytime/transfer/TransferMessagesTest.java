@@ -240,10 +240,6 @@ public class TransferMessagesTest {
         assertEquals(
                 "This is not a file exported from My Time. Line 3 should read mytime-check-ins-v2,zone,day,list." + NOTHING_IMPORTED,
                 describe(new TransferOutcome.ImportRejected(new CsvProblem.NotAnExport(3))));
-        // The first line of 1.5 and older with something behind it: the lines under it are theirs
-        assertEquals(
-                "This is not a file exported from My Time. Line 1 should read mytime-check-ins-v1." + NOTHING_IMPORTED,
-                describe(new TransferOutcome.ImportRejected(new CsvProblem.NotAnExport(1, CheckInCsv.HEADER_V1))));
         assertEquals(
                 "This file was exported in a newer format (version 3) than this version of My Time can read."
                         + " Update My Time, then import the file again." + NOTHING_IMPORTED,
