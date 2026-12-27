@@ -57,7 +57,11 @@ public class TimeZoneRule extends ExternalResource {
         setOffset(Math.floorMod(ahead + HALF_A_DAY, 2 * HALF_A_DAY) - HALF_A_DAY);
     }
 
-    /** Sets the clock forward from {@link #moveToWhereItIs}, over midnight if it comes to that. */
+    /**
+     * Sets the clock forward from {@link #moveToWhereItIs}, over midnight if it comes to that. What
+     * is already saved goes forward with it, unless {@link Databases#makeOlder} puts it back.
+     * By 6 hours at most: no zone is more than 18 ahead, and that one can be 12 already.
+     */
     public void letPassOnTheClock(Duration time) {
         setOffset(Math.toIntExact(TimeZone.getDefault().getRawOffset() / 1_000 + time.getSeconds()));
     }

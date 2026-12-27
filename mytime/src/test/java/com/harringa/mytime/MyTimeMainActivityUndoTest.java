@@ -52,9 +52,11 @@ import java.time.LocalTime;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.CountDownLatch;
+import java.util.function.Consumer;
 
 /** What is said after a check-in, and taking it back from there. */
 @RunWith(RobolectricTestRunner.class)
@@ -259,6 +261,71 @@ public class MyTimeMainActivityUndoTest {
                 final int undo = screen.button("Undo").bounds()[0];
                 assertEquals(leftHanded, undo < screen.tagged(TestTags.STATUS).bounds()[0]);
                 assertEquals(leftHanded, screen.button("−1 min").bounds()[0] < screen.button("Day").bounds()[0]);
+            }
+        }
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    public void whatIsSavedIsAllThereAndClearOfUndo() {
+        onEachPhoneAndForEachHand(which -> {
+            pickTime(screen, 9, 5);
+            pickDay(screen, yesterday);
+            checkIn();
+            assertIsClearOfItsButton(which, "Undo");
+            letPass(1000);
+            undo();
+            waitUntil("the undo", () -> said() == null);
+        });
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    public void sinceWhenTheUserIsInIsAllThereAndClearOfStillCheckedIn() {
+        clock.moveToWhereItIs(LocalTime.of(6, 20));
+        assertTrue(CheckIns.save(provider, LocalDate.now().minusDays(1).atTime(22, 0)));
+        onEachPhoneAndForEachHand(which -> assertIsClearOfItsButton(which, "Still checked in"));
+    }
+
+    // With the text as it is, and as large as it gets
+    private void onEachPhoneAndForEachHand(Consumer<String> check) {
+        for (String size : List.of(PickerScreens.PHONE, PickerScreens.SMALL)) {
+            for (float text : new float[] {1f, 2f}) {
+                for (boolean leftHanded : List.of(false, true)) {
+                    RuntimeEnvironment.setQualifiers(size);
+                    RuntimeEnvironment.setFontScale(text);
+                    new Preferences(context).setLeftHanded(leftHanded);
+                    try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
+                        check.accept(size + ", text " + text + (leftHanded ? ", left" : ", right"));
+                    }
+                }
+            }
+        }
+    }
+
+    private void assertIsClearOfItsButton(String which, String button) {
+        final Node said = screen.tagged(TestTags.STATUS);
+        final String all = which + ": " + screen.status();
+        assertFalse(all, said.isCutOff());
+        final int[] text = said.bounds();
+        final int[] itsButton = screen.button(button).bounds();
+        assertTrue(all + " " + Arrays.toString(text) + " and " + button + " " + Arrays.toString(itsButton),
+                text[2] <= itsButton[0] || itsButton[2] <= text[0] || text[3] <= itsButton[1] || itsButton[3] <= text[1]);
+    }
+
+    // The longest there is, and it has no button
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    public void aWarningIsNotCutOff() {
+        assertTrue(CheckIns.save(provider, LocalDate.now().atTime(9, 0)));
+        assertTrue(CheckIns.save(provider, LocalDate.now().atTime(12, 0)));
+        for (float text : new float[] {1f, 2f}) {
+            RuntimeEnvironment.setQualifiers(PickerScreens.SMALL);
+            RuntimeEnvironment.setFontScale(text);
+            try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
+                pickTime(screen, 10, 0);
+                assertTrue(screen.status(), screen.tagged(TestTags.STATUS).lines() > 2);
+                assertFalse(text + ": " + screen.status(), screen.tagged(TestTags.STATUS).isCutOff());
             }
         }
     }
