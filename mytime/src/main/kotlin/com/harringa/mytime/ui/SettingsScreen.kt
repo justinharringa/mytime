@@ -57,11 +57,12 @@ fun SettingsScreen(
     onUp: () -> Unit,
 ) {
     var settingTheTarget by rememberSaveable { mutableStateOf(false) }
-    // The second tap of a double tap on a button of the dialog lands on what was under it
-    var closedAt by remember { mutableLongStateOf(Long.MIN_VALUE / 2) }
+    // The second tap of a double tap lands on what has come into its place: this screen, where the
+    // menu of the main screen was, and what was under the dialog, where its button was
+    var inViewSince by remember { mutableLongStateOf(SystemClock.uptimeMillis()) }
     val close = {
         settingTheTarget = false
-        closedAt = SystemClock.uptimeMillis()
+        inViewSince = SystemClock.uptimeMillis()
     }
     TextScreen(
         title = stringResource(R.string.settingsTitle),
@@ -72,7 +73,7 @@ fun SettingsScreen(
         margins = PaddingValues(),
     ) {
         Column(
-            Modifier.ignoringTouchesThatBeginWhile { it - closedAt < ViewConfiguration.getDoubleTapTimeout() },
+            Modifier.ignoringTouchesThatBeginWhile { it - inViewSince < ViewConfiguration.getDoubleTapTimeout() },
         ) {
             Setting(
                 title = stringResource(R.string.dailyTargetTitle),

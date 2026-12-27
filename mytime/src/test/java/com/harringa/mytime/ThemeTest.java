@@ -421,6 +421,17 @@ public class ThemeTest {
         assertEveryTextOnTheSettingsScreenCanBeRead();
     }
 
+    @Test
+    public void theSwitchLooksOnOnlyWhenItIs() {
+        final int primary = Themes.ofTheApp(screen).getRoles().get("primary");
+        for (boolean on : new boolean[] {false, true}) {
+            new Preferences(application).setLeftHanded(on);
+            try (ActivityScenario<SettingsActivity> scenario = ActivityScenario.launch(SettingsActivity.class)) {
+                assertEquals(on, screen.tagged(TestTags.LEFT_HANDED).hasPixelOf(primary));
+            }
+        }
+    }
+
     private void assertEveryTextOnTheSettingsScreenCanBeRead() {
         try (ActivityScenario<SettingsActivity> scenario = ActivityScenario.launch(SettingsActivity.class)) {
             final List<Node> texts = screen.texts();
@@ -774,6 +785,9 @@ public class ThemeTest {
                 final int[] checkIn = screen.button("Check In").bounds();
                 final int margin = screen.button("Custom").bounds()[0] - bar[0];
                 assertEquals(margin, leftHanded ? checkIn[0] - bar[0] : bar[2] - checkIn[2], 1);
+                // And the time at the other edge, not beside the button
+                final float[] time = screen.tagged(TestTags.CHECK_IN_TIME).textFromTo();
+                assertEquals(margin, leftHanded ? bar[2] - time[1] : time[0] - bar[0], 2);
                 for (Node part : parts) {
                     final int[] at = part.bounds();
                     final String what = part.text() + " at " + Arrays.toString(at) + " in " + Arrays.toString(bar);
@@ -868,6 +882,16 @@ public class ThemeTest {
     // Android makes large text grow less, so at 150% and 200% those two are closer to each other.
     @Test
     public void theTimeOfTheCheckInIsOnOneLineWhateverTheRoom() {
+        assertTheTimeIsOnOneLineWhateverTheRoom(false);
+    }
+
+    @Test
+    public void theTimeOfTheCheckInIsOnOneLineWhateverTheRoomOnTheOtherSideToo() {
+        new Preferences(application).setLeftHanded(true);
+        assertTheTimeIsOnOneLineWhateverTheRoom(true);
+    }
+
+    private void assertTheTimeIsOnOneLineWhateverTheRoom(boolean leftHanded) {
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
             // Set while the time picker has the words that the tests know
             pickTime(screen, 22, 30);
@@ -893,9 +917,12 @@ public class ThemeTest {
                         assertTrue(what, time.height() <= fullHeight);
                         final int[] timeAt = time.bounds();
                         final int[] buttonAt = button.bounds();
-                        assertEquals(what, screen.tagged(TestTags.CHECK_IN_BAR).bounds()[2] - 16 * density(), buttonAt[2], 1);
+                        final int[] bar = screen.tagged(TestTags.CHECK_IN_BAR).bounds();
+                        assertEquals(what, 16 * density(), leftHanded ? buttonAt[0] - bar[0] : bar[2] - buttonAt[2], 1);
                         if (buttonAt[1] < timeAt[3]) {
-                            assertTrue(what, timeAt[2] + 8 * density() <= buttonAt[0]);
+                            assertTrue(what, leftHanded
+                                    ? buttonAt[2] + 8 * density() <= timeAt[0]
+                                    : timeAt[2] + 8 * density() <= buttonAt[0]);
                             assertEquals(what, timeAt[1] + timeAt[3], buttonAt[1] + buttonAt[3], 2);
                         } else if (timeAt[2] - timeAt[0] > full + 1) {
                             assertEquals(what, full, time.textWidth(), 1);

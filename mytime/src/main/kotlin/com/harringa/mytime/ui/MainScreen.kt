@@ -890,7 +890,10 @@ private fun TimeOfTheCheckIn(
         val height = if (under) time.height + row.height else maxOf(time.height, row.height)
         layout(constraints.maxWidth, height) {
             val middle = Alignment.CenterVertically
-            time.placeRelative(if (buttonsFirst) constraints.maxWidth - time.width else 0, if (under) 0 else middle.align(time.height, height))
+            time.placeRelative(
+                if (buttonsFirst) constraints.maxWidth - time.width else 0,
+                if (under) 0 else middle.align(time.height, height),
+            )
             row.placeRelative(
                 if (buttonsFirst) 0 else constraints.maxWidth - row.width,
                 if (under) time.height else middle.align(row.height, height),
