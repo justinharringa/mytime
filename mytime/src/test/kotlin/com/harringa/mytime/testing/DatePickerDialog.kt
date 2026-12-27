@@ -20,7 +20,7 @@ private const val EARLIER = "Change to previous month"
 private const val LATER = "Change to next month"
 
 /** The button with the day that Check In would save the check-in for, which opens the date picker. */
-fun Screen.dayButton(): Node = button(tagged(TestTags.CHECK_IN_DATE).text())
+fun Screen.dayButton(): Node = tagged(TestTags.DAY_BUTTON)
 
 /** Taps the day of the check-in, and returns the date picker, once it takes taps. As [openTimePicker]. */
 fun Screen.openDatePicker(): DatePickerDialog {

@@ -71,14 +71,16 @@ public class MyTimeMainActivityDeleteTest {
     private static final String WEDNESDAY = "01/07/26";
     private static final String THURSDAY = "01/08/26";
 
+    private static final long A_FRAME_MILLIS = 16;
+
     private static final String TITLE = "Delete a check-in";
     private static final String HOW_TO_DELETE = "To delete a check-in, press and hold its day";
     private static final String NINE_ON_MONDAY =
-            "Delete the 09:00 check-in on Monday, January 5, 2026? This cannot be undone.";
+            "Delete the 9:00 AM check-in on Monday, January 5, 2026? This cannot be undone.";
     private static final String HALF_PAST_FIVE_ON_MONDAY =
-            "Delete the 17:30 check-in on Monday, January 5, 2026? This cannot be undone.";
+            "Delete the 5:30 PM check-in on Monday, January 5, 2026? This cannot be undone.";
     private static final String NINE_ON_MONDAY_NOT_DELETED =
-            "The 09:00 check-in on Monday, January 5, 2026 could not be deleted. It is still saved.";
+            "The 9:00 AM check-in on Monday, January 5, 2026 could not be deleted. It is still saved.";
 
     private static final String EXPORT_FAILED = "The check-ins could not be written to the file. The file may be"
             + " empty or incomplete, so do not rely on it. Export again.";
@@ -234,15 +236,9 @@ public class MyTimeMainActivityDeleteTest {
             assertTheHintGoesWith(() -> {
                 openTimePicker(screen).cancel();
             });
-            // Before the hint, which goes with the picker too
-            screen.row("01/06/26").click();
-            readTheDialog();
-            timePicker(screen).set(9, 0);
-            timePicker(screen).ok();
             assertTheHintGoesWith(() -> {
-                screen.button("Check In").click();
-                waitUntil("the message", () -> String.valueOf(ShadowToast.getTextOfLatestToast())
-                        .startsWith("Already checked in"));
+                screen.checkInButton().click();
+                waitUntil("the check-in", () -> screen.saidOfTheCheckIn() != null);
             });
             assertTheHintGoesWith(() -> {
                 outcomes().add(TransferOutcome.ExportFailed.INSTANCE);
@@ -336,7 +332,7 @@ public class MyTimeMainActivityDeleteTest {
             final Message which = showingDialog();
             assertEquals(TITLE, which.title().text());
             // As the row shows them
-            assertEquals(List.of("09:00", "12:00", "17:30"), textsOf(which.choices()));
+            assertEquals(List.of("9:00 AM", "12:00 PM", "5:30 PM"), textsOf(which.choices()));
             assertEquals(List.of("Cancel"), which.buttons());
             // Each is a button for TalkBack, and big enough for a finger
             for (Node choice : which.choices()) {
@@ -356,7 +352,7 @@ public class MyTimeMainActivityDeleteTest {
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
             waitForListRows(1);
             // Three on a past day: one of them has no partner
-            assertEquals("Missing Check In", shownTotal(MONDAY));
+            assertEquals("Missing a time", shownTotal(MONDAY));
             screen.row(MONDAY).longPress();
             final Message which = showingDialog();
 
@@ -374,8 +370,8 @@ public class MyTimeMainActivityDeleteTest {
             answer("Delete");
 
             // The day's times and its total follow
-            waitUntil("the list to show the day without 17:30", () -> "09:00  12:00".equals(shownTimes(MONDAY)));
-            assertEquals("03h 00m", shownTotal(MONDAY));
+            waitUntil("the list to show the day without 5:30 PM", () -> "9:00 AM – 12:00 PM".equals(shownTimes(MONDAY)));
+            assertEquals("3h 00m", shownTotal(MONDAY));
             // Newest first: 12:00 and 09:00, each still in its row of the database
             assertEquals(Arrays.asList(before.get(1), before.get(2)), provider.getAllSaved());
         }
@@ -412,7 +408,7 @@ public class MyTimeMainActivityDeleteTest {
             // It is still there to be answered
             question.button("Delete").click();
 
-            waitUntil("the list to show the day without 17:30", () -> "09:00  12:00".equals(shownTimes(MONDAY)));
+            waitUntil("the list to show the day without 5:30 PM", () -> "9:00 AM – 12:00 PM".equals(shownTimes(MONDAY)));
             assertFalse(question.isShowing());
             assertEquals(List.of(DAY.atTime(12, 0), DAY.atTime(9, 0)), provider.getAll());
         }
@@ -445,7 +441,7 @@ public class MyTimeMainActivityDeleteTest {
             // tap takes answers it
             delete.getsATapMadeAt(asked + doubleTap, asked + doubleTap + 50);
 
-            waitUntil("the list to show the day without 17:30", () -> "09:00  12:00".equals(shownTimes(MONDAY)));
+            waitUntil("the list to show the day without 5:30 PM", () -> "9:00 AM – 12:00 PM".equals(shownTimes(MONDAY)));
             assertFalse(question.isShowing());
         }
     }
@@ -462,7 +458,7 @@ public class MyTimeMainActivityDeleteTest {
             showingDialog().choices().get(0).accessibilityClick();
             showingDialog().button("Delete").accessibilityClick();
 
-            waitUntil("the list to show the day without 09:00", () -> "17:30".equals(shownTimes(MONDAY)));
+            waitUntil("the list to show the day without 9:00 AM", () -> "5:30 PM".equals(shownTimes(MONDAY)));
             assertEquals(List.of(DAY.atTime(17, 30)), provider.getAll());
         }
     }
@@ -505,13 +501,13 @@ public class MyTimeMainActivityDeleteTest {
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
             waitForListRows(1);
             screen.row(MONDAY).longPress();
-            assertEquals(List.of("09:00", "09:00", "17:00"), textsOf(showingDialog().choices()));
+            assertEquals(List.of("9:00 AM", "9:00 AM", "5:00 PM"), textsOf(showingDialog().choices()));
 
             showingDialog().choices().get(picked).click();
             assertEquals(NINE_ON_MONDAY, showingDialog().text());
             answer("Delete");
 
-            waitUntil("the list to show one 09:00", () -> "09:00  17:00".equals(shownTimes(MONDAY)));
+            waitUntil("the list to show one 9:00 AM", () -> "9:00 AM – 5:00 PM".equals(shownTimes(MONDAY)));
             assertEquals(
                     Arrays.asList(before.get(0), picked == 0 ? secondNine : firstNine), provider.getAllSaved());
         }
@@ -527,14 +523,14 @@ public class MyTimeMainActivityDeleteTest {
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
             waitForListRows(1);
             screen.row("11/01/26").longPress();
-            assertEquals(List.of("01:30 EDT", "01:30 EST", "02:30"), textsOf(showingDialog().choices()));
+            assertEquals(List.of("1:30 AM EDT", "1:30 AM EST", "2:30 AM"), textsOf(showingDialog().choices()));
 
             showingDialog().choices().get(1).click();
-            assertEquals("Delete the 01:30 EST check-in on Sunday, November 1, 2026? This cannot be undone.",
+            assertEquals("Delete the 1:30 AM EST check-in on Sunday, November 1, 2026? This cannot be undone.",
                     showingDialog().text());
             answer("Delete");
 
-            waitUntil("the list to show one 01:30", () -> "01:30  02:30".equals(shownTimes("11/01/26")));
+            waitUntil("the list to show one 1:30 AM", () -> "1:30 – 2:30 AM".equals(shownTimes("11/01/26")));
             assertEquals(List.of(second.plusSeconds(60 * 60), first), provider.getAllInstants());
         }
     }
@@ -583,7 +579,7 @@ public class MyTimeMainActivityDeleteTest {
                     List.of("add the missing check-in", "long click: Delete a check-in", "Delete a check-in"), labels);
             assertEquals("Delete a check-in", row.longClickLabel());
             assertTrue(row.isReadAsOne());
-            assertEquals("Monday, January 5, 2026. Missing check in. Times: 9:00 AM", row.contentDescription());
+            assertEquals("Monday, January 5, 2026. Missing a time. Times: 9:00 AM", row.contentDescription());
             row.accessibilityLongClick();
 
             assertEquals(NINE_ON_MONDAY, showingDialog().text());
@@ -601,7 +597,7 @@ public class MyTimeMainActivityDeleteTest {
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
             waitForListRows(2);
             final Node list = screen.tagged(TestTags.CHECK_IN_LIST);
-            list.press("Tab");
+            list.reachWithTab();
             list.press("Down");
             assertEquals(List.of(MONDAY), screen.chosenDays());
 
@@ -623,12 +619,12 @@ public class MyTimeMainActivityDeleteTest {
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
             waitForListRows(2);
             final Node list = screen.tagged(TestTags.CHECK_IN_LIST);
-            list.press("Tab");
+            list.reachWithTab();
             list.press("Down");
 
             list.hold("Center");
 
-            assertEquals(List.of("09:00", "17:30"), textsOf(showingDialog().choices()));
+            assertEquals(List.of("9:00 AM", "5:30 PM"), textsOf(showingDialog().choices()));
             assertEquals(3, provider.getAll().size());
         }
     }
@@ -640,7 +636,7 @@ public class MyTimeMainActivityDeleteTest {
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
             waitForListRows(1);
             final Node list = screen.tagged(TestTags.CHECK_IN_LIST);
-            list.press("Tab");
+            list.reachWithTab();
 
             list.hold("NumPadEnter");
 
@@ -656,7 +652,7 @@ public class MyTimeMainActivityDeleteTest {
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
             waitForListRows(1);
             final Node list = screen.tagged(TestTags.CHECK_IN_LIST);
-            list.press("Tab");
+            list.reachWithTab();
             assertEquals(List.of(MONDAY), screen.chosenDays());
 
             list.press("Enter");
@@ -676,7 +672,7 @@ public class MyTimeMainActivityDeleteTest {
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
             waitForListRows(1);
             final Node list = screen.tagged(TestTags.CHECK_IN_LIST);
-            list.press("Tab");
+            list.reachWithTab();
             list.hold("Enter");
             final Message which = showingDialog();
             final Node first = which.choices().get(0);
@@ -687,7 +683,7 @@ public class MyTimeMainActivityDeleteTest {
 
             settle();
             assertSame(which, showingDialog());
-            assertEquals(List.of("09:00", "17:30"), textsOf(which.choices()));
+            assertEquals(List.of("9:00 AM", "5:30 PM"), textsOf(which.choices()));
 
             // A key that goes down on it picks it
             first.press("Enter");
@@ -702,7 +698,7 @@ public class MyTimeMainActivityDeleteTest {
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
             waitForListRows(2);
             final Node list = screen.tagged(TestTags.CHECK_IN_LIST);
-            list.press("Tab");
+            list.reachWithTab();
             list.press("Down");
             list.hold("Center");
             final Message question = showingDialog();
@@ -830,7 +826,7 @@ public class MyTimeMainActivityDeleteTest {
             waitForDialogAfter(second).ok();
             // At once it would be the second tap of a double tap on OK
             readTheDialog();
-            screen.button("Check In").click();
+            screen.checkInButton().click();
             waitUntil("the check-in to be saved", () -> provider.getAll().size() == 3);
         }
     }
@@ -854,7 +850,7 @@ public class MyTimeMainActivityDeleteTest {
             showingDialog().choices().get(0).click();
             answer("Delete");
 
-            waitUntil("the day to show one check-in less", () -> "17:00".equals(shownTimes(under)));
+            waitUntil("the day to show one check-in less", () -> "5:00 PM".equals(shownTimes(under)));
             settle();
             assertEquals(atTheTop, screen.shownDates().get(0));
             assertEquals(list.bounds()[1] - 7, screen.row(atTheTop).top());
@@ -863,7 +859,7 @@ public class MyTimeMainActivityDeleteTest {
             readTheDialog();
             screen.row(under).longPress();
             assertEquals(
-                    "Delete the 17:00 check-in on Friday, January 23, 2026? This cannot be undone.",
+                    "Delete the 5:00 PM check-in on Friday, January 23, 2026? This cannot be undone.",
                     showingDialog().text());
         }
     }
@@ -907,7 +903,7 @@ public class MyTimeMainActivityDeleteTest {
             // Monday is where the finger is now. The press was on Tuesday, and Tuesday is what
             // it asks about.
             assertEquals(
-                    "Delete the 09:00 check-in on Tuesday, January 6, 2026? This cannot be undone.",
+                    "Delete the 9:00 AM check-in on Tuesday, January 6, 2026? This cannot be undone.",
                     showingDialog().text());
             assertEquals(3, provider.getAll().size());
         }
@@ -932,7 +928,7 @@ public class MyTimeMainActivityDeleteTest {
             showingDialog().choices().get(0).click();
             answer("Delete");
 
-            waitUntil("the day to show one check-in less", () -> "17:00".equals(shownTimes(under)));
+            waitUntil("the day to show one check-in less", () -> "5:00 PM".equals(shownTimes(under)));
             settle();
             assertEquals(atTheTop, screen.shownDates().get(0));
             assertEquals(rowBefore, screen.row(under).id());
@@ -941,7 +937,7 @@ public class MyTimeMainActivityDeleteTest {
             // And what it asks about is what the day has now
             screen.row(under).doAction("Delete a check-in");
             assertEquals(
-                    "Delete the 17:00 check-in on Friday, January 23, 2026? This cannot be undone.",
+                    "Delete the 5:00 PM check-in on Friday, January 23, 2026? This cannot be undone.",
                     showingDialog().text());
         }
     }
@@ -996,10 +992,10 @@ public class MyTimeMainActivityDeleteTest {
             screen.row(under).longPress();
             showingDialog().choices().get(0).click();
             answer("Delete");
-            waitUntil("the day to show one check-in less", () -> "17:00".equals(shownTimes(under)));
+            waitUntil("the day to show one check-in less", () -> "5:00 PM".equals(shownTimes(under)));
             readTheDialog();
 
-            screen.button("Check In").click();
+            screen.checkInButton().click();
 
             waitUntil("the check-in to be saved", () -> provider.getAll().size() == 120);
             waitUntil("the list to show its top", () -> screen.tagged(TestTags.CHECK_IN_LIST).scrolledBy() == 0);
@@ -1099,7 +1095,7 @@ public class MyTimeMainActivityDeleteTest {
             final Message question = showingDialog();
             readTheDialog();
             final int doubleTap = ViewConfiguration.getDoubleTapTimeout();
-            final Node checkIn = screen.button("Check In");
+            final Node checkIn = screen.checkInButton();
 
             final long tapped = SystemClock.uptimeMillis();
             question.button("Cancel").click();
@@ -1130,7 +1126,7 @@ public class MyTimeMainActivityDeleteTest {
             final Message question = showingDialog();
             readTheDialog();
 
-            screen.button("Check In").click();
+            screen.checkInButton().click();
 
             settle();
             assertSame(question, showingDialog());
@@ -1219,7 +1215,7 @@ public class MyTimeMainActivityDeleteTest {
             answer("Delete");
 
             assertEquals(EXPORT_FAILED, waitForDialogAfter(question).text());
-            waitUntil("the list to show the day without 09:00", () -> "17:30".equals(shownTimes(MONDAY)));
+            waitUntil("the list to show the day without 9:00 AM", () -> "5:30 PM".equals(shownTimes(MONDAY)));
             assertEquals(List.of(DAY.atTime(17, 30)), provider.getAll());
         }
     }
@@ -1464,12 +1460,16 @@ public class MyTimeMainActivityDeleteTest {
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(millis));
     }
 
-    /** Lets time pass until it is {@code millis} after {@code since}, on the clock of the main thread. */
+    /**
+     * Lets time pass until it is {@code millis} after {@code since}, on the clock of the main thread.
+     * A frame that is drawn at the very end takes it a little further.
+     */
     private static void letPassSince(long since, long millis) {
         final long left = since + millis - SystemClock.uptimeMillis();
         assertTrue("it is later than that already, by " + -left, left >= 0);
         letPass(left);
-        assertEquals(since + millis, SystemClock.uptimeMillis());
+        final long over = SystemClock.uptimeMillis() - since - millis;
+        assertTrue("it is " + over + " later than that", over >= 0 && over <= A_FRAME_MILLIS);
     }
 
     /** Lets time pass until it is {@code time} on the clock of the main thread, if it is not yet. */

@@ -4,11 +4,11 @@ A simple Android time tracking application built with Kotlin.
 
 ## Features
 
-- Check in with one tap, for now. Or pick another time first: one minute before or after now, or tap the time or the day to set it. See [The time of a check-in](#the-time-of-a-check-in)
-- **Undo** a check-in for some ten seconds after you made it. See [Undo](#undo)
-- List view of check-ins grouped by date, which is written in the order of the phone's language: 01/05/26, 05/01/26 or 05.01.26
+- Check in with one tap, and out with the next. The button says which it is, and the time that it saves. Or pick another time first: a minute more or less with each tap, or any time and any day. See [The time of a check-in](#the-time-of-a-check-in)
+- **Undo** the check-in that you have just made, until you make another. See [Undo](#undo)
+- List view of the days, newest first: **Today**, Mon, Jan 5 and, for one more than half a year ago, Jan 5, 2025, in the phone's language. Each check-in is shown with the one that it pairs up with (8:58 AM – 12:04 PM), on the phone's 12 or 24 hours
 - A day's total in red until it reaches your daily target, and in green with a check mark from there on. The target is 8 hours, or what you set in **Settings** (in the menu), to the minute
-- **Left-handed**, in Settings, puts Check In on the left of the screen
+- **Left-handed**, in Settings, puts the minute buttons and Undo on the left of the screen
 - Material 3 design, light or dark with the system setting, in the wallpaper's colours on Android 12+. See [Theme and colours](#theme-and-colours)
 - Add the check-in that an earlier day is missing: tap the day in the list. See [Adding a missing check-in](#adding-a-missing-check-in)
 - Delete a check-in that is wrong: press and hold its day in the list. See [Deleting a check-in](#deleting-a-check-in)
@@ -19,16 +19,20 @@ A simple Android time tracking application built with Kotlin.
 
 ## The time of a check-in
 
-Under the list are three times to pick from, the day and the time that the next check-in is for, and the **Check In** button that saves it.
+Under the list is a line that says how things are ("Checked in since 12:41 PM"), five buttons that change the time, and the big button that saves it. The big button says what it will save: **Check In** or **Check Out**, and the day and the time. Whether it is in or out follows from the day's other check-ins, which take turns.
 
-- **Now** is what is picked when you open the app or come back to it. The time that is shown follows the clock.
-- **−1 min** and **+1 min**, one minute before now and one after, go by the clock too, and are for the check-in that is a minute off, or whose minute is taken: two check-ins cannot be saved in the same minute. Around midnight, that minute can be one of tomorrow or of yesterday.
-- **The time** is a button, which opens a time picker on the time that is shown: a dial, or two fields to type in where you would rather or the screen has no room for the dial. **OK** picks the time, and **Check In** then saves it. The day starts as the one that puts the time nearest to now: today or yesterday, so 23:30 picked at 00:10 is yesterday's. Just before midnight, a time that comes within the hour is tomorrow's. If midnight passes while the time picker is open, a time that is further ahead than an hour is of the day that has ended. With the app open past midnight, a time that was picked stays on its day.
-- **The day** beside it says **Today**, or the date. It is a button too, and opens a date picker: a calendar, or a field to type the date in where you would rather or the screen has no room for the calendar. It goes from the year 2000 to tomorrow. A time that you have set goes to the day you pick. If you have not set one, the time picker opens next: nobody means the time that it happens to be now for another day. **Cancel** there leaves everything as it was. A day that you have picked stays when you correct the time, until a check-in is saved with it.
+- **Now** is what is picked when you open the app or come back to it. It follows the clock.
+- **−1 min** and **+1 min** move the time by a minute with each tap, from now or from the time that is set.
+- **Time** opens a time picker: a dial, or two fields to type in where you would rather or the screen has no room for the dial. The day starts as the one that puts the time nearest to now: today or yesterday, so 23:30 picked at 00:10 is yesterday's. Just before midnight, a time that comes within the hour is tomorrow's. If midnight passes while the time picker is open, a time that is further ahead than an hour is of the day that has ended. With the app open past midnight, a time that was picked stays on its day.
+- **Day** opens a date picker: a calendar, or a field to type the date in. It goes from the year 2000 to tomorrow. A time that you have set goes to the day you pick. If you have not set one, the time picker opens next: nobody means the time that it happens to be now for another day. **Cancel** there leaves everything as it was. A day that you have picked stays when you correct the time, until a check-in is saved with it.
 
-After a check-in, it is **Now** and **Today** again: the next one is most likely for that. If nothing was saved, as its minute is taken, what you picked stays for you to correct.
+With another time than now, the line says what the day would come to ("Not saved yet. Today would be 7h 46m."). A time that is put before others swaps those: each that was in is out, and the other way round. The line then has the total before and after, with a warning sign where the day would lose time, be missing a time, or have you checked in again after you had checked out.
 
-On a narrow screen or with large text, the time gets smaller, to the size of the day at the least, and then Check In goes under the day and the time. On a phone on its side, it is all in one row where that fits.
+After a check-in, it is **Now** again: the next one is most likely for that. Two check-ins cannot be saved in the same minute, so the button says **Saved** until the next one begins.
+
+Each day is added up by itself. On the day after one that ended with you checked in, **Still checked in** saves a check-in in its last minute and one in the first of today, as long as the last check-in is no more than 16 hours ago.
+
+On a narrow screen or with large text, the five buttons take two rows. On a phone on its side, they are beside the big button where that fits.
 
 When the clocks go back, they show an hour twice. A check-in is saved at the moment it is for, so the two are an hour apart and a day's total is the time that passed. A time that you set in that hour is the one of the two that is nearest to now. The question before a delete says which of the two it is about: 01:30 EDT or 01:30 EST.
 
@@ -36,17 +40,17 @@ What you pick stays for as long as you stay in the app, also through a rotation,
 
 ## Adding a missing check-in
 
-A day before today with a check-in that has no pair says **Missing Check In**, with a plus sign. Tap the day, however long ago it is: the time picker opens for it, with the day as its title. **OK** picks the time, and **Check In** then saves it on that day, which the list shows with its new total. The day is shown beside the time, and stays when you correct the time. With TalkBack, double-tap the day; with a keyboard or a D-pad, go to the day with the arrow keys and press **Enter**.
+A day before today with a check-in that has no pair says **Missing a time**, with a plus sign. Tap the day, however long ago it is: the time picker opens for it, with the day as its title. **OK** picks the time, and the big button then saves it on that day, which the list shows with its new total. The day stays when you correct the time. With TalkBack, double-tap the day; with a keyboard or a D-pad, go to the day with the arrow keys and press **Enter**.
 
-Only a day that is missing a check-in takes one this way. For a day that has none, or that has a pair for each, tap the day beside the time, pick it, and set the time. A day that had none is then missing its second one, so tap it in the list for that.
+Only a day that is missing a check-in takes one this way. For a day that has none, or that has a pair for each, tap **Day**, pick it, and set the time. A day that had none is then missing its second one, so tap it in the list for that.
 
 ## Undo
 
-After a check-in, a message above the button says what was saved ("Checked in at 5:00 PM on Fri, Dec 25"), with **Undo** beside it. That deletes the check-in that was just made, and no other, and brings back the day and the time that were picked for it, to be corrected. The message goes after some ten seconds, or later if you have asked Android for more time to take action (in its accessibility settings), and when you leave the app. After that, delete the check-in from the list. To undo an undo, tap **Check In** again.
+After a check-in, the line above the buttons says what was saved ("Checked out at 5:22 PM"), with **Undo** beside it. That deletes the check-in that was just made, and no other, and brings back the day and the time that were picked for it, to be corrected. It is there until you make another check-in, delete one, or leave the app, and not while you have another time picked. After that, delete the check-in from the list. To undo an undo, tap the big button again.
 
 ## Deleting a check-in
 
-Press and hold a day in the list. (A tap on a day that is not missing a check-in shows a hint that says this, as nothing else on the screen does.) A day with more than one check-in asks which one. The app then asks again, naming the check-in's time and day ("Delete the 09:00 check-in on Monday, January 5, 2026?"), and deletes nothing before **Delete** is tapped there. With TalkBack, each day also offers this as an action of its own, **Delete a check-in**, in the actions menu, so nobody needs the long press. With a keyboard or a D-pad, go to the day with the arrow keys and hold **Enter**, or the middle of the D-pad, down.
+Press and hold a day in the list. (A tap on a day that is not missing a check-in shows a hint that says this, as nothing else on the screen does.) A day with more than one check-in asks which one. The app then asks again, naming the check-in's time and day ("Delete the 9:00 AM check-in on Monday, January 5, 2026?"), and deletes nothing before **Delete** is tapped there. With TalkBack, each day also offers this as an action of its own, **Delete a check-in**, in the actions menu, so nobody needs the long press. With a keyboard or a D-pad, go to the day with the arrow keys and hold **Enter**, or the middle of the D-pad, down.
 
 - A delete from the list cannot be undone in the app. To have the check-in back, [add it by hand](#adding-a-missing-check-in), or import a file that was exported before (below).
 - Exactly one check-in is deleted, the one that was named. Two check-ins can be saved at the very same time (an old version of the app allowed it); the day then lists both, and deleting one leaves the other.
@@ -311,7 +315,7 @@ mytime/
 `MyTimeTheme` (`ui/Theme.kt`) is the app's one theme: Material 3 Expressive, light or dark with the system setting, in colours the system makes from the wallpaper on Android 12+ and in the Material library's own scheme below that. Android 8 and 9 have no system dark setting and stay light, unless battery saver or a developer option turns night mode on.
 
 - **No colour is written into a screen.** The screens ask the theme (`MaterialTheme.colorScheme.onSurfaceVariant`), so each has a day and a night version without knowing it. `ThemeTest` fails on a `Color(…)`, a `#rrggbb` or an `@color/` anywhere but `Theme.kt`. The screens' vector drawables are drawn in white, a placeholder that the screen showing them replaces. The exception is the launcher icon's two vectors, `ic_launcher_foreground` and `ic_launcher_background`: a launcher draws them, so they name their own colours.
-- **The two colours with a meaning** are `LocalTotalColors` in the theme: one for a day's total under the daily target and for a missing check-in, one for a total that has reached it, each with a day and a night value. Each has a contrast of at least 4.5:1 (WCAG AA) on the screen's background, for any wallpaper: dynamic colour changes a background's hue but not its lightness. `ThemeTest` checks that against what is drawn, and against the whole range of lightness a background can have.
+- **The two colours with a meaning** are `LocalTotalColors` in the theme: one for the total under the daily target of a day that has ended and for a day that is missing a time, one for a total that has reached it, and none for today's until it does, each with a day and a night value. Each has a contrast of at least 4.5:1 (WCAG AA) on the screen's background, for any wallpaper: dynamic colour changes a background's hue but not its lightness. `ThemeTest` checks that against what is drawn, and against the whole range of lightness a background can have.
 - **Colour is never the only signal.** The two colours are about equally light, so someone who cannot tell red from green sees no difference between them. A total that has reached the target also gets a check mark, and TalkBack is told every total in words.
 - **Edge to edge.** Every screen calls `enableEdgeToEdge()`, which makes the system bars see-through on every Android version and gives them dark icons by day and light ones by night. Material's `Scaffold` and top bar keep what they place clear of the system bars and of a display cutout; the bar with the time and the button does the same for itself.
 - **The window behind Compose** has a theme of its own, `AppTheme` in `res/values/styles.xml` and `res/values-night/`: Android's plain Material theme, light and dark. It is what shows before the first frame.

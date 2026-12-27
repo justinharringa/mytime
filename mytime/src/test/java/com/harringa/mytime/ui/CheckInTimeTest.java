@@ -18,9 +18,7 @@ import java.util.stream.Collectors;
 public class CheckInTimeTest {
 
     private static final ZoneId NEW_YORK = ZoneId.of("America/New_York");
-    private static final CheckInTime AFTER = new CheckInTime.FromNow(1);
-    private static final CheckInTime NOW = new CheckInTime.FromNow(0);
-    private static final CheckInTime BEFORE = new CheckInTime.FromNow(-1);
+    private static final CheckInTime NOW = CheckInTime.Now.INSTANCE;
 
     // A check-in is a minute: all of 09:05 is 09:05
     @Test
@@ -32,22 +30,22 @@ public class CheckInTimeTest {
     @Test
     public void aMinuteAfterAndBeforeAreTheMinutesNextToIt() {
         final ZonedDateTime now = newYork(2026, 1, 5, 9, 5, 59);
-        assertEquals("2026-01-05T09:06", at(AFTER, now));
-        assertEquals("2026-01-05T09:04", at(BEFORE, now));
+        assertEquals("2026-01-05T09:06", after(now));
+        assertEquals("2026-01-05T09:04", before(now));
     }
 
     // A minute after 23:59 is tomorrow's first, not a day that is nearly over
     @Test
     public void aMinuteAfterAndBeforeGoOverMidnight() {
-        assertEquals("2026-01-06T00:00", at(AFTER, newYork(2026, 1, 5, 23, 59, 30)));
-        assertEquals("2025-12-31T23:59", at(BEFORE, newYork(2026, 1, 1, 0, 0, 30)));
+        assertEquals("2026-01-06T00:00", after(newYork(2026, 1, 5, 23, 59, 30)));
+        assertEquals("2025-12-31T23:59", before(newYork(2026, 1, 1, 0, 0, 30)));
     }
 
     // The clocks go from 01:59 to 03:00: there is no 02:59 or 02:00 that night
     @Test
     public void aMinuteAfterAndBeforeGoOverTheHourThatIsSkippedInSpring() {
-        assertEquals("2026-03-08T03:00", at(AFTER, newYork(2026, 3, 8, 1, 59, 0)));
-        assertEquals("2026-03-08T01:59", at(BEFORE, newYork(2026, 3, 8, 3, 0, 0)));
+        assertEquals("2026-03-08T03:00", after(newYork(2026, 3, 8, 1, 59, 0)));
+        assertEquals("2026-03-08T01:59", before(newYork(2026, 3, 8, 3, 0, 0)));
     }
 
     // They go from 01:59 back to 01:00: the minute after the first 01:59 is the second 01:00
@@ -55,11 +53,43 @@ public class CheckInTimeTest {
     public void aMinuteAfterAndBeforeGoOverTheHourThatIsRepeatedInAutumn() {
         final ZonedDateTime first = newYork(2026, 11, 1, 1, 59, 0);
         final ZonedDateTime second = first.plusMinutes(1);
-        assertEquals("2026-11-01T01:00", at(AFTER, first));
-        assertEquals(second, AFTER.at(first));
+        assertEquals("2026-11-01T01:00", after(first));
+        assertEquals(second, moved(1, first));
         assertEquals(second, NOW.at(second));
-        assertEquals(first, BEFORE.at(second));
-        assertEquals(second.plusHours(1), AFTER.at(second.plusMinutes(59)));
+        assertEquals(first, moved(-1, second));
+        assertEquals(second.plusHours(1), moved(1, second.plusMinutes(59)));
+    }
+
+    // It is the time that the user sees when they tap, and stays that while they look at it
+    @Test
+    public void aTimeThatIsMovedDoesNotGoOnWithTheClock() {
+        final ZonedDateTime now = newYork(2026, 1, 5, 9, 5, 59);
+        final CheckInTime earlier = NOW.movedBy(-1, now).movedBy(-1, now.plusSeconds(1));
+        assertEquals("2026-01-05T09:03", at(earlier, now));
+        assertEquals("2026-01-05T09:03", at(earlier, now.plusMinutes(30)));
+    }
+
+    // From either side, and also from a time and a day that were set
+    @Test
+    public void aTimeThatIsMovedToTheMinuteThatItIsIsNowAgain() {
+        final ZonedDateTime now = newYork(2026, 1, 5, 9, 5, 59);
+        assertEquals(NOW, NOW.movedBy(-1, now).movedBy(1, now));
+        assertEquals(NOW, NOW.movedBy(1, now).movedBy(-1, now));
+        assertEquals(NOW, custom("2026-01-05T09:04").movedBy(1, now));
+        assertEquals(NOW, switched("2026-01-05T09:06").movedBy(-1, now));
+    }
+
+    // Also over midnight. What the user has chosen as the day stays a choice of theirs.
+    @Test
+    public void aTimeThatWasSetIsMovedToo() {
+        final ZonedDateTime now = newYork(2026, 1, 5, 9, 5, 59);
+        assertEquals(custom("2026-01-04T16:59"), custom("2026-01-04T17:00").movedBy(-1, now));
+        assertEquals(switched("2026-01-03T23:59"), switched("2026-01-04T00:00").movedBy(-1, now));
+        // The second 01:00 of the night, and then the first 01:59
+        final CheckInTime second = new CheckInTime.Custom(LocalDateTime.parse("2026-11-01T01:00"), true, false);
+        final ZonedDateTime november = newYork(2026, 11, 2, 9, 0, 0);
+        assertEquals(custom("2026-11-01T01:59"), second.movedBy(-1, november));
+        assertEquals(second, custom("2026-11-01T01:59").movedBy(1, november));
     }
 
     // Picked at ten to midnight and saved at ten past, 23:30 is not almost a day away
@@ -262,7 +292,7 @@ public class CheckInTimeTest {
                 newYork(2026, 1, 5, 0, 0, 30), newYork(2026, 1, 5, 23, 59, 30), newYork(2026, 3, 8, 3, 0, 30),
                 newYork(2026, 11, 1, 1, 0, 30), newYork(2026, 11, 1, 1, 59, 30),
                 newYork(2026, 11, 1, 1, 0, 30).plusHours(1), newYork(2026, 11, 1, 1, 59, 30).plusHours(1))) {
-            for (CheckInTime time : List.of(BEFORE, NOW, AFTER, custom("2026-01-04T07:30"))) {
+            for (CheckInTime time : List.of(NOW, custom("2026-01-04T07:30"))) {
                 final CheckInTime custom = CheckInTime.custom(time, now);
                 assertEquals(now + " " + time.toSaved(), time.at(now), custom.at(now));
                 assertEquals(now + " " + time.toSaved(), time.at(now), custom.at(now.plusDays(1)));
@@ -290,12 +320,12 @@ public class CheckInTimeTest {
     @Test
     public void isTheSameAgainAfterItWasSaved() {
         final List<CheckInTime> times =
-                List.of(AFTER, NOW, BEFORE, custom("2026-01-05T00:00"), custom("2026-01-05T23:59"),
+                List.of(NOW, custom("2026-01-05T00:00"), custom("2026-01-05T23:59"),
                         custom("2026-11-01T01:30"), new CheckInTime.Custom(LocalDateTime.parse("2026-11-01T01:30"), true),
                         switched("2026-11-01T01:30"),
                         new CheckInTime.Custom(LocalDateTime.parse("2026-11-01T01:30"), true, true));
         times.forEach(time -> assertEquals(time, CheckInTime.fromSaved(time.toSaved())));
-        assertEquals(9, times.stream().map(CheckInTime::toSaved).collect(Collectors.toSet()).size());
+        assertEquals(7, times.stream().map(CheckInTime::toSaved).collect(Collectors.toSet()).size());
     }
 
     private static CheckInTime.Custom custom(String picked) {
@@ -308,6 +338,18 @@ public class CheckInTimeTest {
 
     private static CheckInTime.Custom custom(String picked, boolean switched) {
         return new CheckInTime.Custom(LocalDateTime.parse(picked), false, switched);
+    }
+
+    private static ZonedDateTime moved(int minutes, ZonedDateTime now) {
+        return NOW.movedBy(minutes, now).at(now);
+    }
+
+    private static String after(ZonedDateTime now) {
+        return moved(1, now).toLocalDateTime().toString();
+    }
+
+    private static String before(ZonedDateTime now) {
+        return moved(-1, now).toLocalDateTime().toString();
     }
 
     private static ZonedDateTime newYork(int year, int month, int day, int hour, int minute, int second) {

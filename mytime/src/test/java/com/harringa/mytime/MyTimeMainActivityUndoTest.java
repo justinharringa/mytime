@@ -1,11 +1,13 @@
 package com.harringa.mytime;
 
+import static com.harringa.mytime.testing.TimePickerDialogKt.checkInDay;
 import static com.harringa.mytime.testing.DatePickerDialogKt.pickDay;
 import static com.harringa.mytime.testing.TimePickerDialogKt.checkInTime;
-import static com.harringa.mytime.testing.TimePickerDialogKt.optionPicked;
+import static com.harringa.mytime.testing.TimePickerDialogKt.isForNow;
 import static com.harringa.mytime.testing.TimePickerDialogKt.pickTime;
 import static com.harringa.mytime.testing.Waits.waitUntil;
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.robolectric.Shadows.shadowOf;
@@ -90,37 +92,53 @@ public class MyTimeMainActivityUndoTest {
             pickDay(screen, yesterday);
             checkIn();
             waitUntil("the next one", () -> !said().endsWith("5:00 PM"));
-            assertEquals("Checked in at 9:05 AM on " + inShort(yesterday), said());
+            assertEquals("9:05 AM is saved for " + inShort(yesterday), said());
         }
     }
 
-    // Long enough to read it and to get to Undo, and not in the way for good
+    // No clock runs out on who reads slowly, or finds out later. The next check-in takes its place.
     @Test
-    public void goesByItself() {
+    public void staysUntilTheNextCheckIn() {
         try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
+            pickTime(screen, 17, 0);
             checkIn();
-            screen.advanceBy(8000);
-            assertTrue(said().startsWith("Checked in at "));
-            screen.advanceBy(4000);
-            assertNull(said());
-            // And does not come back with a rotation
-            scenario.recreate();
-            settle();
-            assertNull(said());
-            assertEquals(2, provider.getAll().size());
+            clock.letPassOnTheClock(Duration.ofMinutes(20));
+            letPass(60_000);
+            assertTrue(said(), said().startsWith("Checked in at "));
+
+            checkIn();
+            assertTrue(said(), said().startsWith("Checked out at "));
         }
     }
 
-    // There is nothing to undo when the minute was taken
+    // Undo next to a time that is not saved yet would look like the way back from that
     @Test
-    public void saysNothingOfACheckInThatWasNotSaved() {
+    public void isNotThereWhileAnotherTimeIsPicked() {
+        try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
+            pickTime(screen, 17, 0);
+            checkIn();
+            letPass(1000);
+            screen.button("+1 min").click();
+            assertNull(said());
+            assertTrue(screen.status(), screen.status().startsWith("Not saved yet."));
+
+            screen.button("Now").click();
+            assertEquals("Checked in at 5:00 PM", said());
+        }
+    }
+
+    // There is nothing to save, and nothing to undo, when the minute is taken
+    @Test
+    public void saysNothingOfACheckInThatWasThereAlready() {
         assertTrue(CheckIns.save(provider, LocalDate.now().atTime(17, 0)));
         try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
             pickTime(screen, 17, 0);
-            screen.button("Check In").click();
-            waitUntil("the message", () -> ShadowToast.shownToastCount() > 0);
+            assertEquals("Already saved", screen.checkInAction());
+            assertFalse(screen.checkInButton().isEnabled());
+            screen.checkInButton().click();
             settle();
             assertNull(said());
+            assertEquals(2, provider.getAll().size());
         }
     }
 
@@ -134,7 +152,7 @@ public class MyTimeMainActivityUndoTest {
             pickTime(screen, 17, 0);
             pickDay(screen, yesterday);
             checkIn();
-            assertEquals("Now", optionPicked(screen));
+            assertTrue(isForNow(screen));
             letPass(1000);
 
             undo();
@@ -142,30 +160,15 @@ public class MyTimeMainActivityUndoTest {
             waitUntil("the undo", () -> provider.getAll().size() == 2);
             assertEquals(List.of(yesterday.atTime(9, 0), EARLIER_CHECK_IN), provider.getAll());
             assertEquals(LocalTime.of(17, 0), checkInTime(screen));
-            assertEquals(inShort(yesterday), screen.tagged(TestTags.CHECK_IN_DATE).text());
-            waitUntil("the message", () -> ShadowToast.shownToastCount() > 0);
-            assertEquals("Check-in undone", ShadowToast.getTextOfLatestToast());
+            assertEquals(inShort(yesterday), checkInDay(screen));
             assertNull(said());
             waitUntil("the list", () -> screen.row(yesterday.format(DateTimeFormatter.ofPattern("MM/dd/yy")))
-                    .tagged(TestTags.DAY_TOTAL).get(0).text().equals("Missing Check In"));
+                    .tagged(TestTags.DAY_TOTAL).get(0).text().equals("Missing a time"));
 
             // And it can be made again
             letPass(1000);
             checkIn();
             assertEquals(yesterday.atTime(17, 0), provider.getAll().get(0));
-        }
-    }
-
-    @Test
-    public void undoLeavesWhatTheUserHasPickedSince() {
-        try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
-            pickTime(screen, 17, 0);
-            checkIn();
-            letPass(1000);
-            screen.button("+1 min").click();
-            undo();
-            waitUntil("the undo", () -> provider.getAll().size() == 1);
-            assertEquals("+1 min", optionPicked(screen));
         }
     }
 
@@ -190,7 +193,7 @@ public class MyTimeMainActivityUndoTest {
         try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
             final CountDownLatch otherWork = MyTimeMainActivityDeleteTest.occupyTheDatabaseThread();
             try {
-                screen.button("Check In").click();
+                screen.checkInButton().click();
                 scenario.recreate();
                 settle();
                 assertNull(said());
@@ -260,7 +263,7 @@ public class MyTimeMainActivityUndoTest {
         try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
             pickTime(screen, 17, 0);
             pickDay(screen, yesterday);
-            final Node button = screen.button("Check In");
+            final Node button = screen.checkInButton();
             final long tapped = SystemClock.uptimeMillis();
             button.click();
             // With no time passing on the clock of the screen
@@ -275,7 +278,7 @@ public class MyTimeMainActivityUndoTest {
             assertEquals(List.of(yesterday.atTime(17, 0), EARLIER_CHECK_IN), provider.getAll());
 
             // A tap that is one works as ever
-            letPass(ViewConfiguration.getDoubleTapTimeout());
+            letPass(1000);
             button.click();
             waitUntil("the next check-in", () -> provider.getAll().size() == 3);
         }
@@ -303,8 +306,60 @@ public class MyTimeMainActivityUndoTest {
             letPass(1000);
             undo();
             screen.button("+1 min").click();
-            assertNull(optionPicked(screen));
+            assertFalse(isForNow(screen));
             assertEquals(LocalTime.of(17, 0), checkInTime(screen));
+        }
+    }
+
+    // ---- Through midnight ----
+
+    // A check-in on each side of midnight, for each day to have its part, and they go together
+    @Test
+    public void stillCheckedInIsOneTapThereAndOneBack() {
+        clock.moveToWhereItIs(LocalTime.of(0, 40));
+        final LocalDate today = LocalDate.now();
+        final LocalDateTime evening = today.minusDays(1).atTime(19, 5);
+        // In the zone that the clock has moved to
+        final LocalDateTime earlier = provider.getAll().get(0);
+        assertTrue(CheckIns.save(provider, evening));
+        try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
+            waitUntil("the evening", () -> screen.status().equals("Open since 7:05 PM yesterday"));
+            assertEquals("Check In", screen.checkInButton().texts().get(0).text());
+
+            screen.button("Still checked in").click();
+
+            waitUntil("both", () -> provider.getAll().size() == 4);
+            assertEquals(
+                    List.of(today.atStartOfDay(), today.minusDays(1).atTime(23, 59), evening, earlier),
+                    provider.getAll());
+            waitUntil("the message", () -> screen.isReadyForTheNext() && said() != null);
+            assertEquals("Check Out", screen.checkInButton().texts().get(0).text());
+            letPass(1000);
+
+            undo();
+
+            waitUntil("the undo", () -> provider.getAll().size() == 2);
+            assertEquals(List.of(evening, earlier), provider.getAll());
+            waitUntil("the evening again", () -> screen.status().equals("Open since 7:05 PM yesterday"));
+        }
+    }
+
+    // ---- A warning ----
+
+    // What the day has and what it would have, and nobody has to tell colours apart or see the sign
+    @Test
+    public void warnsBeforeATimeThatTakesTimeAway() {
+        final LocalDate today = LocalDate.now();
+        for (LocalTime time : List.of(LocalTime.of(9, 0), LocalTime.of(12, 0), LocalTime.of(13, 0))) {
+            assertTrue(CheckIns.save(provider, today.atTime(time)));
+        }
+        try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
+            pickTime(screen, 10, 0);
+            assertEquals("Not saved yet. Today would go from 8h 00m to 2h 00m.", screen.status());
+            assertEquals("Check Out", screen.checkInButton().texts().get(0).text());
+
+            screen.button("Now").click();
+            assertEquals("Checked in since 1:00 PM", screen.status());
         }
     }
 
@@ -314,8 +369,8 @@ public class MyTimeMainActivityUndoTest {
     public void undoIsReachedWithAKeyboard() {
         screen.isUsedWithAKeyboard();
         try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
-            screen.button("Check In").focus();
-            screen.button("Check In").press("Enter");
+            screen.checkInButton().focus();
+            screen.checkInButton().press("Enter");
             waitUntil("the message", () -> said() != null);
             int tabs = 0;
             while (!screen.button("Undo").hasFocus()) {
@@ -338,14 +393,14 @@ public class MyTimeMainActivityUndoTest {
     /** What is said of the last check-in, or null while nothing is. */
     private String said() {
         final Node message = screen.saidOfTheCheckIn();
-        return message == null ? null : message.text().replace('\u202f', ' ');
+        return message == null ? null : screen.status();
     }
 
     private void checkIn() {
         final int before = provider.getAll().size();
-        screen.button("Check In").click();
+        screen.checkInButton().click();
         waitUntil("the check-in to be saved", () -> provider.getAll().size() == before + 1);
-        waitUntil("the button and the message", () -> screen.button("Check In").isEnabled() && said() != null);
+        waitUntil("the button and the message", () -> screen.isReadyForTheNext() && said() != null);
     }
 
     private void undo() {

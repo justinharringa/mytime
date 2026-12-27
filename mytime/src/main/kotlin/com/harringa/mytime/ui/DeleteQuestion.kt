@@ -88,6 +88,7 @@ private fun WhichToDelete(
     onClose: () -> Unit,
 ) {
     val resources = LocalResources.current
+    val clock = phoneClock()
     AlertDialog(
         onDismissRequest = onClose,
         modifier = Modifier.ignoringClickKeysHeldFromBefore(),
@@ -105,7 +106,7 @@ private fun WhichToDelete(
                 // By its row in the database, which is what tells two at the same time apart
                 items(question.day, key = { it.id }) { checkIn ->
                     Text(
-                        checkIn.time(resources),
+                        clock.timeOnce(checkIn.moment),
                         Modifier
                             .fillMaxWidth()
                             .testTag(TestTags.DELETE_CHOICE)
@@ -131,6 +132,7 @@ private fun WhetherToDelete(
     onClose: () -> Unit,
 ) {
     val resources = LocalResources.current
+    val clock = phoneClock()
     AlertDialog(
         onDismissRequest = onClose,
         modifier = Modifier.ignoringClickKeysHeldFromBefore(),
@@ -155,7 +157,7 @@ private fun WhetherToDelete(
             Text(
                 stringResource(
                     R.string.deleteCheckInQuestion,
-                    question.checkIn.time(resources),
+                    clock.timeOnce(question.checkIn.moment),
                     question.checkIn.dateTime.toLocalDate().fullDate(resources),
                 ),
                 // A long date in large type on a small screen held sideways

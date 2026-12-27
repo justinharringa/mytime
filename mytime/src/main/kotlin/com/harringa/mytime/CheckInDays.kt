@@ -39,25 +39,24 @@ class CheckInDays(
 ) {
 
     /**
-     * Deletes the row of [checkIn], whatever else is saved at the same time: see
-     * [CheckInContentProvider.deleteCheckIn]. On the database thread like every other read and
-     * write, so in turn: not in the middle of an import, and an export has read the check-ins
-     * either with this one or without it.
+     * Deletes the rows of [these], all of them or none, whatever else is saved at the same time:
+     * see [CheckInContentProvider.deleteCheckIns]. On the database thread like every other read
+     * and write, so in turn: not in the middle of an import, and an export has read the check-ins
+     * either with these or without them.
      *
      * Returns at once. A [load] that is called after this reads the check-ins after the delete,
-     * with no need to wait for the returned job first. That ends with whether the check-in is
-     * gone.
+     * with no need to wait for the returned job first. That ends with whether they are gone.
      */
-    fun delete(checkIn: ListedCheckIn): Deferred<Boolean> = scope.async(databaseDispatcher) {
+    fun delete(vararg these: ListedCheckIn): Deferred<Boolean> = scope.async(databaseDispatcher) {
         try {
-            // If it was gone already, that is what the user asked for
-            checkIns.deleteCheckIn(checkIn.id)
+            // If one was gone already, that is what the user asked for
+            checkIns.deleteCheckIns(these.map { it.id })
             true
         } catch (e: SQLiteException) {
-            // A full disk, say. The check-in is still there, and the user must hear of it:
+            // A full disk, say. The check-ins are still there, and the user must hear of it:
             // also when the screen that asked is gone by now, so through the outcomes.
             Log.e(TAG, "Could not delete the check-in", e.withoutMessages())
-            outcomes.add(TransferOutcome.CheckInNotDeleted(checkIn.dateTime))
+            these.forEach { outcomes.add(TransferOutcome.CheckInNotDeleted(it.dateTime)) }
             false
         }
     }

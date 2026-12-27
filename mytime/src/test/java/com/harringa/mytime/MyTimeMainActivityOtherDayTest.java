@@ -4,8 +4,9 @@ import static com.harringa.mytime.testing.DatePickerDialogKt.datePicker;
 import static com.harringa.mytime.testing.DatePickerDialogKt.dayButton;
 import static com.harringa.mytime.testing.DatePickerDialogKt.openDatePicker;
 import static com.harringa.mytime.testing.DatePickerDialogKt.pickDay;
+import static com.harringa.mytime.testing.TimePickerDialogKt.checkInDay;
 import static com.harringa.mytime.testing.TimePickerDialogKt.checkInTime;
-import static com.harringa.mytime.testing.TimePickerDialogKt.optionPicked;
+import static com.harringa.mytime.testing.TimePickerDialogKt.isForNow;
 import static com.harringa.mytime.testing.TimePickerDialogKt.pickTime;
 import static com.harringa.mytime.testing.TimePickerDialogKt.timeButton;
 import static com.harringa.mytime.testing.TimePickerDialogKt.timePicker;
@@ -84,22 +85,24 @@ public class MyTimeMainActivityOtherDayTest {
 
     // ---- The button ----
 
-    // What is on it comes first, for "tap Today" to work, and a day that is not today is said when
-    // it comes up: it can be a guess
+    // What is on it comes first, for "tap Day" to work. The line above it says the day by itself when
+    // it changes: it can be a guess.
     @Test
     public void talkBackIsToldWhatTheDayIsAndWhatATapDoes() {
         try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
-            assertEquals("Today, check-in day", shownDay().contentDescription());
+            assertEquals("Day, Today", dayButton(screen).texts().get(0).contentDescription());
             assertEquals("change the day", clickLabel(dayButton(screen)));
             assertTrue(dayButton(screen).insideForTalkBack().stream()
                     .anyMatch(part -> "android.widget.Button".contentEquals(part.getClassName())));
-            assertEquals(View.ACCESSIBILITY_LIVE_REGION_NONE, dayButton(screen).forTalkBack().getLiveRegion());
-
+            
             pickTime(screen, 17, 0);
             pickDay(screen, yesterday);
 
-            assertEquals(inShort(yesterday) + ", check-in day", shownDay().contentDescription());
-            assertEquals(View.ACCESSIBILITY_LIVE_REGION_POLITE, dayButton(screen).forTalkBack().getLiveRegion());
+            assertEquals("Day, " + inShort(yesterday), dayButton(screen).texts().get(0).contentDescription());
+            final Node line = screen.tagged(TestTags.STATUS);
+            assertEquals(View.ACCESSIBILITY_LIVE_REGION_POLITE, line.forTalkBack().getLiveRegion());
+            assertEquals(inShort(yesterday) + ", 5:00 PM. " + screen.status(),
+                    line.contentDescription().replace('\u202f', ' '));
         }
     }
 
@@ -113,11 +116,12 @@ public class MyTimeMainActivityOtherDayTest {
             pickDay(screen, longAgo);
 
             assertNull(timePicker(screen));
-            assertEquals(inShort(longAgo), shownDay().text().replaceAll(", \\d{4}$", ""));
+            assertEquals(inShort(longAgo), shownDay().replaceAll(", \\d{4}$", ""));
             assertEquals(LocalTime.of(17, 0), checkInTime(screen));
-            assertNull(optionPicked(screen));
+            assertFalse(isForNow(screen));
 
-            screen.button("Check In").click();
+            waitUntil("the list", () -> screen.checkInButton().isEnabled());
+            screen.checkInButton().click();
             waitUntil("the check-in", () -> provider.getAll().size() == 1);
             assertEquals(longAgo.atTime(17, 0), provider.getAll().get(0));
         }
@@ -130,10 +134,10 @@ public class MyTimeMainActivityOtherDayTest {
             pickTime(screen, 17, 0);
             pickDay(screen, yesterday);
             pickTime(screen, 18, 30);
-            assertEquals(inShort(yesterday), shownDay().text());
+            assertEquals(inShort(yesterday), shownDay());
 
             pickDay(screen, today);
-            assertEquals("Today", shownDay().text());
+            assertEquals("Today", shownDay());
             assertEquals(LocalTime.of(18, 30), checkInTime(screen));
         }
     }
@@ -150,11 +154,11 @@ public class MyTimeMainActivityOtherDayTest {
             assertNotNull("no time picker opened", picker);
             assertTrue(picker.texts().stream().anyMatch(text -> text.text().equals(inShort(yesterday))));
             // Nothing is picked before that is answered
-            assertEquals("Now", optionPicked(screen));
+            assertTrue(isForNow(screen));
             picker.set(17, 0);
             picker.ok();
 
-            assertEquals(inShort(yesterday), shownDay().text());
+            assertEquals(inShort(yesterday), shownDay());
             assertEquals(LocalTime.of(17, 0), checkInTime(screen));
         }
     }
@@ -162,13 +166,25 @@ public class MyTimeMainActivityOtherDayTest {
     @Test
     public void withoutATimeItStaysAsItWas() {
         try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
-            screen.button("+1 min").click();
             pickDay(screen, yesterday);
             timePicker(screen).cancel();
 
-            assertEquals("Today", shownDay().text());
-            assertEquals("+1 min", optionPicked(screen));
+            assertEquals("Today", shownDay());
+            assertTrue(isForNow(screen));
             assertNull(datePicker(screen));
+        }
+    }
+
+    // It is one that the user has set, if only by a minute
+    @Test
+    public void aTimeThatWasMovedGoesToTheDayThatIsPicked() {
+        try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
+            screen.button("+1 min").click();
+            final LocalTime time = checkInTime(screen);
+            pickDay(screen, yesterday);
+            assertNull(timePicker(screen));
+            assertEquals(inShort(yesterday), shownDay());
+            assertEquals(time, checkInTime(screen));
         }
     }
 
@@ -178,8 +194,8 @@ public class MyTimeMainActivityOtherDayTest {
             openDatePicker(screen).ok();
 
             assertNull(timePicker(screen));
-            assertEquals("Now", optionPicked(screen));
-            assertEquals("Today", shownDay().text());
+            assertTrue(isForNow(screen));
+            assertEquals("Today", shownDay());
         }
     }
 
@@ -197,7 +213,7 @@ public class MyTimeMainActivityOtherDayTest {
             picker.day(yesterday).click();
             picker.ok();
 
-            assertEquals(inShort(yesterday), shownDay().text());
+            assertEquals(inShort(yesterday), shownDay());
         }
     }
 
@@ -214,7 +230,7 @@ public class MyTimeMainActivityOtherDayTest {
                     picker.cancel();
                 }
                 assertFalse(picker.isShowing());
-                assertEquals("Today", shownDay().text());
+                assertEquals("Today", shownDay());
             }
         }
     }
@@ -230,7 +246,7 @@ public class MyTimeMainActivityOtherDayTest {
             picker.set(today.plusDays(1));
             assertTrue(picker.okButton().isEnabled());
             picker.ok();
-            assertEquals(inShort(today.plusDays(1)), shownDay().text());
+            assertEquals(inShort(today.plusDays(1)), shownDay());
         }
     }
 
@@ -247,7 +263,7 @@ public class MyTimeMainActivityOtherDayTest {
                 picker.set(yesterday);
                 assertFalse(size, picker.okButton().isPartlyHidden());
                 picker.ok();
-                assertEquals(size, inShort(yesterday), shownDay().text());
+                assertEquals(size, inShort(yesterday), shownDay());
             }
         }
     }
@@ -265,7 +281,7 @@ public class MyTimeMainActivityOtherDayTest {
             assertFalse(picker.showsTheCalendar());
             readTheDialog();
             picker.ok();
-            assertEquals(inShort(yesterday), shownDay().text());
+            assertEquals(inShort(yesterday), shownDay());
         }
     }
 
@@ -277,7 +293,7 @@ public class MyTimeMainActivityOtherDayTest {
             scenario.recreate();
             readTheDialog();
             timePicker(screen).ok();
-            assertEquals(inShort(yesterday), shownDay().text());
+            assertEquals(inShort(yesterday), shownDay());
         }
     }
 
@@ -290,7 +306,7 @@ public class MyTimeMainActivityOtherDayTest {
 
             assertNull(datePicker(screen));
             assertFalse(picker.isShowing());
-            assertEquals("Now", optionPicked(screen));
+            assertTrue(isForNow(screen));
         }
     }
 
@@ -360,7 +376,7 @@ public class MyTimeMainActivityOtherDayTest {
             pickTime(screen, 17, 0);
             final DatePickerDialog picker = openDatePicker(screen);
             picker.set(yesterday);
-            final Node under = screen.button("Check In");
+            final Node under = screen.checkInButton();
             final long tapped = SystemClock.uptimeMillis();
             picker.okButton().click();
             assertFalse(picker.isShowing());
@@ -394,7 +410,7 @@ public class MyTimeMainActivityOtherDayTest {
             picker.okButton().press("Enter");
 
             assertFalse(picker.isShowing());
-            assertEquals(inShort(yesterday), shownDay().text());
+            assertEquals(inShort(yesterday), shownDay());
             // And goes on from where it was
             assertTrue(dayButton(screen).hasFocus());
         }
@@ -406,8 +422,8 @@ public class MyTimeMainActivityOtherDayTest {
         return ActivityScenario.launch(MyTimeMainActivity.class);
     }
 
-    private Node shownDay() {
-        return screen.tagged(TestTags.CHECK_IN_DATE);
+    private String shownDay() {
+        return checkInDay(screen);
     }
 
     private static String clickLabel(Node button) {

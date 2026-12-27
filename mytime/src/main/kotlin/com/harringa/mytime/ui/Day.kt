@@ -4,40 +4,45 @@ import android.content.res.Resources
 import android.text.TextUtils
 import com.harringa.mytime.R
 import com.harringa.mytime.dayTotal
+import com.harringa.mytime.view.PhoneClock
 import com.harringa.mytime.view.fullDate
+import com.harringa.mytime.view.inOnePiece
+import com.harringa.mytime.view.inShort
 import com.harringa.mytime.view.inWords
-import com.harringa.mytime.view.listedDate
-import com.harringa.mytime.view.listedTime
+import com.harringa.mytime.view.shortDate
+import com.harringa.mytime.view.toSpeak
 import java.time.Duration
+import java.time.Instant
 import java.time.LocalDate
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
-import java.time.format.FormatStyle
 import java.util.Locale
 
 /**
  * The most check-ins a day may have for [Day.spoken] to give each time in the words of the
  * device's language ("5:30 PM"). The sentence goes to TalkBack in one message of limited size,
  * and an imported file can hold thousands of check-ins for one day: a row too large to send
- * could not be read at all. Beyond this, the times are as short as the row shows them.
+ * could not be read at all. Beyond this, the times are as short as they can be.
  */
 private const val MOST_SPOKEN_TIMES = 200
 
-// Between the time and AM or PM, the formats of some languages have a space that does not
-// break. A speech engine may not know it for a space.
-private val NO_BREAK_SPACES = Regex("[\u00A0\u202F]")
+private val BY_THE_MINUTE = DateTimeFormatter.ofPattern("HH:mm", Locale.ENGLISH)
+
+// Wide enough for two of them not to look like one. A line ends here, and nowhere else.
+private const val BETWEEN_SPANS = "    "
 
 /**
  * One day of the list: what its row shows, and what TalkBack reads for it.
  *
  * @param date the day
  * @param dateText the day, as the row shows it
- * @param times the day's check-in times, earliest first
+ * @param times the day's check-in times, earliest first, each with the one that it pairs up with
  * @param total the time between the check-ins, or that the day is missing a check-in
  * @param isMissingACheckIn whether the day is over and a check-in has no pair: there is one to add
  * @param reachedTarget whether [total] is a total of at least the target
+ * @param isOver whether the day is before today. The total of today is still on its way.
  * @param spoken the whole row as one sentence. The visible texts do not read aloud well
- * ("01/05/26", "08h 30m", "09:00  17:30"): here the date is spelled out, the total is in words,
+ * ("Mon, Jan 5", "8h 30m", "9:00 AM – 5:30 PM"): here the date is spelled out, the total is in words,
  * and each time is one that a speech engine reads as a time of day.
  */
 class Day(
@@ -47,6 +52,7 @@ class Day(
     val total: String,
     val isMissingACheckIn: Boolean,
     val reachedTarget: Boolean,
+    val isOver: Boolean,
     val spoken: String,
 ) {
     companion object {
@@ -55,42 +61,49 @@ class Day(
          * @param checkIns the check-ins of one day, earliest first, and at least one
          * @param target the total at which the day has reached its target
          * @param resources for the texts, in the language of their configuration
+         * @param clock for the times
          */
         @JvmStatic
-        fun of(checkIns: List<ZonedDateTime>, target: Duration, resources: Resources): Day {
-            val first = checkIns.first()
-            val totalTime = dayTotal(checkIns)
+        fun of(checkIns: List<ZonedDateTime>, target: Duration, resources: Resources, clock: PhoneClock): Day {
+            val date = checkIns.first().toLocalDate()
+            val today = LocalDate.now()
+            val totalTime = dayTotal(checkIns, today)
             return Day(
-                date = first.toLocalDate(),
-                dateText = first.toLocalDate().listedDate(resources),
-                times = checkIns.joinToString("  ") { it.toLocalDateTime().listedTime() },
-                total = if (totalTime == null) {
-                    resources.getString(R.string.missingCheckInText)
-                } else {
-                    String.format(
-                        Locale.ENGLISH, "%02dh %02dm", totalTime.toHours(), totalTime.toMinutes() % 60,
-                    )
-                },
+                date = date,
+                dateText = if (date == today) resources.getString(R.string.today) else date.shortDate(resources, today),
+                times = checkIns.chunked(2).joinToString(BETWEEN_SPANS) { it.span(date == today, resources, clock) },
+                total = totalTime?.inShort() ?: resources.getString(R.string.missingCheckInText),
                 isMissingACheckIn = totalTime == null,
                 reachedTarget = totalTime != null && totalTime >= target,
-                spoken = describe(checkIns, totalTime, resources),
+                isOver = date.isBefore(today),
+                spoken = describe(checkIns, totalTime, resources, clock),
             )
         }
+
+        // One or two times
+        private fun List<ZonedDateTime>.span(isToday: Boolean, resources: Resources, clock: PhoneClock): String =
+            if (size == 2) {
+                clock.span(first(), last())
+            } else {
+                val time = clock.time(first())
+                // Not for one that is still to come
+                val isOpen = isToday && !first().toInstant().isAfter(Instant.now())
+                (if (isOpen) resources.getString(R.string.untilNow, time) else time).inOnePiece()
+            }
 
         /** @param totalTime the day's total, or null when the day is missing a check-in */
         private fun describe(
             checkIns: List<ZonedDateTime>,
             totalTime: Duration?,
             resources: Resources,
+            clock: PhoneClock,
         ): String {
             val date = checkIns.first().toLocalDate().fullDate(resources)
-            val inWords = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT)
-                .withLocale(resources.configuration.locales[0])
             val times = checkIns.joinToString(", ") {
                 if (checkIns.size <= MOST_SPOKEN_TIMES) {
-                    it.format(inWords).replace(NO_BREAK_SPACES, " ")
+                    clock.time(it).toSpeak()
                 } else {
-                    it.toLocalDateTime().listedTime()
+                    it.format(BY_THE_MINUTE)
                 }
             }
             val description = if (totalTime == null) {

@@ -1,8 +1,9 @@
 package com.harringa.mytime;
 
+import static com.harringa.mytime.testing.TimePickerDialogKt.checkInDay;
 import static com.harringa.mytime.testing.TimePickerDialogKt.checkInTime;
 import static com.harringa.mytime.testing.TimePickerDialogKt.openTimePicker;
-import static com.harringa.mytime.testing.TimePickerDialogKt.optionPicked;
+import static com.harringa.mytime.testing.TimePickerDialogKt.isForNow;
 import static com.harringa.mytime.testing.TimePickerDialogKt.pickTime;
 import static com.harringa.mytime.testing.TimePickerDialogKt.timePicker;
 import static com.harringa.mytime.testing.Waits.waitUntil;
@@ -88,7 +89,7 @@ public class MyTimeMainActivityMissingCheckInTest {
     @Test
     public void aTapOnTheDayOpensTheTimePickerForIt() {
         try (ActivityScenario<MyTimeMainActivity> scenario = launch(1)) {
-            assertEquals("Missing Check In", total(missing));
+            assertEquals("Missing a time", total(missing));
 
             final TimePickerDialog picker = tap(missing);
             assertEquals(1, titles(inShort(missing)).size());
@@ -98,13 +99,13 @@ public class MyTimeMainActivityMissingCheckInTest {
 
             // Nothing is saved before Check In, which says what it will save
             assertEquals(1, provider.getAll().size());
-            assertNull(optionPicked(screen));
+            assertFalse(isForNow(screen));
             assertEquals(LocalTime.of(17, 30), checkInTime(screen));
             assertEquals(inShort(missing), shownDay());
 
             checkIn(2);
             assertEquals(missing.atTime(17, 30), provider.getAll().get(0));
-            waitUntil("the total", () -> "08h 30m".equals(total(missing)));
+            waitUntil("the total", () -> "8h 30m".equals(total(missing)));
         }
     }
 
@@ -153,7 +154,7 @@ public class MyTimeMainActivityMissingCheckInTest {
             tap(missing).cancel();
 
             assertNull(timePicker(screen));
-            assertEquals("Now", optionPicked(screen));
+            assertTrue(isForNow(screen));
             assertEquals("Today", shownDay());
             // And the next picker is not for that day
             openTimePicker(screen);
@@ -191,7 +192,7 @@ public class MyTimeMainActivityMissingCheckInTest {
             tap(missing).ok();
             scenario.moveToState(Lifecycle.State.CREATED);
             scenario.moveToState(Lifecycle.State.RESUMED);
-            assertEquals("Now", optionPicked(screen));
+            assertTrue(isForNow(screen));
 
             tap(missing);
             scenario.moveToState(Lifecycle.State.CREATED);
@@ -209,13 +210,13 @@ public class MyTimeMainActivityMissingCheckInTest {
             tap(missing).ok();
             final LocalTime saved = checkInTime(screen);
             checkIn(2);
-            waitUntil("the total", () -> !"Missing Check In".equals(total(missing)));
+            waitUntil("the total", () -> !"Missing a time".equals(total(missing)));
             screen.row(listed(missing)).longPress();
             screen.latestMessage().choices().get(1).click();
             readTheDialog();
             screen.latestMessage().button("Delete").click();
             readTheDialog();
-            waitUntil("the delete", () -> "Missing Check In".equals(total(missing)));
+            waitUntil("the delete", () -> "Missing a time".equals(total(missing)));
 
             final TimePickerDialog picker = tap(missing);
             picker.set(saved.getHour(), saved.getMinute());
@@ -284,7 +285,7 @@ public class MyTimeMainActivityMissingCheckInTest {
         screen.isUsedWithAKeyboard();
         try (ActivityScenario<MyTimeMainActivity> scenario = launch(2)) {
             final Node list = screen.tagged(TestTags.CHECK_IN_LIST);
-            list.press("Tab");
+            list.reachWithTab();
             list.press("Down");
             list.press("Enter");
             assertNull("a day that has its check-ins", timePicker(screen));
@@ -312,11 +313,12 @@ public class MyTimeMainActivityMissingCheckInTest {
         screen.isUsedWithAKeyboard();
         try (ActivityScenario<MyTimeMainActivity> scenario = launch(2)) {
             final Node list = screen.tagged(TestTags.CHECK_IN_LIST);
-            list.press("Tab");
+            list.reachWithTab();
             list.press("Down");
+            screen.settle();
             assertEquals(List.of(listed(missing.minusDays(1))), screen.chosenDays());
             list.enterDown();
-            screen.button("Check In").accessibilityClick();
+            screen.checkInButton().accessibilityClick();
             waitUntil("the day that is new", () -> screen.rowCount() == 3);
             assertEquals(List.of(listed(missing)), screen.chosenDays());
 
@@ -352,7 +354,7 @@ public class MyTimeMainActivityMissingCheckInTest {
 
             checkIn(81);
 
-            waitUntil("the total", () -> "08h 00m".equals(total(further)));
+            waitUntil("the total", () -> "8h 00m".equals(total(further)));
             settle();
             assertEquals(top, screen.row(listed(further)).top());
 
@@ -368,7 +370,7 @@ public class MyTimeMainActivityMissingCheckInTest {
 
             // In one look, while the rows are changing
             waitUntil("the day", () -> screen.shownDates().contains(listed(missing)));
-            waitUntil("the total", () -> "08h 00m".equals(total(missing)));
+            waitUntil("the total", () -> "8h 00m".equals(total(missing)));
 
             // And one of today shows at the top as ever
             list.scrollToRow(30, 0);
@@ -391,7 +393,7 @@ public class MyTimeMainActivityMissingCheckInTest {
                 screen.button(button).click();
                 assertFalse(picker.isShowing());
 
-                final long left = tapped + ViewConfiguration.getDoubleTapTimeout() * 2L / 3 - SystemClock.uptimeMillis();
+                final long left = tapped + ViewConfiguration.getDoubleTapTimeout() * 5L / 6 - SystemClock.uptimeMillis();
                 assertTrue("it is later than that already, by " + -left, left >= 0);
                 letPass(left);
                 row.fingerDown();
@@ -445,7 +447,7 @@ public class MyTimeMainActivityMissingCheckInTest {
             final long tapped = SystemClock.uptimeMillis();
             screen.latestMessage().ok();
 
-            final long left = tapped + ViewConfiguration.getDoubleTapTimeout() * 2L / 3 - SystemClock.uptimeMillis();
+            final long left = tapped + ViewConfiguration.getDoubleTapTimeout() * 5L / 6 - SystemClock.uptimeMillis();
             assertTrue("it is later than that already, by " + -left, left >= 0);
             letPass(left);
             row.fingerDown();
@@ -465,13 +467,13 @@ public class MyTimeMainActivityMissingCheckInTest {
         final LocalDate today = LocalDate.now();
         save(today.atTime(20, 0));
         try (ActivityScenario<MyTimeMainActivity> scenario = launch(2)) {
-            assertEquals("03h 58m", total(today));
+            assertEquals("3h 58m", total(today));
             assertFalse(screen.row(listed(today)).canBeClicked());
 
             clock.letPassOnTheClock(Duration.ofMinutes(3));
             letPass(Duration.ofMinutes(1).toMillis());
 
-            waitUntil("the day to be over", () -> "Missing Check In".equals(total(today)));
+            waitUntil("the day to be over", () -> "Missing a time".equals(total(today)));
             tap(today).ok();
             assertEquals(inShort(today), shownDay());
         }
@@ -484,14 +486,14 @@ public class MyTimeMainActivityMissingCheckInTest {
         final LocalDate today = LocalDate.now();
         save(today.atTime(9, 0));
         try (ActivityScenario<MyTimeMainActivity> scenario = launch(2)) {
-            assertEquals("08h 05m", total(today));
+            assertEquals("8h 05m", total(today));
 
             // One is the clock of the screen, the other that of the total
             clock.letPassOnTheClock(Duration.ofMinutes(10));
             TimeCalculator.setClock(Clock.offset(Clock.systemDefaultZone(), Duration.ofMinutes(10)));
             letPass(Duration.ofMinutes(1).toMillis());
 
-            waitUntil("ten minutes more", () -> "08h 15m".equals(total(today)));
+            waitUntil("ten minutes more", () -> "8h 15m".equals(total(today)));
         } finally {
             TimeCalculator.setClock(Clock.systemDefaultZone());
         }
@@ -521,7 +523,7 @@ public class MyTimeMainActivityMissingCheckInTest {
                     assertEquals(where, 1, title.lines());
                     picker.ok();
                     assertEquals(where, inShort(missing), shownDay());
-                    assertFalse(where, screen.tagged(TestTags.CHECK_IN_DATE).isCutOff());
+                    assertFalse(where, screen.tagged(TestTags.CHECK_IN_WHEN).isCutOff());
                 }
             }
         }
@@ -543,9 +545,11 @@ public class MyTimeMainActivityMissingCheckInTest {
             try (ActivityScenario<MyTimeMainActivity> scenario = launch(2)) {
                 screen.tagged(TestTags.CHECK_IN_LIST).scrollToRow(1, 0);
                 // Not a tap, for which the middle of the row has to be in view
-                // The list has the date in the order of the language
-                final String inTheList = size.startsWith("pt-rBR") ? "dd/MM/yy" : "MM/dd/yy";
-                screen.row(old.format(DateTimeFormatter.ofPattern(inTheList))).accessibilityClick();
+                // Older than half a year, so with its year in the list too
+                final String inTheList = String.valueOf(old.getYear());
+                screen.allTagged(TestTags.DAY).stream()
+                        .filter(row -> row.tagged(TestTags.DAY_DATE).get(0).text().contains(inTheList))
+                        .findFirst().orElseThrow().accessibilityClick();
                 readTheDialog();
                 // Not timePicker(), which knows Material's picker by its English texts
                 final Node title = screen.texts().stream()
@@ -558,7 +562,7 @@ public class MyTimeMainActivityMissingCheckInTest {
                 }
                 screen.button("OK").click();
                 readTheDialog();
-                final Node day = screen.tagged(TestTags.CHECK_IN_DATE);
+                final Node day = screen.tagged(TestTags.CHECK_IN_WHEN);
                 assertTrue(day.text(), day.text().contains(String.valueOf(old.getYear())));
                 assertFalse(size + ": " + day.text(), day.isCutOff());
             }
@@ -570,6 +574,7 @@ public class MyTimeMainActivityMissingCheckInTest {
     private ActivityScenario<MyTimeMainActivity> launch(int days) {
         final ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class);
         waitUntil("the list", () -> screen.rowCount() == days);
+        settle();
         return scenario;
     }
 
@@ -590,9 +595,9 @@ public class MyTimeMainActivityMissingCheckInTest {
     }
 
     private void checkIn(int saved) {
-        screen.button("Check In").click();
+        screen.checkInButton().click();
         waitUntil("the check-in to be saved", () -> provider.getAll().size() == saved);
-        waitUntil("the button to be enabled again", () -> screen.button("Check In").isEnabled());
+        waitUntil("the button", () -> screen.isReadyForTheNext());
     }
 
     private String total(LocalDate day) {
@@ -600,7 +605,7 @@ public class MyTimeMainActivityMissingCheckInTest {
     }
 
     private String shownDay() {
-        return screen.tagged(TestTags.CHECK_IN_DATE).text();
+        return checkInDay(screen);
     }
 
     private static String listed(LocalDate day) {

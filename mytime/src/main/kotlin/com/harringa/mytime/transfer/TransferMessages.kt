@@ -1,10 +1,11 @@
 package com.harringa.mytime.transfer
 
+import android.content.Context
 import android.content.res.Resources
 import androidx.annotation.StringRes
 import com.harringa.mytime.R
+import com.harringa.mytime.view.PhoneClock
 import com.harringa.mytime.view.fullDate
-import com.harringa.mytime.view.listedTime
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -30,7 +31,7 @@ val TransferOutcome.title: Int
         TransferOutcome.ExportFailed,
         -> R.string.exportTitle
         is TransferOutcome.StillRunning -> if (export) R.string.exportTitle else R.string.importTitle
-        is TransferOutcome.CheckInNotSaved -> R.string.checkInButton
+        is TransferOutcome.CheckInNotSaved -> R.string.checkInNotSavedTitle
         is TransferOutcome.CheckInNotDeleted -> R.string.deleteCheckInTitle
         is TransferOutcome.NoFilePicker -> if (forExport) R.string.exportTitle else R.string.importTitle
         is TransferOutcome.Imported,
@@ -43,7 +44,9 @@ val TransferOutcome.title: Int
     }
 
 /** What to tell the user about this outcome. */
-fun TransferOutcome.describe(resources: Resources): String = when (this) {
+fun TransferOutcome.describe(context: Context): String = describe(context.resources, PhoneClock(context))
+
+private fun TransferOutcome.describe(resources: Resources, clock: PhoneClock): String = when (this) {
     is TransferOutcome.Exported ->
         resources.getQuantityString(R.plurals.exportedCheckIns, checkIns, checkIns)
     is TransferOutcome.ExportNotImportable ->
@@ -91,15 +94,15 @@ fun TransferOutcome.describe(resources: Resources): String = when (this) {
         val day = checkIn.toLocalDate()
         // The user makes it again, and the time alone would be taken for one of today
         if (day == LocalDate.now()) {
-            resources.getString(R.string.checkInNotSavedMessage, checkIn.listedTime())
+            resources.getString(R.string.checkInNotSavedMessage, clock.time(checkIn))
         } else {
             resources.getString(
-                R.string.checkInNotSavedOnDayMessage, checkIn.listedTime(), day.fullDate(resources),
+                R.string.checkInNotSavedOnDayMessage, clock.time(checkIn), day.fullDate(resources),
             )
         }
     }
     is TransferOutcome.CheckInNotDeleted -> resources.getString(
-        R.string.checkInNotDeletedMessage, checkIn.listedTime(), checkIn.toLocalDate().fullDate(resources),
+        R.string.checkInNotDeletedMessage, clock.time(checkIn), checkIn.toLocalDate().fullDate(resources),
     )
     is TransferOutcome.NoFilePicker -> resources.getString(R.string.noFilePicker)
 }

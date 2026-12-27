@@ -46,8 +46,8 @@ private val isRadioButton = SemanticsMatcher("is a radio button") {
 internal fun letADoubleTapPass() = shadowOf(Looper.getMainLooper())
     .idleFor(Duration.ofMillis(ViewConfiguration.getDoubleTapTimeout().toLong()))
 
-/** The button with the time that Check In would save, which opens the time picker. */
-fun Screen.timeButton(): Node = button(tagged(TestTags.CHECK_IN_TIME).text())
+/** The button that opens the time picker. */
+fun Screen.timeButton(): Node = tagged(TestTags.TIME_BUTTON)
 
 /**
  * Taps the time of the check-in, and returns the time picker that opens, once it takes taps. Not
@@ -193,12 +193,15 @@ fun Screen.pickTime(hour: Int, minute: Int) {
     }
 }
 
-/** The time under the list, which is the one Check In would save. */
-fun Screen.checkInTime(): LocalTime = parseShownTime(tagged(TestTags.CHECK_IN_TIME).text())
+/** The time that the button under the list would save. */
+fun Screen.checkInTime(): LocalTime = parseShownTime(checkInWhen().substringAfterLast(", "))
+
+/** The day that it would save: "Today", or "Mon, Jan 5". */
+fun Screen.checkInDay(): String = checkInWhen().substringBeforeLast(", ")
 
 // "9:05 AM" or "21:05". Some versions of Android put a space there that is not the usual one.
 private fun parseShownTime(shown: String): LocalTime {
-    val match = checkNotNull(Regex("""(\d{1,2}):(\d{2})(?:\s(AM|PM))?""").matchEntire(shown.replace('\u202f', ' '))) {
+    val match = checkNotNull(Regex("""(\d{1,2}):(\d{2})(?:\s(AM|PM))?""").matchEntire(shown.replace('\u202f', ' ').replace('\u00a0', ' '))) {
         "not a time: \"$shown\""
     }
     val (hour, minute, period) = match.destructured
@@ -209,8 +212,5 @@ private fun parseShownTime(shown: String): LocalTime {
     }
 }
 
-/** The three things there are to pick from under the list, in the order they are in there. */
-fun Screen.options(): List<Node> = tagged(TestTags.CHECK_IN_OPTIONS).clickables()
-
-/** What the one of the [options] that is picked says, or null while the user has set another time. */
-fun Screen.optionPicked(): String? = options().filter { it.isSelected() }.also { check(it.size <= 1) }.firstOrNull()?.text()
+/** Whether the check-in is for now, and goes on with the clock. */
+fun Screen.isForNow(): Boolean = button("Now").isSelected()

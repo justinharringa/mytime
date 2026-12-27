@@ -7,19 +7,21 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /**
- * A check-in that the user has just made.
+ * What the user has just saved with one tap.
  *
- * @param checkIn the row it is saved in, which is what an undo takes away
+ * @param checkIns the rows it is saved in, which are what an undo takes away: one, or the two
+ * around midnight of someone who is still checked in then
  * @param pick what the user had picked for it, which an undo brings back
  */
-class JustSaved(val checkIn: ListedCheckIn, val pick: CheckInTime) {
+class JustSaved(val checkIns: List<ListedCheckIn>, val pick: CheckInTime) {
 
     /** Whether the screen has gone back to now since, which it does once for each. */
     var isPickDropped = false
 }
 
 /**
- * The last check-in that was made, for as long as the user can take it back with one tap.
+ * The last check-in that was made, for as long as the user can take it back with one tap: until
+ * the next one, or until they leave the app.
  *
  * One for the process, as a save is: the phone may be turned before it is done, or while the
  * offer to undo it is there.

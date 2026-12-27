@@ -33,6 +33,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -57,10 +58,12 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.painterResource
@@ -81,6 +84,7 @@ import com.harringa.mytime.transfer.TransferOutcomes
 import com.harringa.mytime.transfer.describe
 import com.harringa.mytime.transfer.title
 import com.harringa.mytime.view.ListedCheckIn
+import com.harringa.mytime.view.toSpeak
 import com.harringa.mytime.view.earliestFirst
 import java.time.Duration
 import java.time.LocalDate
@@ -104,16 +108,19 @@ class CheckInList @JvmOverloads constructor(
     val keepsItsPlace: Boolean = false,
     val showing: LocalDate? = null,
 ) {
-    private val shown = checkInsByDate.filterValues { it.isNotEmpty() }
+    private val shown = checkInsByDate.filterValues { it.isNotEmpty() }.mapValues { (_, day) -> day.earliestFirst() }
 
     /** Each row's day */
     val dates: List<LocalDate> = shown.keys.toList()
 
     /**
      * Each row's check-ins, earliest first, and those at the same time in the order they were
-     * saved: "the second 09:00" is the same one each time the list is read
+     * saved: "the second 9:00 AM" is the same one each time the list is read
      */
-    val days: List<List<ListedCheckIn>> = shown.values.map { it.earliestFirst() }
+    val days: List<List<ListedCheckIn>> = shown.values.toList()
+
+    /** The check-ins of [day], in the order of [days]: none if it has no row. */
+    fun ofDay(day: LocalDate): List<ListedCheckIn> = shown[day].orEmpty()
 }
 
 /**
@@ -129,7 +136,8 @@ class CheckInList @JvmOverloads constructor(
  * @param leftHanded whether Check In is on the left of the screen, with the time on its right
  * @param checkInTime what the user has picked the check-in to be for
  * @param now the clock, which says what time that is
- * @param onPickTime called when the user picks one of the times that need no time picker
+ * @param onNow called when the user picks the check-in to be for now
+ * @param onMoveBy called when the user moves its time by a minute, with 1 or -1
  * @param onCustom called when the user picks to set the time
  * @param customTime the time picker while it is open, or null
  * @param onCustomPicked called when the user has set the time in the picker and confirmed it
@@ -138,11 +146,17 @@ class CheckInList @JvmOverloads constructor(
  * @param otherDay the date picker for that while it is open, or null
  * @param onOtherDayPicked called when the user has selected the day in the picker and confirmed it
  * @param onOtherDayClosed called when the user closes the picker without
+ * @param checkInEnabled whether the button does what it says. Not while a check-in is being saved, or
+ * the list is behind on one.
+ * @param onCheckIn called with what the button says when the user taps it: that is what is saved,
+ * whatever the clock and the list are by then
+ * @param onStillCheckedIn called when the user says that they were checked in all through midnight
  * @param justSaved the check-in to tell the user of as saved, and to offer to undo, or null
  * @param onUndo called when the user takes it back
- * @param onJustSavedSeen called when it has been there for long enough, or the user is done with it
- * @param ignoresTaps whether a tap that begins now, in the list or under it, is dropped: see
+ * @param ignoresTaps whether a tap that begins now in the list is dropped: see
  * [ignoringTouchesThatBeginWhile]
+ * @param ignoresTouch the same for a touch under the list that began at a time, on the clock of
+ * [android.os.SystemClock.uptimeMillis]
  * @param message the outcome of an export or import to tell the user now, or null
  * @param onMessageRead called when the user has dismissed the message about an outcome
  * @param onAddTo called with a day that is missing a check-in when the user taps it, or presses
@@ -161,7 +175,8 @@ fun MainScreen(
     leftHanded: Boolean,
     checkInTime: CheckInTime,
     now: ZonedDateTime,
-    onPickTime: (CheckInTime) -> Unit,
+    onNow: () -> Unit,
+    onMoveBy: (Long) -> Unit,
     onCustom: () -> Unit,
     customTime: CustomTime?,
     onCustomPicked: (CustomTime) -> Unit,
@@ -171,11 +186,12 @@ fun MainScreen(
     onOtherDayPicked: (OtherDay, LocalDate) -> Unit,
     onOtherDayClosed: (OtherDay) -> Unit,
     checkInEnabled: Boolean,
-    onCheckIn: () -> Unit,
+    onCheckIn: (NextCheckIn) -> Unit,
+    onStillCheckedIn: (NextCheckIn.Line.OpenSinceYesterday) -> Unit,
     justSaved: JustSaved?,
     onUndo: (JustSaved) -> Unit,
-    onJustSavedSeen: (JustSaved) -> Unit,
     ignoresTaps: () -> Boolean,
+    ignoresTouch: (wentDownAt: Long) -> Boolean,
     onExport: () -> Unit,
     onImport: () -> Unit,
     onSettings: () -> Unit,
@@ -201,18 +217,21 @@ fun MainScreen(
         bottomBar = {
             CheckInBar(
                 leftHanded = leftHanded,
-                picked = checkInTime,
-                now = now,
-                onPick = onPickTime,
-                onCustom = onCustom,
-                onOtherDay = onOtherDay,
+                next = remember(checkInTime, now, checkIns, justSaved) {
+                    NextCheckIn.of(checkInTime, now, checkIns, justSaved)
+                },
+                today = now.toLocalDate(),
+                onNow = onNow,
+                onMoveBy = onMoveBy,
+                onTime = onCustom,
+                onDay = onOtherDay,
                 enabled = checkInEnabled,
                 onCheckIn = onCheckIn,
-                ignoresTouch = ignoresTaps,
+                onStillCheckedIn = onStillCheckedIn,
+                onUndo = onUndo,
+                ignoresTouch = ignoresTouch,
             )
         },
-        // Above the bar with the button, over the end of the list
-        snackbarHost = { JustSavedMessage(justSaved, now, onUndo, onJustSavedSeen) },
     ) { padding ->
         if (checkIns != null) {
             DayList(
@@ -337,8 +356,10 @@ private fun DayList(
             state.scrollToItem(0)
         }
     }
+    val clock = phoneClock()
     // Each row's day as it shows it, worked out when the row comes into view
-    fun dayOf(row: Int, resources: Resources) = Day.of(checkIns.days[row].map { it.moment }, dailyTarget, resources)
+    fun dayOf(row: Int, resources: Resources) =
+        Day.of(checkIns.days[row].map { it.moment }, dailyTarget, resources, clock)
     val listDescription = stringResource(R.string.checkInListDescription)
     val resources = LocalResources.current
     // For a keyboard or a D-pad the list is one stop, as the old list was: it takes the focus,
@@ -387,7 +408,7 @@ private fun DayList(
             // missing then.
             val today = now.toLocalDate()
             val minute = now.takeIf { checkIns.dates[row] == today }
-            val day = remember(checkIns, checkInsOfTheDay, dailyTarget, resources, today, minute) {
+            val day = remember(checkIns, checkInsOfTheDay, dailyTarget, resources, clock, today, minute) {
                 dayOf(row, resources)
             }
             DayRow(
@@ -514,7 +535,7 @@ private fun DayRow(
                     },
                 )
             }
-            .padding(dimensionResource(R.dimen.activity_horizontal_margin)),
+            .padding(horizontal = dimensionResource(R.dimen.activity_horizontal_margin), vertical = 8.dp),
     ) {
         // The total goes under the date where there is no room for both on one line, as with large
         // text. A date that is cut up to make room is hard to read.
@@ -535,8 +556,10 @@ private fun DayRow(
             )
             TotalOfTheDay(day)
         }
+        val widthOfALine = LocalWindowInfo.current.containerSize.width / LocalDensity.current.let { it.density * it.fontScale }
         Text(
-            day.times,
+            // In a line with no room for one time and the next, a break between them after all
+            if (widthOfALine < 160) day.times.toSpeak() else day.times,
             modifier = Modifier
                 .testTag(TestTags.DAY_TIMES)
                 .semantics { hideFromAccessibility() },
@@ -549,14 +572,21 @@ private fun DayRow(
 @Composable
 private fun TotalOfTheDay(day: Day) {
     val totalColors = LocalTotalColors.current
+    // Not in red while there is still time to get there
+    val color = when {
+        day.reachedTarget -> totalColors.reachedTarget
+        day.isOver -> totalColors.belowTarget
+        else -> LocalContentColor.current
+    }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(
             day.total,
             modifier = Modifier
                 .testTag(TestTags.DAY_TOTAL)
                 .semantics { hideFromAccessibility() },
-            color = if (day.reachedTarget) totalColors.reachedTarget else totalColors.belowTarget,
-            style = MaterialTheme.typography.bodyLarge,
+            color = color,
+            // Digits of one width, for the totals to line up
+            style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
         )
         // Colour is not the only sign of a total at the target: it also gets a check mark.
         // Every row keeps the room for one, so the totals line up. A day to add a check-in to has
@@ -598,7 +628,7 @@ private val FocusBorderWidth = 2.dp
 // title and text when it opens.
 @Composable
 private fun OutcomeMessage(message: TransferOutcomes.Unseen, onRead: () -> Unit) {
-    val resources = LocalResources.current
+    val context = LocalContext.current
     AlertDialog(
         // Back, or OK. Not what takes the message away when another takes its place, or when
         // the screen is closed: the user has not read it then.
@@ -616,7 +646,7 @@ private fun OutcomeMessage(message: TransferOutcomes.Unseen, onRead: () -> Unit)
             // Scrolls where the screen is too low for it, as a phone on its side is for the
             // longer ones
             Text(
-                message.outcome.describe(resources),
+                message.outcome.describe(context),
                 Modifier.testTag(TestTags.MESSAGE_TEXT).verticalScroll(rememberScrollState()),
             )
         },

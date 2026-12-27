@@ -2,6 +2,7 @@ package com.harringa.mytime.repository;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
@@ -66,6 +67,34 @@ public class CheckInContentProviderTest {
         assertEquals(
                 Arrays.asList(NINE_AM.withHour(17), NINE_AM.withHour(12), NINE_AM),
                 provider.getAll());
+    }
+
+    // One of the two without the other would turn in into out for the rest of the day
+    @Test
+    public void checkInsThatBelongTogetherAreAllSavedOrNone() {
+        final ZoneId zone = ZoneId.systemDefault();
+        final Instant beforeMidnight = NINE_AM.toLocalDate().atTime(23, 59).atZone(zone).toInstant();
+        final Instant midnight = beforeMidnight.plusSeconds(60);
+        assertTrue(provider.saveCheckIn(midnight.plusSeconds(20)));
+
+        assertNull(provider.saveAllNew(List.of(beforeMidnight, midnight)));
+        assertEquals(List.of(midnight.plusSeconds(20)), provider.getAllInstants());
+
+        assertTrue(provider.deleteCheckIn(provider.getAllSaved().get(0).getId()));
+        assertEquals(2, provider.saveAllNew(List.of(beforeMidnight, midnight)).size());
+        assertEquals(List.of(midnight, beforeMidnight), provider.getAllInstants());
+    }
+
+    @Test
+    public void deletesTheCheckInsOfTheseRowsAndNoOther() {
+        assertTrue(CheckIns.save(provider, NINE_AM));
+        final List<SavedCheckIn> two = provider.saveAllNew(List.of(
+                NINE_AM.withHour(12).atZone(ZoneId.systemDefault()).toInstant(),
+                NINE_AM.withHour(13).atZone(ZoneId.systemDefault()).toInstant()));
+
+        provider.deleteCheckIns(List.of(two.get(0).getId(), two.get(1).getId()));
+
+        assertEquals(List.of(NINE_AM), provider.getAll());
     }
 
     @Test

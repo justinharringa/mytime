@@ -53,7 +53,7 @@ public class HelpActivityTest {
                     List.of(
                             "Checking in and out",
                             "Another time",
-                            "A day that is missing a check-in",
+                            "A day that is missing a time",
                             "Delete a check-in",
                             "A backup, or a new phone"),
                     headings);
@@ -72,7 +72,9 @@ public class HelpActivityTest {
                 help.append(paragraph.text().replace('\u00a0', ' ')).append('\n');
             }
             for (int label : new int[] {
-                    R.string.checkInButton, R.string.minuteAfter, R.string.minuteBefore, R.string.undoButton,
+                    R.string.checkInButton, R.string.checkOutButton, R.string.dayButton, R.string.timeButton,
+                    R.string.minuteBefore, R.string.minuteAfter, R.string.now, R.string.undoButton,
+                    R.string.stillCheckedInButton,
                     R.string.missingCheckInText, R.string.deleteCheckInTitle, R.string.exportTitle,
                     R.string.importTitle, R.string.settingsTitle, android.R.string.ok}) {
                 final String text = resources.getString(label);
@@ -104,7 +106,7 @@ public class HelpActivityTest {
                 text.scrollIntoView();
                 final AccessibilityNodeInfoCompat node = text.forTalkBack();
                 assertNull(shown, node.getContentDescription());
-                assertEquals(shown, node.getText().toString());
+                assertEquals(shown, node.getText().toString().replace('\u00a0', ' '));
                 assertEquals(shown, text.isHeading(), node.isHeading());
             }
         }

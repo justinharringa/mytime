@@ -2,6 +2,7 @@ package com.harringa.mytime.math
 
 import java.time.Clock
 import java.time.Duration
+import java.time.Instant
 import java.time.ZonedDateTime
 import java.time.temporal.ChronoUnit
 
@@ -27,10 +28,12 @@ object TimeCalculator {
      * It is the time that passes, not the difference between what the clock shows: on the day the
      * clocks change, that is an hour off.
      *
+     * @param at what now is, which is the clock's time unless it is given
      * @throws NoSuchElementException if [dateTimes] is empty
      */
     @JvmStatic
-    fun totalTime(dateTimes: List<ZonedDateTime>): Duration {
+    @JvmOverloads
+    fun totalTime(dateTimes: List<ZonedDateTime>, at: Instant = clock.instant()): Duration {
         var totalDuration = Duration.ZERO
         var index = 0
         while (index + 1 < dateTimes.size) {
@@ -41,7 +44,7 @@ object TimeCalculator {
             index += 2
         }
         val lastDateTime = dateTimes.last()
-        val now = clock.instant().atZone(lastDateTime.zone)
+        val now = at.atZone(lastDateTime.zone)
         if (hasAnInstantWithoutAPair(dateTimes) &&
             lastDateTime.toLocalDate() == now.toLocalDate() &&
             lastDateTime.isBefore(now)

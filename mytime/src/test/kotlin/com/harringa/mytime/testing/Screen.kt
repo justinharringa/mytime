@@ -45,6 +45,9 @@ import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
 import androidx.test.platform.app.InstrumentationRegistry
 import com.harringa.mytime.MyTimeMainActivity
 import com.harringa.mytime.ui.TestTags
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import org.junit.rules.TestRule
 import org.junit.runner.Description
 import org.junit.runners.model.Statement
@@ -56,6 +59,11 @@ import org.robolectric.util.ReflectionHelpers
 private const val HOLD_MILLIS = 700L
 
 private val HasAPlace = SemanticsMatcher("has a place on the screen") { it.layoutInfo.isPlaced }
+
+private fun String.withPlainSpaces() = replace(Regex("[\u00a0\u202f]"), " ").replace("\u2060", "")
+
+private val WITH_THE_YEAR = DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.US)
+private val WITH_THE_WEEKDAY = DateTimeFormatter.ofPattern("EEE, MMM d", Locale.US)
 
 /**
  * What the screens show, as Compose describes it to a test and to TalkBack, and the taps a user
@@ -98,14 +106,29 @@ class Screen : TestRule {
     /** Every text there is, on every screen and in every menu and message that is open. */
     fun texts(): List<Node> = all(isText)
 
+    /** The button that saves a check-in, whichever of its words is on it. */
+    fun checkInButton(): Node = tagged(TestTags.CHECK_IN_BUTTON)
+
+    /** What is on it, first line: "Check In", "Check Out", "Saved" or "Already saved". */
+    fun checkInAction(): String = checkInButton().text().lines().first()
+
     /**
-     * What is said after a check-in, or null while nothing is. By what it says and not by its place
-     * among the [texts], which changes when the list is read again.
+     * Whether the last check-in is saved, and the list read after it: the button offers the next
+     * one, or says that this minute has one.
      */
-    fun saidOfTheCheckIn(): Node? {
-        val message = isText and hasText("Checked in at ", substring = true)
-        return if (all(message).isEmpty()) null else one(message)
-    }
+    fun isReadyForTheNext(): Boolean = checkInButton().isEnabled() || "aved" in checkInAction()
+
+    /** What it saves, as it says itself: "Today, 5:22 PM". */
+    fun checkInWhen(): String = tagged(TestTags.CHECK_IN_WHEN).text().withPlainSpaces()
+
+    /** The line that says how things are, or how they would be. Null while there is none. */
+    fun status(): String? = allTagged(TestTags.STATUS).singleOrNull()?.text()?.withPlainSpaces()
+
+    // Some versions of Android put a space before AM and PM that is not the usual one
+
+    /** What is said after a check-in, beside Undo, or null while nothing is. */
+    fun saidOfTheCheckIn(): Node? =
+        if (all(hasText("Undo")).isEmpty()) null else tagged(TestTags.STATUS)
 
     /** Every part that is marked as a heading. */
     fun headings(): List<Node> = all(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
@@ -135,12 +158,32 @@ class Screen : TestRule {
      */
     fun listReadBy(activity: MyTimeMainActivity): Any? = activity.checkIns
 
-    /** The row of the main screen's list that shows [date] as its day: 01/05/26. */
+    /**
+     * The row of the main screen's list for the day [date], which the tests write as 01/05/26,
+     * whatever the list has for it: see [dayShownAs].
+     */
     fun row(date: String): Node = rowOrNull(date) ?: error("no row for $date is on the screen")
 
     /** As [row], or null while the list shows no such row. */
     fun rowOrNull(date: String): Node? =
-        allTagged(TestTags.DAY).firstOrNull { it.tagged(TestTags.DAY_DATE).single().text() == date }
+        allTagged(TestTags.DAY).firstOrNull { dayShownAs(it.tagged(TestTags.DAY_DATE).single().text()) == date }
+
+    /**
+     * The day that the list means, written as 01/05/26: "Today", "Mon, Jan 5" for one of the last
+     * six months or of tomorrow, and "Jan 5, 2026" for one before that. In American English only.
+     */
+    private fun dayShownAs(shown: String): String {
+        val today = LocalDate.now()
+        val day = when {
+            shown == "Today" -> today
+            shown.first().isLetter() && shown[3] == ' ' -> LocalDate.parse(shown, WITH_THE_YEAR)
+            else -> (today.year - 1..today.year + 1)
+                .map { LocalDate.parse("${shown.substringAfter(", ")}, $it", WITH_THE_YEAR) }
+                .single { it.isAfter(today.minusMonths(6)) && !it.isAfter(today.plusMonths(6)) }
+                .also { check(it.format(WITH_THE_WEEKDAY) == shown) { "$shown is not a $it" } }
+        }
+        return day.format(DateTimeFormatter.ofPattern("MM/dd/yy"))
+    }
 
     /**
      * The days of the rows that are on the screen, from the top down. All read in one look, so
@@ -149,12 +192,12 @@ class Screen : TestRule {
     fun shownDates(): List<String> =
         compose.onAllNodes(hasTestTag(TestTags.DAY_DATE) and HasAPlace, useUnmergedTree = true)
             .fetchSemanticsNodes(atLeastOneRootRequired = false)
-            .map { date -> date.config[SemanticsProperties.Text].joinToString("\n") { it.text } }
+            .map { date -> dayShownAs(date.config[SemanticsProperties.Text].joinToString("\n") { it.text }) }
 
     /** The days of the rows that show that the keys of a keyboard act on them: one, or none. */
     fun chosenDays(): List<String> = allTagged(TestTags.DAY)
         .filter { it.isSelected() }
-        .map { it.tagged(TestTags.DAY_DATE).single().text() }
+        .map { dayShownAs(it.tagged(TestTags.DAY_DATE).single().text()) }
 
     /** Opens the main screen's menu and returns its items, first to last. */
     fun openMenu(): List<Node> {
@@ -226,11 +269,14 @@ class Node internal constructor(
 
     private val node: SemanticsNode get() = interaction.fetchSemanticsNode()
 
-    /** What it shows. For a button or a menu item, the text on it. */
+    /**
+     * What it shows, with ordinary spaces: whether a line may end there is not of interest. For a
+     * button or a menu item, the text on it.
+     */
     fun text(): String {
         val texts = node.config.getOrNull(SemanticsProperties.Text)
             ?: inside(node).mapNotNull { it.config.getOrNull(SemanticsProperties.Text) }.flatten()
-        return texts.joinToString("\n") { it.text }
+        return texts.joinToString("\n") { it.text }.withPlainSpaces()
     }
 
     /** What TalkBack reads in place of what it shows, or null: then TalkBack reads the text. */
@@ -487,6 +533,18 @@ class Node internal constructor(
     fun focus() {
         interaction.performSemanticsAction(SemanticsActions.RequestFocus)
         screen.settle()
+    }
+
+    /**
+     * Goes to it with Tab from where the keys are when the screen has just come up: nowhere yet, or
+     * at the menu.
+     */
+    fun reachWithTab() {
+        var tabs = 0
+        while (!hasFocus()) {
+            check(tabs++ < 3) { "not reached with Tab" }
+            press("Tab")
+        }
     }
 
     /** Whether the next key that is pressed goes to it. */

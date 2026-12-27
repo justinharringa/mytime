@@ -7,7 +7,7 @@ import java.time.LocalTime
 import java.time.ZonedDateTime
 import java.time.temporal.ChronoUnit
 
-private const val SAVED_FROM_NOW = "now"
+private const val SAVED_NOW = "now"
 private const val SAVED_SECOND = "second"
 private const val SAVED_SWITCHED = "switched"
 private const val MILLIS_IN_A_MINUTE = 60_000L
@@ -27,19 +27,33 @@ sealed interface CheckInTime {
     /** As a string that [fromSaved] makes the same time of. */
     fun toSaved(): String
 
-    /** So many [minutes] after now, or before it if that is less than 0. */
-    data class FromNow(val minutes: Long) : CheckInTime {
-        // On the time line, not on the clock's face: the minute after 23:59 is tomorrow's, and
-        // the one before 03:00 is 01:59 in the night that has no 02:59
-        override fun at(now: ZonedDateTime): ZonedDateTime =
-            now.truncatedTo(ChronoUnit.MINUTES).plusMinutes(minutes)
+    /**
+     * What this is once the user moves it by so many [minutes] at [now], which is back if that is
+     * less than 0. It stays at the time that the user sees then, and does not go on with the clock.
+     * If that is the minute that it is, it is now again.
+     */
+    fun movedBy(minutes: Long, now: ZonedDateTime): CheckInTime {
+        // On the time line, not on the clock's face: the minute after 23:59 is tomorrow's, and the
+        // one before 03:00 is 01:59 in the night that has no 02:59
+        val moment = at(now).plusMinutes(minutes)
+        return if (moment.isEqual(NOW.at(now))) {
+            NOW
+        } else {
+            setTo(moment).copy(switched = this is Custom && switched)
+        }
+    }
 
-        override fun toSaved(): String = SAVED_FROM_NOW + minutes
+    /** The minute that it is. */
+    data object Now : CheckInTime {
+        override fun at(now: ZonedDateTime): ZonedDateTime = now.truncatedTo(ChronoUnit.MINUTES)
+
+        override fun toSaved(): String = SAVED_NOW
     }
 
     /**
-     * The time the user has set in the time picker, with its day: see [confirmed]. With the app
-     * open past midnight it stays on that day: on the new one it would be yet to come.
+     * The time the user has set, in the time picker with its day (see [confirmed]) or minute by
+     * minute (see [movedBy]). With the app open past midnight it stays on that day: on the new one
+     * it would be yet to come.
      *
      * @param second whether it is the later one of the two moments that the clock shows this time
      * at, when it goes back. Any other time has only one, and there this says nothing.
@@ -87,7 +101,9 @@ sealed interface CheckInTime {
             MILLIS_IN_A_MINUTE - now.toInstant().toEpochMilli() % MILLIS_IN_A_MINUTE
 
         /** What is picked until the user picks something else, so that a check-in is one tap. */
-        val NOW: CheckInTime = FromNow(0)
+        // Not kept in a field, which can be read before it is set: Now needs this class, and this
+        // class would need Now
+        val NOW: CheckInTime get() = Now
 
         /**
          * The [time] that the user confirms at [now] in a picker that opened on [openedOn], with
@@ -122,9 +138,11 @@ sealed interface CheckInTime {
             if (time is Custom) {
                 return time
             }
-            val moment = time.at(now)
-            return Custom(moment.toLocalDateTime(), second = moment != moment.withEarlierOffsetAtOverlap())
+            return setTo(time.at(now))
         }
+
+        private fun setTo(moment: ZonedDateTime) =
+            Custom(moment.toLocalDateTime(), second = moment != moment.withEarlierOffsetAtOverlap())
 
         /** The time that it is at [now], on [day], which the user has chosen. */
         @JvmStatic
@@ -145,8 +163,8 @@ sealed interface CheckInTime {
 
         @JvmStatic
         fun fromSaved(saved: String): CheckInTime =
-            if (saved.startsWith(SAVED_FROM_NOW)) {
-                FromNow(saved.removePrefix(SAVED_FROM_NOW).toLong())
+            if (saved == SAVED_NOW) {
+                NOW
             } else {
                 val parts = saved.split(" ")
                 Custom(

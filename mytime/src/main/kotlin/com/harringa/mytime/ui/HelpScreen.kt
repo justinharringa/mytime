@@ -17,7 +17,7 @@ private class HelpSection(@param:StringRes val title: Int, @param:StringRes vara
 private val HelpSections = listOf(
     HelpSection(R.string.helpCheckingInTitle, R.string.helpCheckingIn, R.string.helpTotals),
     HelpSection(R.string.helpAnotherTimeTitle, R.string.helpAnotherTime, R.string.helpAnotherDay),
-    HelpSection(R.string.helpMissingTitle, R.string.helpMissing, R.string.helpMidnight),
+    HelpSection(R.string.helpMissingTitle, R.string.helpMissing, R.string.helpInAndOut, R.string.helpMidnight),
     HelpSection(R.string.deleteCheckInTitle, R.string.helpDeleting),
     HelpSection(R.string.helpFilesTitle, R.string.helpFiles),
 )
