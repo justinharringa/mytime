@@ -307,11 +307,8 @@ public class CheckInCsvTest {
     }
 
     @Test
-    public void aLineWithoutFourValuesOrWithAZoneThatIsNoneIsNotACheckIn() throws IOException {
+    public void aLineWithMoreValuesOrWithAZoneThatIsNoneIsNotACheckIn() throws IOException {
         for (String line : List.of(
-                "2026-01-05T09:00-05:00",
-                "2026-01-05T09:00-05:00,America/New_York",
-                "2026-01-05T09:00-05:00,America/New_York,",
                 "2026-01-05T09:00-05:00,America/New_York,,,",
                 "2026-01-05T09:00-05:00;America/New_York;;",
                 "2026-01-05T09:00-05:00,New York,,",
@@ -319,26 +316,51 @@ public class CheckInCsvTest {
                 "2026-01-05T09:00-05:00,\"America/New_York,,",
                 "2026-01-05T09:00-05:00,America/\"New_York\",,",
                 "2026-01-05T09:00-05:00,\"America\"/New_York,,",
-                "2026-01-05T09:00-05:00,America/New_York,yesterday,",
-                "2026-01-05T09:00-05:00,America/New_York,2026-02-30,",
+                "2026-01-05T09:00-05:00," + "a".repeat(101) + ",,",
                 "lunch,America/New_York,,",
                 ",America/New_York,,",
                 ",,,",
-                END + "0",
-                END + "0,,",
                 END + "0,,,,",
                 END + "0,America/New_York,,")) {
             assertEquals(line, new CsvProblem.NotACheckIn(2, line, true), read(HEADER_V2 + "\n" + line + "\n"));
         }
     }
 
-    // It is one of 1.5 or before with a line put into it, or a line of one put into a later file
+    // Excel looks at 16 lines at a time, and leaves out the columns at their end that are empty on all of
+    // them. The first 16 have the header, which fills every column.
     @Test
-    public void theLinesOfTheTwoVersionsDoNotMix() throws IOException {
+    public void theEmptyValuesAtTheEndOfALineMayBeMissing() throws IOException {
+        final List<CheckIn> checkIns = new ArrayList<>();
+        for (int day = 0; day < 40; day++) {
+            checkIns.add(new CheckIn(
+                    Instant.parse("2026-01-05T14:00:00Z").plus(Duration.ofDays(day)), day < 20 ? null : "America/New_York"));
+        }
+        final String[] lines = writtenWithZones(checkIns, NEW_YORK).split("\r\n");
+        for (int line = 16; line < lines.length; line++) {
+            lines[line] = lines[line].replaceAll(",+$", "");
+        }
+        assertEquals("2026-01-20T09:00-05:00", lines[16]);
+        assertEquals("2026-02-13T09:00-05:00,America/New_York", lines[40]);
+
+        assertEquals(new CsvContents.CheckIns(checkIns), read(String.join("\r\n", lines) + "\r\n"));
+    }
+
+    // Without its line end, a line may have lost more than commas
+    @Test
+    public void theyMayNotBeMissingWhereTheFileStops() throws IOException {
+        for (String line : List.of(
+                "2026-01-05T09:00-05:00", "2026-01-05T09:00-05:00,America", "2026-01-05T09:00-05:00,America/New_York,",
+                END + "0", END + "0,,")) {
+            assertEquals(line, new CsvProblem.CutShort(1), read(HEADER_V2 + "\r\n" + line));
+        }
+    }
+
+    // It is one of 1.5 or before with a line put into it
+    @Test
+    public void aLineOfVersion2IsNotACheckInInAFileOfVersion1() throws IOException {
         assertEquals(
                 new CsvProblem.NotACheckIn(2, "2026-01-05T09:00-05:00,,,"),
                 read(HEADER + "\n2026-01-05T09:00-05:00,,,\n" + END + "1\n"));
-        assertEquals(new CsvProblem.NotACheckIn(3, END + "1", true), read(HEADER_V2 + "\n2026-01-05T09:00-05:00,,,\n" + END + "1\n"));
     }
 
     @Test
@@ -359,6 +381,7 @@ public class CheckInCsvTest {
         for (String line : List.of(
                 "2026-01-06T06:00-05:00,America/New_York,2026-01-05,",
                 "2026-01-06T06:00-05:00,,2026-01-05,",
+                "2026-01-06T06:00-05:00,,1/5/2026",
                 "2026-01-06T06:00-05:00,America/New_York,,Guitar",
                 "2026-01-06T06:00-05:00,America/New_York,2026-01-05,\"Guitar, \"\"slow\"\"\"")) {
             assertEquals(line, new CsvProblem.NewerValue(3), read(v2("2026-01-05T09:00-05:00,,,", line)));
@@ -463,14 +486,14 @@ public class CheckInCsvTest {
         assertEquals(new CsvProblem.NotAnExport(1), read("check-in\n2026-01-05T09:00\n"));
         assertEquals(new CsvProblem.NotAnExport(1), read("mytime-check-ins\n2026-01-05T09:00\n"));
         assertEquals(new CsvProblem.NotAnExport(1), read("MYTIME-CHECK-INS-V1\n2026-01-05T09:00\n"));
-        assertEquals(new CsvProblem.NotAnExport(1), read(HEADER + "x\n2026-01-05T09:00\n"));
+        assertEquals(new CsvProblem.NotAnExport(1, HEADER), read(HEADER + "x\n2026-01-05T09:00\n"));
     }
 
     // Version 1 has one column
     @Test
     public void theHeaderWithAnotherColumnIsNotAnExport() throws IOException {
-        assertEquals(new CsvProblem.NotAnExport(1), read(HEADER + ",note\n2026-01-05T09:00,lunch\n"));
-        assertEquals(new CsvProblem.NotAnExport(1), read(HEADER + ",\n2026-01-05T09:00,\n"));
+        assertEquals(new CsvProblem.NotAnExport(1, HEADER), read(HEADER + ",note\n2026-01-05T09:00,lunch\n"));
+        assertEquals(new CsvProblem.NotAnExport(1, HEADER), read(HEADER + ",\n2026-01-05T09:00,\n"));
     }
 
     // The line numbers are those a text editor shows

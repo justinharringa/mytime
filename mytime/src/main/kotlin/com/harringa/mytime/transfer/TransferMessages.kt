@@ -12,7 +12,7 @@ import java.time.LocalDateTime
 import java.time.ZoneId
 
 // As much of a line that is not a check-in as the message quotes
-private const val QUOTED_LENGTH = 40
+private const val QUOTED_LENGTH = 100
 
 // Shown to say what a check-in in the file looks like, written as an export on this phone
 // writes it
@@ -34,6 +34,7 @@ val TransferOutcome.title: Int
         is TransferOutcome.StillRunning -> if (export) R.string.exportTitle else R.string.importTitle
         is TransferOutcome.CheckInNotSaved -> R.string.checkInNotSavedTitle
         is TransferOutcome.CheckInNotDeleted -> R.string.deleteCheckInTitle
+        TransferOutcome.CheckInsNotRead -> R.string.checkInsNotReadTitle
         is TransferOutcome.NoFilePicker -> if (forExport) R.string.exportTitle else R.string.importTitle
         is TransferOutcome.Imported,
         is TransferOutcome.ImportRejected,
@@ -105,6 +106,7 @@ private fun TransferOutcome.describe(resources: Resources, clock: PhoneClock): S
     is TransferOutcome.CheckInNotDeleted -> resources.getString(
         R.string.checkInNotDeletedMessage, clock.time(checkIn), checkIn.toLocalDate().fullDate(resources),
     )
+    TransferOutcome.CheckInsNotRead -> resources.getString(R.string.checkInsNotReadMessage)
     is TransferOutcome.NoFilePicker -> resources.getString(R.string.noFilePicker)
 }
 
@@ -117,7 +119,7 @@ private fun Resources.nothingImported(why: String): String =
 private fun CsvProblem.describe(resources: Resources): String = when (this) {
     CsvProblem.Empty -> resources.getString(R.string.importEmptyFile)
     is CsvProblem.NotAnExport ->
-        resources.getString(R.string.importNotAnExport, line.toString(), CheckInCsv.HEADER)
+        resources.getString(R.string.importNotAnExport, line.toString(), header)
     is CsvProblem.NewerFormat -> resources.getString(R.string.importNewerFormat, version)
     is CsvProblem.NotACheckIn ->
         resources.getString(R.string.importNotACheckIn, line.toString(), quoted(text), exampleCheckIn(withZone))
@@ -143,7 +145,8 @@ private fun CsvProblem.describe(resources: Resources): String = when (this) {
 private fun exampleCheckIn(withZone: Boolean): String {
     val zone = ZoneId.systemDefault()
     val moment = EXAMPLE_CHECK_IN.atZone(zone).toInstant()
-    return if (withZone) CheckInCsv.format(CheckIn(moment, zone.id), zone) else CheckInCsv.time(moment, zone)
+    // Without the commas at its end, which need not be there and are hard to see before a full stop
+    return if (withZone) CheckInCsv.format(CheckIn(moment, zone.id), zone).trimEnd(',') else CheckInCsv.time(moment, zone)
 }
 
 // The line may be anything at all: keep the message short and on one line

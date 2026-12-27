@@ -240,6 +240,10 @@ public class TransferMessagesTest {
         assertEquals(
                 "This is not a file exported from My Time. Line 3 should read mytime-check-ins-v2,zone,day,list." + NOTHING_IMPORTED,
                 describe(new TransferOutcome.ImportRejected(new CsvProblem.NotAnExport(3))));
+        // The first line of 1.5 and older with something behind it: the lines under it are theirs
+        assertEquals(
+                "This is not a file exported from My Time. Line 1 should read mytime-check-ins-v1." + NOTHING_IMPORTED,
+                describe(new TransferOutcome.ImportRejected(new CsvProblem.NotAnExport(1, CheckInCsv.HEADER_V1))));
         assertEquals(
                 "This file was exported in a newer format (version 3) than this version of My Time can read."
                         + " Update My Time, then import the file again." + NOTHING_IMPORTED,
@@ -251,11 +255,11 @@ public class TransferMessagesTest {
         // The whole line, where a file has a zone on each
         assertEquals(
                 "Line 3 is not a check-in time: 2026-01-05T09:00-05:00,New York,,. A check-in time looks like"
-                        + " 2026-01-05T09:00-05:00,America/New_York,,." + NOTHING_IMPORTED,
+                        + " 2026-01-05T09:00-05:00,America/New_York." + NOTHING_IMPORTED,
                 describe(new TransferOutcome.ImportRejected(
                         new CsvProblem.NotACheckIn(3, "2026-01-05T09:00-05:00,New York,,", true))));
         assertEquals(
-                "Line 7 has something in it that this version of My Time cannot read yet."
+                "Line 7 has something in its last two columns, which this version of My Time cannot read yet."
                         + " Update My Time, then import the file again." + NOTHING_IMPORTED,
                 describe(new TransferOutcome.ImportRejected(new CsvProblem.NewerValue(7))));
         assertEquals(
@@ -291,15 +295,15 @@ public class TransferMessagesTest {
     @Test
     public void aLineThatIsNotACheckInIsQuotedShortAndOnOneLine() {
         assertEquals(
-                "Line 2 is not a check-in time: 0123456789012345678901234567890123456789…."
+                "Line 2 is not a check-in time: " + "0123456789".repeat(10) + "…."
                         + " A check-in time looks like 2026-01-05T09:00-05:00." + NOTHING_IMPORTED,
                 describe(new TransferOutcome.ImportRejected(
-                        new CsvProblem.NotACheckIn(2, "0123456789".repeat(100)))));
+                        new CsvProblem.NotACheckIn(2, "0123456789".repeat(11)))));
         assertEquals(
-                "Line 2 is not a check-in time: 0123456789012345678901234567890123456789."
+                "Line 2 is not a check-in time: " + "0123456789".repeat(10) + "."
                         + " A check-in time looks like 2026-01-05T09:00-05:00." + NOTHING_IMPORTED,
                 describe(new TransferOutcome.ImportRejected(
-                        new CsvProblem.NotACheckIn(2, "0123456789".repeat(4)))));
+                        new CsvProblem.NotACheckIn(2, "0123456789".repeat(10)))));
         assertEquals(
                 "Line 2 is not a check-in time: a b c d. A check-in time looks like 2026-01-05T09:00-05:00."
                         + NOTHING_IMPORTED,

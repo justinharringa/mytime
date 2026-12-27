@@ -76,6 +76,9 @@
     <!-- The title of the two below it -->
     <string name="checkInNotSavedTitle">Not saved</string>
     <string name="checkInNotSavedMessage">The check-in at %1$s could not be saved.</string>
+    <!-- In place of the list when the database cannot be opened or read. The title, and what to do. -->
+    <string name="checkInsNotReadTitle">Check-ins not shown</string>
+    <string name="checkInsNotReadMessage">Your check-ins could not be opened. The phone may be out of space: free some up, then open My Time again. Do not uninstall My Time or clear its storage, as that deletes your check-ins.</string>
     <!-- The same two for a check-in that is not for today. %2$s is its day in full: Monday,
          January 5, 2026 -->
     <string name="duplicateCheckInOnDayMessage">%1$s is already saved for %2$s</string>
@@ -166,10 +169,10 @@
     <!-- %1$s is a version number, such as 2 -->
     <string name="importNewerFormat">This file was exported in a newer format (version %1$s) than this version of My Time can read. Update My Time, then import the file again.</string>
     <!-- %1$s is a line number, %2$s what that line of the file says, and %3$s a check-in time
-         as the file writes one: 2026-01-05T09:00-05:00, or 2026-01-05T09:00-05:00,America/New_York,, -->
+         as the file writes one: 2026-01-05T09:00-05:00, or 2026-01-05T09:00-05:00,America/New_York -->
     <string name="importNotACheckIn">Line %1$s is not a check-in time: %2$s. A check-in time looks like %3$s.</string>
     <!-- %1$s is a line number -->
-    <string name="importNewerValue">Line %1$s has something in it that this version of My Time cannot read yet. Update My Time, then import the file again.</string>
+    <string name="importNewerValue">Line %1$s has something in its last two columns, which this version of My Time cannot read yet. Update My Time, then import the file again.</string>
     <string name="importLineTooLong">Line %1$s is too long to be a check-in time.</string>
     <!-- %,d is the most check-ins a file may hold: 100,000 -->
     <plurals name="importTooManyCheckIns">

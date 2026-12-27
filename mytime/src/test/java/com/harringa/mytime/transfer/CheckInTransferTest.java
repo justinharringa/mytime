@@ -426,6 +426,8 @@ public class CheckInTransferTest {
                 written("2026-01-05T09:00-05:00", "2026-01-05T17:00-05:00", "2026-01-06T09:00-05:00"),
                 written("2026-01-05T09:00-05:00", "2026-01-05T17:01-05:00"),
                 written("2026-01-05T17:00-05:00", "2026-01-05T09:00-05:00"),
+                // The same moments, and not where they were made
+                written("2026-01-05T09:00-05:00", "2026-01-05T17:00-05:00").replace("America/New_York", ""),
                 "x", "Date,Hours\r\n2026-01-05,8\r\n", HEADER + "lunch\r\n", "mytime-check-ins-v2\r\n")) {
             shadowOf(context.getContentResolver()).registerInputStreamSupplier(
                     DOCUMENT, () -> new ByteArrayInputStream(stored.getBytes(StandardCharsets.UTF_8)));

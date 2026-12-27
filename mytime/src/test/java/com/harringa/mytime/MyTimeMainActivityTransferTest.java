@@ -392,7 +392,7 @@ public class MyTimeMainActivityTransferTest {
             assertEquals("Import check-ins", message.title().text());
             assertEquals(
                     "Line 4 is not a check-in time: lunch. A check-in time looks like"
-                            + " 2026-01-05T09:00-05:00,America/New_York,,."
+                            + " 2026-01-05T09:00-05:00,America/New_York."
                             + " Nothing was imported, and your check-ins are unchanged.",
                     message.text());
             assertEquals(Arrays.asList(FIVE_PM, NINE_AM), provider.getAll());

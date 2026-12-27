@@ -295,6 +295,12 @@ sealed interface TransferOutcome {
      */
     data class CheckInNotDeleted(val checkIn: LocalDateTime) : TransferOutcome
 
+    /**
+     * Not a transfer either: the list could not read the check-ins. After an update of the app, that
+     * is also how it looks when the disk is too full for the database to get its new columns.
+     */
+    data object CheckInsNotRead : TransferOutcome
+
     /** The transfer is taking long. How it ended is still to come. */
     data class StillRunning(val export: Boolean) : TransferOutcome
 

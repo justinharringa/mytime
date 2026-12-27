@@ -53,7 +53,8 @@ import java.util.regex.Pattern
  * A line may leave the offset out (`2026-01-05T09:00`). It is then a local time in the zone on the
  * line, or on the phone that reads the file if there is none. An export never writes one.
  *
- * A value may be in double quotes, as RFC 4180 has it. No value has a line end in it.
+ * A value may be in double quotes, as RFC 4180 has it. No value has a line end in it. Empty values
+ * at the end of a line may be missing, with their commas: Excel leaves them out further down a file.
  *
  * Version 1, of the app up to 1.5, has only the time on each line, and is read as well. Its
  * check-ins have no zone.
@@ -90,7 +91,7 @@ object CheckInCsv {
      */
     const val MAX_CHECK_INS_ON_ONE_DAY = 5_000
 
-    /** The longest line [read] takes in. A check-in that this version writes has fewer than 100. */
+    /** The longest line [read] takes in. A check-in that this version writes has fewer than 200. */
     const val MAX_LINE_LENGTH = 1_000
 
     // What a spreadsheet expects of a .csv file (RFC 4180)
@@ -106,6 +107,8 @@ object CheckInCsv {
     // The header of any version, which may be the first of several columns
     private val LATER_HEADER = Regex("mytime-check-ins-v([1-9][0-9]{0,8})")
 
+    private val DAMAGED_HEADER_V1 = Regex("^\"?" + Regex.escape(HEADER_V1) + "(?![0-9])")
+
     private val END_LINE = Regex(Regex.escape(END) + "([0-9]{1,9})")
 
     // A check-in as an export writes it (OffsetDateTime.toString): what a cut can leave the
@@ -116,8 +119,10 @@ object CheckInCsv {
             "(:[0-5][0-9](\\.[0-9]{3}|\\.[0-9]{6}|\\.[0-9]{9})?)?" +
             "(Z|[+-][0-9]{2}:[0-9]{2}(:[0-9]{2})?)"
 
-    // The characters that a zone's ID can have, as ZoneId has them: also one of a fixed offset
-    private const val ZONE_ID = "[A-Za-z0-9~/._+:-]+"
+    // The characters that a zone's ID can have, as ZoneId has them: also one of a fixed offset. The
+    // longest has 32. Without a limit, an import could take one that makes the line too long to be
+    // read again after the next export.
+    private const val ZONE_ID = "[A-Za-z0-9~/._+:-]{1,100}"
 
     private val WRITTEN_CHECK_IN: Pattern = Pattern.compile("$WRITTEN_TIME,($ZONE_ID)?,,")
     private val WRITTEN_CHECK_IN_V1: Pattern = Pattern.compile(WRITTEN_TIME)
@@ -205,7 +210,7 @@ object CheckInCsv {
             if (format == null) {
                 format = text?.let(::formatOf)
                 if (format == null) {
-                    return text?.let(::laterFormat) ?: CsvProblem.NotAnExport(line.number)
+                    return text?.let(::laterFormat) ?: CsvProblem.NotAnExport(line.number, nearestHeader(text))
                 }
                 continue
             }
@@ -215,7 +220,7 @@ object CheckInCsv {
             if (text == null) {
                 return CsvProblem.LineTooLong(line.number)
             }
-            val values = format.valuesOf(text)
+            val values = format.valuesOf(text, line.isCut)
             val count = values?.let(::countOf)
             if (count != null) {
                 if (count != checkIns.size) {
@@ -258,10 +263,16 @@ object CheckInCsv {
         V2(WRITTEN_CHECK_IN, NO_MORE_VALUES),
         ;
 
-        /** The values on a line, one for each column, or null if it is not such a line. */
-        fun valuesOf(text: String): List<String>? = when (this) {
+        /**
+         * The values on a line, one for each column, or null if it is not such a line. Of a line
+         * that has its line end, the last ones may be missing: they are empty. Without one
+         * ([isCut]), nobody can tell whether they were.
+         */
+        fun valuesOf(text: String, isCut: Boolean): List<String>? = when (this) {
             V1 -> listOf(text.unquoted())
-            V2 -> values(text)?.takeIf { it.size == COLUMNS.size }
+            V2 -> values(text)
+                ?.let { if (isCut) it else it + List(maxOf(0, COLUMNS.size - it.size)) { "" } }
+                ?.takeIf { it.size == COLUMNS.size }
         }
 
         /**
@@ -295,8 +306,7 @@ object CheckInCsv {
     // Null if these are not the values of a check-in, of this version or a later one
     private fun checkInOf(values: List<String>, zone: ZoneId): CheckIn? {
         val zoneId = values.getOrElse(1) { "" }
-        val day = values.getOrElse(2) { "" }
-        if (zoneId.isNotEmpty() && !ZONE_ID_ONLY.matches(zoneId) || day.isNotEmpty() && !isDay(day)) {
+        if (zoneId.isNotEmpty() && !ZONE_ID_ONLY.matches(zoneId)) {
             return null
         }
         // Without an offset, a time in a zone that this phone does not know could be any moment
@@ -307,18 +317,17 @@ object CheckInCsv {
     // A day, or a list
     private fun List<String>.isFromALaterVersion() = drop(2).any(String::isNotEmpty)
 
-    private fun isDay(value: String): Boolean = try {
-        LocalDate.parse(value)
-        true
-    } catch (e: DateTimeException) {
-        false
-    }
-
     private fun laterFormat(firstLine: String): CsvProblem.NewerFormat? {
-        val firstColumn = firstLine.substringBefore(',').trim().unquoted()
+        // A spreadsheet may have put the whole line in quotes
+        val firstColumn = values(firstLine)?.first() ?: firstLine.substringBefore(',').trim().unquoted()
         val version = LATER_HEADER.matchEntire(firstColumn)?.groupValues?.get(1)
         return version?.takeIf { it.toInt() > 2 }?.let(CsvProblem::NewerFormat)
     }
+
+    // What to say that the first line should be: with the one of version 2 in its place, the lines of
+    // a file of version 1 would be read as something else
+    private fun nearestHeader(firstLine: String?): String =
+        if (firstLine != null && DAMAGED_HEADER_V1.containsMatchIn(firstLine)) HEADER_V1 else HEADER
 
     private fun parse(value: String, zone: ZoneId?): Instant? = try {
         val parsed = DATE_TIME.parse(value)
@@ -432,8 +441,15 @@ sealed interface CsvProblem : CsvContents {
     /** Nothing in the file but, at most, blank lines. */
     data object Empty : CsvProblem
 
-    /** The first line with text on it, [line], is not [CheckInCsv.HEADER], or that of an older version. */
-    data class NotAnExport(val line: Int) : CsvProblem
+    /**
+     * The first line with text on it, [line], is not [CheckInCsv.HEADER], or that of an older version.
+     *
+     * @param header the one that it most likely was
+     */
+    data class NotAnExport @JvmOverloads constructor(
+        val line: Int,
+        val header: String = CheckInCsv.HEADER,
+    ) : CsvProblem
 
     /** The header names format version [version], which is later than this app knows. */
     data class NewerFormat(val version: String) : CsvProblem

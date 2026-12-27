@@ -44,6 +44,9 @@ class DatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME
         /** The ID of the time zone the check-in was made in, or NULL if it is not known. */
         const val CHECKIN_ZONE = "zone"
 
+        // A version that starts to fill one of the next two takes the next VERSION, also if the table
+        // stays as it is: this one would open the database, and leave them out without a word.
+
         /**
          * Not used yet. For a shift through midnight: the day the check-in counts for, 2026-01-05,
          * where that is not the date it had on the clock of its zone. NULL where it is.

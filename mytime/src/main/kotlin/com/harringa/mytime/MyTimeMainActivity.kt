@@ -646,8 +646,9 @@ class MyTimeMainActivity : ComponentActivity() {
         // Locals, so the save does not hold on to the activity
         val provider = checkInContentProvider
         val outcomes = transferOutcomes
-        // The day that the button was for, also if midnight comes before the save
-        val today = now.toLocalDate()
+        // One for now is of today, also if midnight has come since the button was touched. "Still
+        // checked in" is for now as well, and ends today.
+        val today = if (picked == CheckInTime.NOW) moments.last().toLocalDate() else now.toLocalDate()
         saveScope.launch {
             saved.complete(
                 try {
@@ -727,7 +728,17 @@ class MyTimeMainActivity : ComponentActivity() {
             if (!listIsBehind && checkIns != null) {
                 delay(RELOAD_DEBOUNCE_MILLIS)
             }
-            val read = checkInDays.load()
+            val read = try {
+                checkInDays.load()
+            } catch (e: SQLiteException) {
+                // The first time after an update, this is where the database gets its new columns, and
+                // a full disk has no room for them. The next look at the list tries again.
+                Log.e(TAG, "Could not read the check-ins", e.withoutMessages())
+                if (transferOutcomes.unseen.value.none { it.outcome == TransferOutcome.CheckInsNotRead }) {
+                    transferOutcomes.add(TransferOutcome.CheckInsNotRead)
+                }
+                return@launch
+            }
             if (!isFinishing) {
                 checkIns = CheckInList(read, keepsItsPlace = keepPlace, showing = showing)
                 listIsBehind = false
