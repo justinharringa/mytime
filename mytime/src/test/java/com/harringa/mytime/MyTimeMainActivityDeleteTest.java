@@ -39,6 +39,7 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.annotation.Config;
+import org.robolectric.shadows.ShadowToast;
 
 import java.lang.reflect.Field;
 import java.time.Duration;
@@ -68,6 +69,7 @@ public class MyTimeMainActivityDeleteTest {
     private static final String THURSDAY = "01/08/26";
 
     private static final String TITLE = "Delete a check-in";
+    private static final String HOW_TO_DELETE = "To delete a check-in, press and hold its day";
     private static final String NINE_ON_MONDAY =
             "Delete the 09:00 check-in on Monday, January 5, 2026? This cannot be undone.";
     private static final String HALF_PAST_FIVE_ON_MONDAY =
@@ -173,10 +175,10 @@ public class MyTimeMainActivityDeleteTest {
         }
     }
 
-    // Only a long press asks. A tap on a day that has its check-ins does nothing, as ever, and
-    // neither does a finger that lifts before the press is a long one.
+    // Only a long press asks. A tap on a day that has its check-ins says so, and so does a finger
+    // that lifts before the press is a long one.
     @Test
-    public void aTapOnADayAsksNothing() {
+    public void aTapOnADayAsksNothingAndSaysHowToDelete() {
         save(DAY.atTime(9, 0), DAY.atTime(17, 0));
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
             waitForListRows(1);
@@ -185,13 +187,66 @@ public class MyTimeMainActivityDeleteTest {
             row.click();
             settle();
             assertNoDialog();
+            assertEquals(HOW_TO_DELETE, ShadowToast.getTextOfLatestToast());
 
             row.fingerDown();
             row.fingerStaysFor(ViewConfiguration.getLongPressTimeout() / 2);
             row.fingerUp();
             settle();
             assertNoDialog();
+            assertEquals(2, ShadowToast.shownToastCount());
+            // TalkBack is not offered a tap: it has the delete itself as an action
+            assertFalse(row.canBeClicked());
             assertEquals(2, provider.getAll().size());
+        }
+    }
+
+    // A long press is not also a tap, and neither is a tap on a day that takes a check-in
+    @Test
+    public void onlyATapThatDoesNothingElseSaysHowToDelete() {
+        save(DAY.atTime(9, 0), DAY.atTime(17, 0), DAY.plusDays(1).atTime(9, 0));
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            waitForListRows(2);
+            screen.row(MONDAY).longPress();
+            showingDialog().button("Cancel").click();
+            readTheDialog();
+            screen.row("01/06/26").click();
+            readTheDialog();
+
+            assertEquals(0, ShadowToast.shownToastCount());
+        }
+    }
+
+    // The same for a keyboard
+    @Test
+    public void enterOnADayThatHasItsCheckInsSaysHowToDelete() {
+        save(DAY.atTime(9, 0), DAY.atTime(17, 0));
+        screen.isUsedWithAKeyboard();
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            waitForListRows(1);
+            final Node list = screen.tagged(TestTags.CHECK_IN_LIST);
+            list.focus();
+            list.press("Enter");
+
+            assertNoDialog();
+            assertEquals(HOW_TO_DELETE, ShadowToast.getTextOfLatestToast());
+        }
+    }
+
+    // The second tap of a double tap on Cancel lands on the list
+    @Test
+    public void aSecondTapOnAButtonOfTheQuestionSaysNothing() {
+        save(DAY.atTime(9, 0), DAY.atTime(17, 0));
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            waitForListRows(1);
+            screen.row(MONDAY).longPress();
+            showingDialog().button("Cancel").click();
+            screen.row(MONDAY).click();
+            assertEquals(0, ShadowToast.shownToastCount());
+
+            readTheDialog();
+            screen.row(MONDAY).click();
+            assertEquals(1, ShadowToast.shownToastCount());
         }
     }
 

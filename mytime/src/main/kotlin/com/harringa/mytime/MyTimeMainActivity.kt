@@ -130,6 +130,9 @@ class MyTimeMainActivity : ComponentActivity() {
     // it (see letMessagesThroughAfter())
     private var messagesWaitFor: Any? = null
 
+    // What a tap on a day of the list last said
+    private var hint: Toast? = null
+
     // When the user dismissed the last message
     private var messageReadAt: Long? = null
 
@@ -209,6 +212,7 @@ class MyTimeMainActivity : ComponentActivity() {
                     ignoresTaps = { messagesWaitFor != null || aMessageWasJustRead() },
                     onExport = ::export,
                     onImport = ::import,
+                    onHelp = { startActivity(Intent(this, HelpActivity::class.java)) },
                     onAbout = { startActivity(Intent(this, AboutActivity::class.java)) },
                     message = shownOutcome,
                     // Its collector below then shows the next in line, or none
@@ -217,6 +221,7 @@ class MyTimeMainActivity : ComponentActivity() {
                         transferOutcomes.seen(it)
                     },
                     onAddTo = ::openCustomTimeFor,
+                    onNothingToAdd = ::sayHowToDelete,
                     onDeleteFrom = ::askWhichToDelete,
                     deleteQuestion = deleteQuestion,
                     onDeletePicked = ::askWhetherToDelete,
@@ -266,7 +271,7 @@ class MyTimeMainActivity : ComponentActivity() {
 
     // A check-in is for now whenever the user comes back to the app, so it is one tap. While the
     // app stays in front, what the user picked stays, and the time picker if it is open: through
-    // a visit to About or to the file picker of an export or import, a rotation, and the system
+    // a visit to Help or About, or to the file picker of an export or import, a rotation, and the system
     // resuming the activity more than once in a row.
     override fun onResume() {
         super.onResume()
@@ -349,6 +354,18 @@ class MyTimeMainActivity : ComponentActivity() {
         } else {
             ask(DeleteQuestion.Which(day))
         }
+    }
+
+    // A tap on a day that has all its check-ins is most likely a try to change one. Nothing on
+    // the screen says how: a long press.
+    private fun sayHowToDelete() {
+        // Not under what has opened since the tap
+        if (shownOutcome != null || deleteQuestion != null || customTime != null) {
+            return
+        }
+        // One at a time: Android shows toasts one after the other, for as long as that takes
+        hint?.cancel()
+        hint = Toast.makeText(this, R.string.howToDeleteHint, Toast.LENGTH_SHORT).also(Toast::show)
     }
 
     private fun askWhetherToDelete(checkIn: ListedCheckIn) {

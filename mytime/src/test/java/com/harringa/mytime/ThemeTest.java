@@ -391,7 +391,7 @@ public class ThemeTest {
 
             // The menu, which opens on a surface of its own
             final List<Node> menu = screen.openMenu();
-            assertEquals(3, menu.size());
+            assertEquals(4, menu.size());
             for (Node item : menu) {
                 final Node label = item.texts().get(0);
                 assertReadable(label.text(), label.textColor(), label.backgroundColor());

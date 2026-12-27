@@ -93,14 +93,14 @@ public class MyTimeMainActivityTransferTest {
     // ---- The menu ----
 
     @Test
-    public void menuOffersExportThenImportThenAbout() {
+    public void menuOffersExportThenImportThenHelpThenAbout() {
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
             final List<String> items = new ArrayList<>();
             for (Node item : screen.openMenu()) {
                 items.add(item.text());
             }
 
-            assertEquals(List.of(EXPORT, IMPORT, "About"), items);
+            assertEquals(List.of(EXPORT, IMPORT, "Help", "About"), items);
         }
     }
 
