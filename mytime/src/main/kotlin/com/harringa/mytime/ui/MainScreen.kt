@@ -104,6 +104,7 @@ import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntSize
@@ -167,6 +168,7 @@ class CheckInList @JvmOverloads constructor(
  *
  * @param checkIns the list, or null until it has been read for the first time
  * @param dailyTarget the total at which a day has reached its target
+ * @param leftHanded whether Check In is on the left of the screen, with the time on its right
  * @param checkInTime what the user has picked the check-in to be for
  * @param now the clock, which says what time that is
  * @param onPickTime called when the user picks one of the times that need no time picker, or
@@ -192,6 +194,7 @@ class CheckInList @JvmOverloads constructor(
 fun MainScreen(
     checkIns: CheckInList?,
     dailyTarget: Duration,
+    leftHanded: Boolean,
     checkInTime: CheckInTime,
     now: ZonedDateTime,
     onPickTime: (CheckInTime) -> Unit,
@@ -226,6 +229,7 @@ fun MainScreen(
         },
         bottomBar = {
             CheckInBar(
+                leftHanded = leftHanded,
                 picked = checkInTime,
                 now = now,
                 onPick = onPickTime,
@@ -623,6 +627,7 @@ private val PickableTimes = listOf(
 // Under the list: what the check-in is for, the time that is, and the button that saves it
 @Composable
 private fun CheckInBar(
+    leftHanded: Boolean,
     picked: CheckInTime,
     now: ZonedDateTime,
     onPick: (CheckInTime) -> Unit,
@@ -662,11 +667,17 @@ private fun CheckInBar(
             if (showsTheDay && !dayBesideTheTime) {
                 DayOfTheCheckIn(picked, now, onPick)
             }
-            TimeOfTheCheckIn(at, anotherDay) {
+            TimeOfTheCheckIn(at, anotherDay, buttonsFirst = leftHanded) {
+                // Always in the corner, with the day on its inner side
+                if (leftHanded) {
+                    CheckInButton(enabled, onCheckIn)
+                }
                 if (showsTheDay && dayBesideTheTime) {
                     DayOfTheCheckIn(picked, now, onPick)
                 }
-                CheckInButton(enabled, onCheckIn)
+                if (!leftHanded) {
+                    CheckInButton(enabled, onCheckIn)
+                }
             }
         }
     }
@@ -807,8 +818,16 @@ private fun TimeOption(
 // the list. Where that is not enough the buttons go under it, all of them, so that the one for the
 // day stays where it was tapped when the next day is shorter. In a window too low for that, the
 // time gets as small as it must.
+//
+// The time is at the start of the line and the buttons are at its end, or the other way round
+// with buttonsFirst.
 @Composable
-private fun TimeOfTheCheckIn(at: ZonedDateTime, anotherDay: Boolean, buttons: @Composable () -> Unit) {
+private fun TimeOfTheCheckIn(
+    at: ZonedDateTime,
+    anotherDay: Boolean,
+    buttonsFirst: Boolean,
+    buttons: @Composable () -> Unit,
+) {
     val context = LocalContext.current
     val shown = DateFormat.getTimeFormat(context)
         .format(Date.from(at.toInstant()))
@@ -828,6 +847,7 @@ private fun TimeOfTheCheckIn(at: ZonedDateTime, anotherDay: Boolean, buttons: @C
                 LayoutDirection.Ltr -> TextDirection.Ltr
                 LayoutDirection.Rtl -> TextDirection.Rtl
             },
+            textAlign = if (buttonsFirst) TextAlign.End else TextAlign.Start,
         )
     }
     val measurer = rememberTextMeasurer()
@@ -865,9 +885,9 @@ private fun TimeOfTheCheckIn(at: ZonedDateTime, anotherDay: Boolean, buttons: @C
         val height = if (under) time.height + row.height else maxOf(time.height, row.height)
         layout(constraints.maxWidth, height) {
             val middle = Alignment.CenterVertically
-            time.placeRelative(0, if (under) 0 else middle.align(time.height, height))
+            time.placeRelative(if (buttonsFirst) constraints.maxWidth - time.width else 0, if (under) 0 else middle.align(time.height, height))
             row.placeRelative(
-                constraints.maxWidth - row.width,
+                if (buttonsFirst) 0 else constraints.maxWidth - row.width,
                 if (under) time.height else middle.align(row.height, height),
             )
         }

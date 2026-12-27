@@ -7,6 +7,7 @@ A simple Android time tracking application built with Kotlin.
 - Check in with one tap, for now. Or pick another time first: one minute after or before now, or **Custom**, which opens a time picker. See [The time of a check-in](#the-time-of-a-check-in)
 - List view of check-ins grouped by date, which is written in the order of the phone's language: 01/05/26, 05/01/26 or 05.01.26
 - A day's total in red until it reaches your daily target, and in green with a check mark from there on. The target is 8 hours, or what you set in **Settings** (in the menu), to the minute
+- **Left-handed**, in Settings, puts Check In on the left of the screen
 - Material 3 design, light or dark with the system setting, in the wallpaper's colours on Android 12+. See [Theme and colours](#theme-and-colours)
 - Add the check-in that an earlier day is missing: tap the day in the list. See [Adding a missing check-in](#adding-a-missing-check-in)
 - Delete a check-in that is wrong: press and hold its day in the list. See [Deleting a check-in](#deleting-a-check-in)

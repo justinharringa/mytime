@@ -163,10 +163,13 @@
 
     <!-- The Settings screen, and the menu entry that opens it -->
     <string name="settingsTitle">Settings</string>
-    <!-- The one setting: what a day's total is measured by. Also the title of the dialog that sets
+    <!-- What a day's total is measured by. Also the title of the dialog that sets
          it. Its value is shown as durationHours, durationMinutes or both. -->
     <string name="dailyTargetTitle">Daily target</string>
     <string name="dailyTargetExplanation">A day\'s total is green with a check mark once it gets there, and red until then.</string>
+    <!-- A switch, off at first: Check In is on the right then -->
+    <string name="leftHandedTitle">Left-handed</string>
+    <string name="leftHandedExplanation">Puts Check In on the left of the screen.</string>
     <!-- What TalkBack reads after "Double-tap to" -->
     <string name="changeSettingAction">change</string>
 

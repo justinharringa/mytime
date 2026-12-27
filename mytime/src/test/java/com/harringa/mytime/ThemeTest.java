@@ -424,7 +424,7 @@ public class ThemeTest {
     private void assertEveryTextOnTheSettingsScreenCanBeRead() {
         try (ActivityScenario<SettingsActivity> scenario = ActivityScenario.launch(SettingsActivity.class)) {
             final List<Node> texts = screen.texts();
-            assertEquals(1 + 3, texts.size());
+            assertEquals(1 + 3 + 2, texts.size());
             for (Node text : texts) {
                 assertReadable(text.text(), text.textColor(), text.backgroundColor());
             }
@@ -744,6 +744,12 @@ public class ThemeTest {
     }
 
     private void assertTheBarHasRoomForEverything() {
+        assertTheBarHasRoomForEverythingOnEitherSide(false);
+        new Preferences(application).setLeftHanded(true);
+        assertTheBarHasRoomForEverythingOnEitherSide(true);
+    }
+
+    private void assertTheBarHasRoomForEverythingOnEitherSide(boolean leftHanded) {
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
             waitForListRows(3);
             for (String option : List.of("Custom", "−1 min", "Now", "+1 min")) {
@@ -765,6 +771,9 @@ public class ThemeTest {
                 if (option.equals("Custom")) {
                     parts.add(screen.tagged(TestTags.CHECK_IN_DATE));
                 }
+                final int[] checkIn = screen.button("Check In").bounds();
+                final int margin = screen.button("Custom").bounds()[0] - bar[0];
+                assertEquals(margin, leftHanded ? checkIn[0] - bar[0] : bar[2] - checkIn[2], 1);
                 for (Node part : parts) {
                     final int[] at = part.bounds();
                     final String what = part.text() + " at " + Arrays.toString(at) + " in " + Arrays.toString(bar);
