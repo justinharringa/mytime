@@ -9,7 +9,9 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimeInput
@@ -38,20 +40,29 @@ import com.harringa.mytime.view.inWords
 import java.time.Duration
 
 /**
- * What the user can set. Few things on purpose: one that somebody does want to change.
+ * What the user can set. Few things on purpose: only what somebody does want to change.
  *
  * @param dailyTarget the total at which a day has reached its target
  * @param onDailyTarget called when the user has set another one
+ * @param leftHanded whether Check In is on the left of the main screen
+ * @param onLeftHanded called when the user has switched it on or off
  * @param onUp called for the arrow in the top bar
  */
 @Composable
-fun SettingsScreen(dailyTarget: Duration, onDailyTarget: (Duration) -> Unit, onUp: () -> Unit) {
+fun SettingsScreen(
+    dailyTarget: Duration,
+    onDailyTarget: (Duration) -> Unit,
+    leftHanded: Boolean,
+    onLeftHanded: (Boolean) -> Unit,
+    onUp: () -> Unit,
+) {
     var settingTheTarget by rememberSaveable { mutableStateOf(false) }
-    // The second tap of a double tap on a button of the dialog lands on what was under it
-    var closedAt by remember { mutableLongStateOf(Long.MIN_VALUE / 2) }
+    // The second tap of a double tap lands on what has come into its place: this screen, where the
+    // menu of the main screen was, and what was under the dialog, where its button was
+    var inViewSince by remember { mutableLongStateOf(SystemClock.uptimeMillis()) }
     val close = {
         settingTheTarget = false
-        closedAt = SystemClock.uptimeMillis()
+        inViewSince = SystemClock.uptimeMillis()
     }
     TextScreen(
         title = stringResource(R.string.settingsTitle),
@@ -61,15 +72,24 @@ fun SettingsScreen(dailyTarget: Duration, onDailyTarget: (Duration) -> Unit, onU
         // Each setting is a row from edge to edge, to tap anywhere
         margins = PaddingValues(),
     ) {
-        Setting(
-            title = stringResource(R.string.dailyTargetTitle),
-            value = dailyTarget.inWords(LocalResources.current),
-            explanation = stringResource(R.string.dailyTargetExplanation),
-            onChange = { settingTheTarget = true },
-            modifier = Modifier
-                .testTag(TestTags.DAILY_TARGET)
-                .ignoringTouchesThatBeginWhile { it - closedAt < ViewConfiguration.getDoubleTapTimeout() },
-        )
+        Column(
+            Modifier.ignoringTouchesThatBeginWhile { it - inViewSince < ViewConfiguration.getDoubleTapTimeout() },
+        ) {
+            Setting(
+                title = stringResource(R.string.dailyTargetTitle),
+                value = dailyTarget.inWords(LocalResources.current),
+                explanation = stringResource(R.string.dailyTargetExplanation),
+                onChange = { settingTheTarget = true },
+                modifier = Modifier.testTag(TestTags.DAILY_TARGET),
+            )
+            SwitchedSetting(
+                title = stringResource(R.string.leftHandedTitle),
+                explanation = stringResource(R.string.leftHandedExplanation),
+                on = leftHanded,
+                onSwitch = onLeftHanded,
+                modifier = Modifier.testTag(TestTags.LEFT_HANDED),
+            )
+        }
     }
     if (settingTheTarget) {
         DailyTargetDialog(
@@ -80,6 +100,38 @@ fun SettingsScreen(dailyTarget: Duration, onDailyTarget: (Duration) -> Unit, onU
             },
             onClose = close,
         )
+    }
+}
+
+// The whole row is the switch: to tap, and for TalkBack, which says whether it is on
+@Composable
+private fun SwitchedSetting(
+    title: String,
+    explanation: String,
+    on: Boolean,
+    onSwitch: (Boolean) -> Unit,
+    modifier: Modifier,
+) {
+    Row(
+        modifier
+            .fillMaxWidth()
+            .toggleable(on, role = Role.Switch, onValueChange = onSwitch)
+            .padding(
+                horizontal = dimensionResource(R.dimen.activity_horizontal_margin),
+                vertical = 12.dp,
+            ),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge)
+            Text(
+                explanation,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
+        Switch(checked = on, onCheckedChange = null)
     }
 }
 

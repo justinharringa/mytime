@@ -20,6 +20,7 @@ object TestTags {
     const val NO_CHECK_INS = "noCheckIns"
     const val SETTINGS_CONTENT = "settingsContent"
     const val DAILY_TARGET = "dailyTarget"
+    const val LEFT_HANDED = "leftHanded"
     const val SETTING_VALUE = "settingValue"
     const val HELP_CONTENT = "helpContent"
     const val HELP_PARAGRAPH = "helpParagraph"

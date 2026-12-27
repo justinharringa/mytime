@@ -388,6 +388,12 @@ class Node internal constructor(
     /** How wide its widest line is, in pixels. */
     fun textWidth(): Float = textLayout().run { (0 until lineCount).maxOf { getLineRight(it) - getLineLeft(it) } }
 
+    /** Where its text begins and ends, in pixels from the left: it can be narrower than its place. */
+    fun textFromTo(): FloatArray = textLayout().run {
+        val left = node.positionInRoot.x
+        floatArrayOf(left + getLineLeft(0), left + getLineRight(0))
+    }
+
     /** Whether it is laid out from right to left: it begins at the right, and "PM" is left of "10:30". */
     fun isRightToLeft(): Boolean = textLayout().getParagraphDirection(0) == ResolvedTextDirection.Rtl
 

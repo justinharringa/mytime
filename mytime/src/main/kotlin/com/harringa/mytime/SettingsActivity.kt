@@ -22,6 +22,7 @@ class SettingsActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val preferences = Preferences(this)
         var dailyTarget by mutableStateOf(preferences.dailyTarget)
+        var leftHanded by mutableStateOf(preferences.leftHanded)
         setContent {
             MyTimeTheme {
                 SettingsScreen(
@@ -29,6 +30,11 @@ class SettingsActivity : ComponentActivity() {
                     onDailyTarget = {
                         preferences.dailyTarget = it
                         dailyTarget = it
+                    },
+                    leftHanded = leftHanded,
+                    onLeftHanded = {
+                        preferences.leftHanded = it
+                        leftHanded = it
                     },
                     // Up goes back to the main screen as it was, like Back
                     onUp = ::finish,

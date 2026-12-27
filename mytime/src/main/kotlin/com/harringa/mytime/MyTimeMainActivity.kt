@@ -117,11 +117,13 @@ class MyTimeMainActivity : ComponentActivity() {
 
     // What the screen shows (com.harringa.mytime.ui.MainScreen), which follows these as they
     // change: the list, null until it has been read (the tests look at it, to wait for it to
-    // be read again); the target for a day's total; whether Check In can be tapped; the outcome its message is about; and
-    // what it asks about a delete.
+    // be read again); the target for a day's total, and the side of the screen that Check In is
+    // on; whether Check In can be tapped; the outcome its message is about; and what it asks about
+    // a delete.
     internal var checkIns by mutableStateOf<CheckInList?>(null)
         private set
     private var dailyTarget by mutableStateOf(Preferences.DEFAULT_DAILY_TARGET)
+    private var leftHanded by mutableStateOf(false)
     private var checkInEnabled by mutableStateOf(true)
     private var shownOutcome by mutableStateOf<TransferOutcomes.Unseen?>(null)
     private var deleteQuestion by mutableStateOf<DeleteQuestion?>(null)
@@ -198,6 +200,7 @@ class MyTimeMainActivity : ComponentActivity() {
                 MainScreen(
                     checkIns = checkIns,
                     dailyTarget = dailyTarget,
+                    leftHanded = leftHanded,
                     checkInTime = checkInTime,
                     now = now,
                     onPickTime = ::pick,
@@ -279,7 +282,9 @@ class MyTimeMainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         // The user may be back from the Settings screen
-        dailyTarget = Preferences(this).dailyTarget
+        val preferences = Preferences(this)
+        dailyTarget = preferences.dailyTarget
+        leftHanded = preferences.leftHanded
         updateCheckInList()
         if (pickedInSession != foregroundSessions.current) {
             pickedInSession = foregroundSessions.current

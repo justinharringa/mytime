@@ -138,10 +138,12 @@ public class SettingsActivityTest {
             // Still in the minutes: the next digit does not go to the hours
             assertTrue(dialog.minuteField().hasFocus());
             assertEquals("30", dialog.minuteField().typed());
-            dialog.typeHour("06");
+            // One digit: after two, Material goes on to the minutes
+            dialog.typeHour("6");
             scenario.recreate();
             readTheDialog();
-            assertEquals("06", timePicker(screen).hourField().typed());
+            assertTrue(timePicker(screen).hourField().hasFocus());
+            assertEquals("6", timePicker(screen).hourField().typed());
             timePicker(screen).ok();
             assertEquals("6 hours 30 minutes", shownTarget());
         }
@@ -193,6 +195,7 @@ public class SettingsActivityTest {
     @Test
     public void aSecondTapNeitherAnswersTheDialogNorOpensItAgain() {
         try (ActivityScenario<SettingsActivity> scenario = ActivityScenario.launch(SettingsActivity.class)) {
+            readTheDialog();
             final long second = SystemClock.uptimeMillis() + ViewConfiguration.getDoubleTapTimeout() / 2;
             setting().click();
             final TimePickerDialog dialog = timePicker(screen);
@@ -253,6 +256,87 @@ public class SettingsActivityTest {
         }
     }
 
+    @Test
+    public void leftHandedIsOffUntilTheUserSwitchesItOnAndIsSaved() {
+        assertFalse(new Preferences(application).getLeftHanded());
+        try (ActivityScenario<SettingsActivity> scenario = ActivityScenario.launch(SettingsActivity.class)) {
+            assertFalse(leftHanded().forTalkBack().isChecked());
+            readTheDialog();
+            // Its text, not only the switch at the end of the row
+            leftHanded().texts().get(0).click();
+            assertTrue(leftHanded().forTalkBack().isChecked());
+            assertTrue(new Preferences(application).getLeftHanded());
+            // The other setting is as it was
+            assertEquals("8 hours", shownTarget());
+        }
+        try (ActivityScenario<SettingsActivity> scenario = ActivityScenario.launch(SettingsActivity.class)) {
+            assertTrue(leftHanded().forTalkBack().isChecked());
+            readTheDialog();
+            leftHanded().click();
+            assertFalse(leftHanded().forTalkBack().isChecked());
+            assertFalse(new Preferences(application).getLeftHanded());
+        }
+    }
+
+    // One thing to stop at, a switch, with what it is for
+    @Test
+    public void talkBackReadsTheSwitchWithItsText() {
+        try (ActivityScenario<SettingsActivity> scenario = ActivityScenario.launch(SettingsActivity.class)) {
+            assertTrue(leftHanded().isReadAsOne());
+            final AccessibilityNodeInfoCompat forTalkBack = leftHanded().forTalkBack();
+            assertTrue(forTalkBack.isCheckable());
+            assertTrue(forTalkBack.isClickable());
+            assertEquals("Off", String.valueOf(forTalkBack.getStateDescription()));
+            assertTrue(leftHanded().insideForTalkBack().stream()
+                    .anyMatch(inside -> "Switch".contentEquals(String.valueOf(inside.getRoleDescription()))));
+            final List<String> texts = new ArrayList<>();
+            for (Node text : leftHanded().texts()) {
+                texts.add(text.text());
+            }
+            assertEquals(List.of("Left-handed", "Puts Check In on the left of the screen."), texts);
+        }
+    }
+
+    @Test
+    public void aKeyboardGetsToTheSwitchAndSwitchesIt() {
+        screen.isUsedWithAKeyboard();
+        try (ActivityScenario<SettingsActivity> scenario = ActivityScenario.launch(SettingsActivity.class)) {
+            setting().press("Tab");
+            setting().press("Tab");
+            assertTrue(leftHanded().hasFocus());
+            leftHanded().press("Enter");
+            assertTrue(new Preferences(application).getLeftHanded());
+        }
+    }
+
+    // The dialog can have been over the switch
+    @Test
+    public void aSecondTapOnOkDoesNotSwitch() {
+        try (ActivityScenario<SettingsActivity> scenario = ActivityScenario.launch(SettingsActivity.class)) {
+            final TimePickerDialog dialog = openTheTarget();
+            final long second = SystemClock.uptimeMillis() + ViewConfiguration.getDoubleTapTimeout() / 2;
+            dialog.okButton().click();
+            leftHanded().getsATapMadeAt(second, second);
+            assertFalse(new Preferences(application).getLeftHanded());
+        }
+    }
+
+    // This opens where "Settings" was in the menu, and nothing asks before it is switched
+    @Test
+    public void aSecondTapOnTheMenuDoesNotSwitch() {
+        final long second = SystemClock.uptimeMillis() + ViewConfiguration.getDoubleTapTimeout() / 2;
+        try (ActivityScenario<SettingsActivity> scenario = ActivityScenario.launch(SettingsActivity.class)) {
+            leftHanded().getsATapMadeAt(second, second);
+            assertFalse(new Preferences(application).getLeftHanded());
+            setting().getsATapMadeAt(second, second);
+            assertNull(timePicker(screen));
+
+            readTheDialog();
+            leftHanded().click();
+            assertTrue(new Preferences(application).getLeftHanded());
+        }
+    }
+
     // On its side with the keyboard up, there is no room for buttons under the fields
     @Test
     @Config(qualifiers = "w740dp-h360dp-land")
@@ -300,6 +384,29 @@ public class SettingsActivityTest {
         }
     }
 
+    // The user switches it on and goes back, and what they had picked is still picked
+    @Test
+    public void checkInIsOnTheSideThatTheUserHasSet() {
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            screen.button("+1 min").click();
+            assertTrue(screen.button("Check In").bounds()[0] > screen.tagged(TestTags.CHECK_IN_TIME).bounds()[0]);
+
+            scenario.moveToState(Lifecycle.State.STARTED);
+            new Preferences(application).setLeftHanded(true);
+            scenario.moveToState(Lifecycle.State.RESUMED);
+            screen.settle();
+
+            final int[] button = screen.button("Check In").bounds();
+            // In line with the list and the options, as the time was
+            assertEquals(screen.button("Custom").bounds()[0], button[0], 1);
+            assertTrue(screen.tagged(TestTags.CHECK_IN_TIME).bounds()[0] >= button[2]);
+            assertTrue(screen.button("+1 min").isSelected());
+
+            screen.button("Check In").click();
+            waitUntil("the check-in", () -> screen.rowCount() == 1);
+        }
+    }
+
     @Test
     public void theMenuOpensIt() {
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
@@ -315,11 +422,16 @@ public class SettingsActivityTest {
         return screen.tagged(TestTags.DAILY_TARGET);
     }
 
+    private Node leftHanded() {
+        return screen.tagged(TestTags.LEFT_HANDED);
+    }
+
     private String shownTarget() {
         return screen.tagged(TestTags.SETTING_VALUE).text();
     }
 
     private TimePickerDialog openTheTarget() {
+        readTheDialog();
         setting().click();
         readTheDialog();
         final TimePickerDialog dialog = timePicker(screen);
