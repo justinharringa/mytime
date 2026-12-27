@@ -39,7 +39,7 @@
     <string name="checkInNotSavedOnDayMessage">The check-in at %1$s on %2$s could not be saved.</string>
     <!-- In place of the list while there is no check-in. "Check In" is the button's label. -->
     <string name="noCheckInsYet">No check-ins yet. Tap Check In when you start, and again when you stop.</string>
-    <!-- After a tap on a day in the list, which does nothing by itself -->
+    <!-- After a tap on a day in the list that is not missing a check-in: nothing else comes of it -->
     <string name="howToDeleteHint">To delete a check-in, press and hold its day</string>
     <string name="checkInListDescription">List of check-in times grouped by date</string>
 
@@ -184,6 +184,7 @@
     <string name="helpAnotherDay">A custom time also shows its day. Tap the day to switch between today, yesterday and tomorrow.</string>
     <string name="helpMissingTitle">A day that is missing a check-in</string>
     <string name="helpMissing">A day that has ended while you were still checked in says Missing Check In. Tap the day, set the time, and tap OK. Then tap Check In to save it.</string>
+    <string name="helpMidnight">Each day is added up by itself. If you work past midnight, add a check-in at the end of the first day and one at the start of the next.</string>
     <string name="helpDeleting">Press and hold the day in the list. My Time asks before it deletes anything, and a delete cannot be undone. With TalkBack, Delete a check-in is also one of the day\'s actions.</string>
     <string name="helpFilesTitle">A backup, or a new phone</string>
     <string name="helpFiles">In the menu, Export check-ins saves them all to a file, and Import check-ins adds the ones in a file to those you have. Importing never changes or deletes a check-in.</string>

@@ -194,7 +194,7 @@ public class DayTest {
     public void theDateIsWrittenAsThePhonesLanguageHasIt() {
         for (String[] expected : new String[][] {
                 {"en-rUS", "01/05/26"}, {"en-rGB", "05/01/26"}, {"de-rDE", "05.01.26"}, {"fr-rFR", "05/01/26"},
-                {"ja-rJP", "26/01/05"}}) {
+                {"ja-rJP", "26/01/05"}, {"ar-rEG", "05/01/26"}, {"iw-rIL", "05.01.26"}}) {
             RuntimeEnvironment.setQualifiers(expected[0]);
             assertEquals(expected[0], expected[1], dayOf(PAST_DAY.atTime(9, 0)).getDateText());
         }

@@ -24,6 +24,7 @@ import com.harringa.mytime.testing.CheckIns;
 import com.harringa.mytime.testing.Node;
 import com.harringa.mytime.testing.ResetCheckInContentProviderRule;
 import com.harringa.mytime.testing.Screen;
+import com.harringa.mytime.testing.SystemInsets;
 import com.harringa.mytime.testing.TimePickerDialog;
 import com.harringa.mytime.ui.TestTags;
 
@@ -137,6 +138,48 @@ public class SettingsActivityTest {
             assertEquals("07", dialog.hourField().typed());
             dialog.ok();
             assertEquals("7 hours 30 minutes", shownTarget());
+        }
+    }
+
+    // OK would save the length from before, and not the one that is shown
+    @Test
+    public void whatIsNoLengthOfTimeCannotBeSetAfterARotationEither() {
+        try (ActivityScenario<SettingsActivity> scenario = ActivityScenario.launch(SettingsActivity.class)) {
+            openTheTarget().typeMinute("75");
+            scenario.recreate();
+            readTheDialog();
+            assertFalse(timePicker(screen).okButton().isEnabled());
+
+            timePicker(screen).set(7, 45);
+            scenario.recreate();
+            readTheDialog();
+            timePicker(screen).ok();
+            assertEquals("7 hours 45 minutes", shownTarget());
+
+            openTheTarget().typeHour("36");
+            scenario.recreate();
+            readTheDialog();
+            assertFalse(timePicker(screen).okButton().isEnabled());
+        }
+    }
+
+    @Test
+    public void aTapBesideTheDialogDoesNotThrowAwayWhatIsTyped() {
+        try (ActivityScenario<SettingsActivity> scenario = ActivityScenario.launch(SettingsActivity.class)) {
+            assertFalse(openTheTarget().goesOnATapBeside());
+        }
+    }
+
+    @Test
+    @Config(sdk = 36, qualifiers = "w360dp-h640dp-mdpi")
+    public void theDialogStaysAboveTheKeyboard() {
+        try (ActivityScenario<SettingsActivity> scenario = ActivityScenario.launch(SettingsActivity.class)) {
+            final TimePickerDialog dialog = openTheTarget();
+            assertTrue(dialog.okButton().bounds()[3] > 640 - 300);
+            SystemInsets.give(dialog.window(), 24, 48, 0, 300);
+            readTheDialog();
+            assertTrue(dialog.okButton().bounds()[3] <= 640 - 300);
+            assertTrue(dialog.minuteField().bounds()[1] >= 24);
         }
     }
 

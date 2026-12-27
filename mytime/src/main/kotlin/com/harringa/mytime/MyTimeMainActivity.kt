@@ -368,9 +368,15 @@ class MyTimeMainActivity : ComponentActivity() {
         if (shownOutcome != null || deleteQuestion != null || customTime != null) {
             return
         }
-        // One at a time: Android shows toasts one after the other, for as long as that takes
-        hint?.cancel()
+        takeTheHintAway()
         hint = Toast.makeText(this, R.string.howToDeleteHint, Toast.LENGTH_SHORT).also(Toast::show)
+    }
+
+    // Android shows toasts one after the other, for as long as that takes: what comes next must
+    // not wait for the hint, nor have it on top
+    private fun takeTheHintAway() {
+        hint?.cancel()
+        hint = null
     }
 
     private fun askWhetherToDelete(checkIn: ListedCheckIn) {
@@ -387,6 +393,7 @@ class MyTimeMainActivity : ComponentActivity() {
     // and the new activity does not ask again: it is one the user repeats if they still mean
     // it.
     private fun ask(question: DeleteQuestion) {
+        takeTheHintAway()
         deleteQuestion = question
         messagesWaitFor = question
     }
@@ -411,6 +418,7 @@ class MyTimeMainActivity : ComponentActivity() {
         if (shownOutcome != null || deleteQuestion != null || customTime != null) {
             return
         }
+        takeTheHintAway()
         customTime = picker(ZonedDateTime.now(), DateFormat.is24HourFormat(this))
         messagesWaitFor = customTime
     }
@@ -500,6 +508,7 @@ class MyTimeMainActivity : ComponentActivity() {
         // Cancelled with the activity, so nothing below touches a destroyed activity
         lifecycleScope.launch {
             if (saved.await() == false) {
+                takeTheHintAway()
                 Toast.makeText(
                     this@MyTimeMainActivity,
                     duplicateMessage(newTime.toLocalDateTime()),

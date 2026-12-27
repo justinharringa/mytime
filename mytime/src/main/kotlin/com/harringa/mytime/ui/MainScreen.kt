@@ -238,7 +238,7 @@ fun MainScreen(
     ) { padding ->
         if (checkIns != null) {
             DayList(
-                checkIns, dailyTarget, now.toLocalDate(), padding, ignoresTaps, onAddTo, onNothingToAdd, onDeleteFrom,
+                checkIns, dailyTarget, now, padding, ignoresTaps, onAddTo, onNothingToAdd, onDeleteFrom,
             )
             if (checkIns.days.isEmpty()) {
                 NoCheckInsYet(Modifier.padding(padding))
@@ -330,7 +330,7 @@ private fun NoCheckInsYet(modifier: Modifier) {
 private fun DayList(
     checkIns: CheckInList,
     dailyTarget: Duration,
-    today: LocalDate,
+    now: ZonedDateTime,
     padding: PaddingValues,
     ignoresTaps: () -> Boolean,
     onAddTo: (LocalDate) -> Unit,
@@ -395,9 +395,14 @@ private fun DayList(
         // deleted around it. So TalkBack stays on the day it was reading, and a finger that
         // is held on a row while the list changes is still on that day, or on none.
         itemsIndexed(checkIns.days, key = { row, _ -> checkIns.dates[row].toEpochDay() }) { row, checkInsOfTheDay ->
-            // Again when the list has been read again: today's total counts up to now. And when
-            // midnight has passed: what was open yesterday is missing then.
-            val day = remember(checkIns, checkInsOfTheDay, dailyTarget, resources, today) { dayOf(row, resources) }
+            // Again when the list has been read again. And today's with every minute, as its total
+            // counts up to now, and all when midnight has passed: what was open yesterday is
+            // missing then.
+            val today = now.toLocalDate()
+            val minute = now.takeIf { checkIns.dates[row] == today }
+            val day = remember(checkIns, checkInsOfTheDay, dailyTarget, resources, today, minute) {
+                dayOf(row, resources)
+            }
             DayRow(
                 day,
                 chosenByKeys = showsItsRow && row == rowForKeys,

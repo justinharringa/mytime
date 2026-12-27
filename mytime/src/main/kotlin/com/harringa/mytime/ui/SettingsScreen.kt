@@ -14,13 +14,14 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimeInput
 import androidx.compose.material3.TimePickerDialog
+import androidx.compose.material3.TimePickerState
 import androidx.compose.material3.isInputValid
-import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -112,15 +113,28 @@ private fun Setting(title: String, value: String, explanation: String, onChange:
     }
 }
 
+private fun lengthOf(hours: Int, minutes: Int) =
+    TimePickerState(initialHour = hours, initialMinute = minutes, is24Hour = true)
+
+// Not rememberTimePickerState(), which forgets what is typed if that is no length ("75"). The fields
+// bring their text back by themselves, and OK must know as well that it cannot be set.
+private val LengthSaver = listSaver<TimePickerState, Int>(
+    save = { listOf(it.hour, it.minute, it.hourInput, it.minuteInput) },
+    restore = { (hours, minutes, typedHours, typedMinutes) ->
+        lengthOf(hours, minutes).apply {
+            hourInput = typedHours
+            minuteInput = typedMinutes
+        }
+    },
+)
+
 // Hours and minutes, which many a working day has: 7 hours 36 minutes. The two fields that a time is
 // typed in with Custom, without the dial: this is a length of time, and a dial would show a time of day.
 @Composable
 private fun DailyTargetDialog(target: Duration, onSet: (Duration) -> Unit, onClose: () -> Unit) {
-    val state = rememberTimePickerState(
-        initialHour = target.toHours().toInt(),
-        initialMinute = (target.toMinutes() % 60).toInt(),
-        is24Hour = true,
-    )
+    val state = rememberSaveable(saver = LengthSaver) {
+        lengthOf(target.toHours().toInt(), (target.toMinutes() % 60).toInt())
+    }
     val openedAt = remember { SystemClock.uptimeMillis() }
     val buttonsBesideTheFields = roomForADialog().isLowButWide()
     val cancel = @Composable {

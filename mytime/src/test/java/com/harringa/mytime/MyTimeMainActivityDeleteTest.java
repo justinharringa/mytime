@@ -1,5 +1,6 @@
 package com.harringa.mytime;
 
+import static com.harringa.mytime.testing.TimePickerDialogKt.timePicker;
 import static com.harringa.mytime.testing.Waits.waitUntil;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -14,6 +15,7 @@ import android.content.Context;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.view.ViewConfiguration;
+import android.widget.Toast;
 
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat;
 import androidx.lifecycle.Lifecycle;
@@ -213,6 +215,60 @@ public class MyTimeMainActivityDeleteTest {
             screen.row("01/06/26").click();
             readTheDialog();
 
+            assertEquals(0, ShadowToast.shownToastCount());
+        }
+    }
+
+    // Android would show the next toast after it, and has a toast on top of a question
+    @Test
+    public void theHintGoesWhenSomethingElseIsShown() {
+        save(DAY.atTime(9, 0), DAY.atTime(17, 0), DAY.plusDays(1).atTime(9, 0));
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            waitForListRows(2);
+            assertTheHintGoesWith(() -> screen.row(MONDAY).click());
+            assertTheHintGoesWith(() -> {
+                screen.row(MONDAY).longPress();
+                showingDialog().button("Cancel").click();
+            });
+            assertTheHintGoesWith(() -> {
+                screen.button("Custom").click();
+                readTheDialog();
+                timePicker(screen).cancel();
+            });
+            assertTheHintGoesWith(() -> {
+                screen.row("01/06/26").click();
+                readTheDialog();
+                timePicker(screen).set(9, 0);
+                timePicker(screen).ok();
+                readTheDialog();
+                screen.button("Check In").click();
+                waitUntil("the message", () -> String.valueOf(ShadowToast.getTextOfLatestToast())
+                        .startsWith("Already checked in"));
+            });
+        }
+    }
+
+    private void assertTheHintGoesWith(Runnable next) {
+        readTheDialog();
+        screen.row(MONDAY).click();
+        assertEquals(HOW_TO_DELETE, ShadowToast.getTextOfLatestToast());
+        final Toast hint = ShadowToast.getLatestToast();
+        assertFalse(shadowOf(hint).isCancelled());
+        next.run();
+        assertTrue(shadowOf(hint).isCancelled());
+    }
+
+    // The finger can be on the day when an export ends
+    @Test
+    public void aTapSaysNothingUnderAMessageThatHasOpenedSince() {
+        save(DAY.atTime(9, 0), DAY.atTime(17, 0));
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            waitForListRows(1);
+            final Node row = screen.row(MONDAY);
+            row.fingerDown();
+            outcomes().add(TransferOutcome.ExportFailed.INSTANCE);
+            waitUntil("the message", () -> screen.latestMessage() != null);
+            row.fingerUp();
             assertEquals(0, ShadowToast.shownToastCount());
         }
     }
