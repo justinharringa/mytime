@@ -14,3 +14,4 @@
 # Never text, whatever their content looks like.
 *.jar binary
 *.png binary
+*.db binary

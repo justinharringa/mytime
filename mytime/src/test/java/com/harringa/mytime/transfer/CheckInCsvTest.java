@@ -1,9 +1,12 @@
 package com.harringa.mytime.transfer;
 
+import static com.harringa.mytime.testing.CheckIns.withoutZone;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
+
+import com.harringa.mytime.repository.CheckIn;
 
 import org.junit.Test;
 
@@ -23,10 +26,14 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.Random;
+import java.util.TimeZone;
 
 public class CheckInCsvTest {
 
+    // Of version 1, which older versions of the app write
     private static final String HEADER = "mytime-check-ins-v1";
+
+    private static final String HEADER_V2 = "mytime-check-ins-v2,zone,day,list";
 
     // The last line of a file, up to the number of check-ins in it
     private static final String END = "mytime-check-ins-end-";
@@ -42,7 +49,7 @@ public class CheckInCsvTest {
     @Test
     public void writesTheHeaderThenOneLinePerCheckInInTheOrderGiven() throws IOException {
         assertEquals(
-                HEADER + "\r\n2026-01-05T17:00-05:00\r\n2026-01-05T09:00-05:00\r\nmytime-check-ins-end-2\r\n",
+                HEADER_V2 + "\r\n2026-01-05T17:00-05:00,,,\r\n2026-01-05T09:00-05:00,,,\r\nmytime-check-ins-end-2,,,\r\n",
                 written(Arrays.asList(FIVE_PM, NINE_AM)));
     }
 
@@ -50,7 +57,7 @@ public class CheckInCsvTest {
     @Test
     public void writesEachCheckInWithTheOffsetItsLocalTimeHad() throws IOException {
         assertEquals(
-                HEADER + "\r\n2026-01-05T09:00-05:00\r\n2026-07-06T09:00-04:00\r\n" + END + "2\r\n",
+                HEADER_V2 + "\r\n2026-01-05T09:00-05:00,,,\r\n2026-07-06T09:00-04:00,,,\r\n" + END + "2,,,\r\n",
                 written(Arrays.asList(NINE_AM, LocalDateTime.of(2026, 7, 6, 9, 0))));
     }
 
@@ -58,13 +65,13 @@ public class CheckInCsvTest {
     public void writesTheLocalTimeOfTheZoneItIsGiven() throws IOException {
         final List<Instant> checkIns = Collections.singletonList(Instant.parse("2026-01-05T14:00:00Z"));
 
-        final String end = END + "1\r\n";
-        assertEquals(HEADER + "\r\n2026-01-05T09:00-05:00\r\n" + end, written(checkIns, NEW_YORK));
-        assertEquals(HEADER + "\r\n2026-01-05T14:00Z\r\n" + end, written(checkIns, ZoneOffset.UTC));
+        final String end = END + "1,,,\r\n";
+        assertEquals(HEADER_V2 + "\r\n2026-01-05T09:00-05:00,,,\r\n" + end, written(checkIns, NEW_YORK));
+        assertEquals(HEADER_V2 + "\r\n2026-01-05T14:00Z,,,\r\n" + end, written(checkIns, ZoneOffset.UTC));
         assertEquals(
-                HEADER + "\r\n2026-01-05T19:30+05:30\r\n" + end, written(checkIns, ZoneId.of("Asia/Kolkata")));
+                HEADER_V2 + "\r\n2026-01-05T19:30+05:30,,,\r\n" + end, written(checkIns, ZoneId.of("Asia/Kolkata")));
         assertEquals(
-                HEADER + "\r\n2026-01-06T03:00+13:00\r\n" + end,
+                HEADER_V2 + "\r\n2026-01-06T03:00+13:00,,,\r\n" + end,
                 written(checkIns, ZoneId.of("Pacific/Auckland")));
     }
 
@@ -76,19 +83,19 @@ public class CheckInCsvTest {
 
         final String file = written(Arrays.asList(first, second), NEW_YORK);
 
-        assertEquals(HEADER + "\r\n2025-11-02T01:30-04:00\r\n2025-11-02T01:30-05:00\r\n" + END + "2\r\n", file);
-        assertEquals(new CsvContents.CheckIns(Arrays.asList(first, second)), read(file));
+        assertEquals(HEADER_V2 + "\r\n2025-11-02T01:30-04:00,,,\r\n2025-11-02T01:30-05:00,,,\r\n" + END + "2,,,\r\n", file);
+        assertEquals(new CsvContents.CheckIns(withoutZone(Arrays.asList(first, second))), read(file));
     }
 
     // Older versions of the app saved seconds, and milliseconds with them
     @Test
     public void writesSecondsAndMillisecondsOnlyWhereACheckInHasThem() throws IOException {
         assertEquals(
-                HEADER
-                        + "\r\n2026-01-05T09:00-05:00"
-                        + "\r\n2026-01-05T09:00:30-05:00"
-                        + "\r\n2026-01-05T09:00:30.123-05:00"
-                        + "\r\n" + END + "3\r\n",
+                HEADER_V2
+                        + "\r\n2026-01-05T09:00-05:00,,,"
+                        + "\r\n2026-01-05T09:00:30-05:00,,,"
+                        + "\r\n2026-01-05T09:00:30.123-05:00,,,"
+                        + "\r\n" + END + "3,,,\r\n",
                 written(Arrays.asList(
                         NINE_AM, NINE_AM.withSecond(30), NINE_AM.withSecond(30).withNano(123_000_000))));
     }
@@ -96,20 +103,21 @@ public class CheckInCsvTest {
     // Still a whole file, which says that it holds nothing
     @Test
     public void writesTheHeaderAndTheEndWhenThereAreNoCheckIns() throws IOException {
-        assertEquals(HEADER + "\r\n" + END + "0\r\n", written(Collections.emptyList(), NEW_YORK));
+        assertEquals(HEADER_V2 + "\r\n" + END + "0,,,\r\n", written(Collections.emptyList(), NEW_YORK));
     }
 
     @Test
     public void theLastLineSaysHowManyCheckInsTheFileHolds() throws IOException {
         final String file = written(minutesFrom(1234), NEW_YORK);
 
-        assertTrue(file.endsWith("\r\n" + END + "1234\r\n"));
+        assertTrue(file.endsWith("\r\n" + END + "1234,,,\r\n"));
         assertEquals(END, CheckInCsv.END);
     }
 
     @Test
     public void theHeaderNamesTheFormatAndItsVersion() {
-        assertEquals(HEADER, CheckInCsv.HEADER);
+        assertEquals(HEADER_V2, CheckInCsv.HEADER);
+        assertEquals(HEADER, CheckInCsv.HEADER_V1);
     }
 
     // ---- Reading what was written ----
@@ -147,7 +155,7 @@ public class CheckInCsvTest {
     public void aTimeWithAnOffsetIsTheSameMomentInEveryZone() throws IOException {
         final String file = HEADER + "\r\n2026-01-05T09:00-05:00\r\n" + END + "1\r\n";
         final CsvContents nineInNewYork =
-                new CsvContents.CheckIns(Collections.singletonList(Instant.parse("2026-01-05T14:00:00Z")));
+                new CsvContents.CheckIns(withoutZone(Collections.singletonList(Instant.parse("2026-01-05T14:00:00Z"))));
 
         assertEquals(nineInNewYork, read(file, NEW_YORK));
         assertEquals(nineInNewYork, read(file, ZoneId.of("America/Los_Angeles")));
@@ -160,8 +168,8 @@ public class CheckInCsvTest {
         final Instant twoPmUtc = Instant.parse("2026-01-05T14:00:00Z");
 
         assertEquals(
-                new CsvContents.CheckIns(Arrays.asList(
-                        twoPmUtc, twoPmUtc, twoPmUtc, twoPmUtc, twoPmUtc, twoPmUtc.plusSeconds(30), twoPmUtc)),
+                new CsvContents.CheckIns(withoutZone(Arrays.asList(
+                        twoPmUtc, twoPmUtc, twoPmUtc, twoPmUtc, twoPmUtc, twoPmUtc.plusSeconds(30), twoPmUtc))),
                 read(HEADER + "\n"
                         + "2026-01-05T14:00Z\n"
                         + "2026-01-05T14:00+00:00\n"
@@ -180,12 +188,12 @@ public class CheckInCsvTest {
         final String file = HEADER + "\r\n2026-01-05T09:00\r\n2026-07-06T09:00\r\n" + END + "2\r\n";
 
         assertEquals(
-                new CsvContents.CheckIns(Arrays.asList(
-                        Instant.parse("2026-01-05T14:00:00Z"), Instant.parse("2026-07-06T13:00:00Z"))),
+                new CsvContents.CheckIns(withoutZone(Arrays.asList(
+                        Instant.parse("2026-01-05T14:00:00Z"), Instant.parse("2026-07-06T13:00:00Z")))),
                 read(file, NEW_YORK));
         assertEquals(
-                new CsvContents.CheckIns(Arrays.asList(
-                        Instant.parse("2026-01-05T09:00:00Z"), Instant.parse("2026-07-06T09:00:00Z"))),
+                new CsvContents.CheckIns(withoutZone(Arrays.asList(
+                        Instant.parse("2026-01-05T09:00:00Z"), Instant.parse("2026-07-06T09:00:00Z")))),
                 read(file, ZoneOffset.UTC));
     }
 
@@ -194,8 +202,178 @@ public class CheckInCsvTest {
     @Test
     public void aLocalTimeTheClocksSkipIsMovedOnAsACheckInInTheAppIs() throws IOException {
         assertEquals(
-                new CsvContents.CheckIns(Collections.singletonList(Instant.parse("2026-03-08T07:30:00Z"))),
+                new CsvContents.CheckIns(withoutZone(Collections.singletonList(Instant.parse("2026-03-08T07:30:00Z")))),
                 read(HEADER + "\r\n2026-03-08T02:30\r\n" + END + "1\r\n", NEW_YORK));
+    }
+
+    // ---- The time zone ----
+
+    @Test
+    public void writesTheZoneOfACheckInAndTheTimeItWasThere() throws IOException {
+        final String file = writtenWithZones(List.of(
+                new CheckIn(Instant.parse("2026-01-05T14:00:00Z"), "America/New_York"),
+                new CheckIn(Instant.parse("2026-01-05T22:30:00Z"), "Europe/London"),
+                new CheckIn(Instant.parse("2026-01-06T14:00:00Z"), null)), ZoneId.of("Asia/Tokyo"));
+
+        assertEquals(HEADER_V2
+                + "\r\n2026-01-05T09:00-05:00,America/New_York,,"
+                + "\r\n2026-01-05T22:30Z,Europe/London,,"
+                + "\r\n2026-01-06T23:00+09:00,,,"
+                + "\r\n" + END + "3,,,\r\n", file);
+    }
+
+    // On a phone that has never heard of the zone, the time is the phone's, and the zone stays
+    @Test
+    public void keepsAZoneThatThePhoneDoesNotKnow() throws IOException {
+        final CheckIn onMars = new CheckIn(Instant.parse("2026-01-05T14:00:00Z"), "Mars/Olympus_Mons");
+
+        final String file = writtenWithZones(List.of(onMars), NEW_YORK);
+
+        assertEquals(HEADER_V2 + "\r\n2026-01-05T09:00-05:00,Mars/Olympus_Mons,,\r\n" + END + "1,,,\r\n", file);
+        assertEquals(new CsvContents.CheckIns(List.of(onMars)), read(file));
+    }
+
+    // Every zone that a phone can be in, one that is no more than an offset too
+    @Test
+    public void readsBackEveryZone() throws IOException {
+        final List<CheckIn> checkIns = new ArrayList<>();
+        final List<String> zones = new ArrayList<>(ZoneId.getAvailableZoneIds());
+        zones.addAll(List.of("GMT+05:30", "UTC-08:00", "+05:30", "-03:00", "Z", "GMT+00:19:32"));
+        for (String zone : zones) {
+            checkIns.add(new CheckIn(Instant.parse("2026-01-05T14:00:00Z"), zone));
+        }
+        for (String zone : TimeZone.getAvailableIDs()) {
+            checkIns.add(new CheckIn(Instant.parse("2026-07-05T14:00:00Z"), TimeZone.getTimeZone(zone).toZoneId().getId()));
+        }
+
+        assertEquals(new CsvContents.CheckIns(checkIns), read(writtenWithZones(checkIns, NEW_YORK), ZoneOffset.UTC));
+    }
+
+    @Test
+    public void theTwoHalfPastOnesHaveTheSameZoneAndStayApart() throws IOException {
+        final List<CheckIn> checkIns = List.of(
+                new CheckIn(Instant.parse("2025-11-02T05:30:00Z"), "America/New_York"),
+                new CheckIn(Instant.parse("2025-11-02T06:30:00Z"), "America/New_York"));
+
+        final String file = writtenWithZones(checkIns, ZoneOffset.UTC);
+
+        assertTrue(file, file.contains("\r\n2025-11-02T01:30-04:00,America/New_York,,\r\n2025-11-02T01:30-05:00,America/New_York,,\r\n"));
+        assertEquals(new CsvContents.CheckIns(checkIns), read(file));
+    }
+
+    // The offset says when it was, whatever zone is named: the rules of a zone change, and not on
+    // every phone at once
+    @Test
+    public void theOffsetCountsWhereItIsNotTheOneOfTheZone() throws IOException {
+        assertEquals(
+                new CsvContents.CheckIns(List.of(new CheckIn(Instant.parse("2026-01-05T14:00:00Z"), "Europe/London"))),
+                read(v2("2026-01-05T09:00-05:00,Europe/London,,")));
+    }
+
+    // Written by hand
+    @Test
+    public void aTimeWithoutAnOffsetIsALocalTimeInTheZoneOnTheLine() throws IOException {
+        assertEquals(
+                new CsvContents.CheckIns(List.of(
+                        new CheckIn(Instant.parse("2026-01-05T09:00:00Z"), "Europe/London"),
+                        new CheckIn(Instant.parse("2026-01-05T14:00:00Z"), null))),
+                read(v2("2026-01-05T09:00,Europe/London,,", "2026-01-05T09:00,,,")));
+        // Which moment that is, nobody can tell here
+        assertEquals(
+                new CsvProblem.NotACheckIn(2, "2026-01-05T09:00,Mars/Olympus_Mons,,", true),
+                read(v2("2026-01-05T09:00,Mars/Olympus_Mons,,")));
+    }
+
+    @Test
+    public void acceptsWhatASpreadsheetDoesToTheColumns() throws IOException {
+        final CsvContents expected = new CsvContents.CheckIns(List.of(
+                new CheckIn(Instant.parse("2026-01-05T14:00:00Z"), "America/New_York"),
+                new CheckIn(Instant.parse("2026-01-05T22:00:00Z"), null)));
+
+        // Every value in quotes
+        assertEquals(expected, read("\uFEFF\"mytime-check-ins-v2\",\"zone\",\"day\",\"list\"\n"
+                + "\"2026-01-05T09:00:00-05:00\",\"America/New_York\",\"\",\"\"\n"
+                + "\"2026-01-05T17:00-05:00\",\"\",,\n"
+                + "\"" + END + "2\",\"\",\"\",\"\"\n"));
+        // Every line in quotes, where the comma is not what is between columns
+        assertEquals(expected, read("\"" + HEADER_V2 + "\"\n"
+                + "\"2026-01-05T09:00-05:00,America/New_York,,\"\n"
+                + "\"2026-01-05T17:00-05:00,,,\"\n"
+                + "\"" + END + "2,,,\"\n"));
+        // Spaces around values, and a blank line
+        assertEquals(expected, read(" mytime-check-ins-v2 , zone,day ,\"list\" \n"
+                + "2026-01-05T09:00-05:00 , America/New_York , , \n\n"
+                + "\t2026-01-05T17:00-05:00,,,\n" + END + "2 , ,,\n"));
+    }
+
+    @Test
+    public void aLineWithoutFourValuesOrWithAZoneThatIsNoneIsNotACheckIn() throws IOException {
+        for (String line : List.of(
+                "2026-01-05T09:00-05:00",
+                "2026-01-05T09:00-05:00,America/New_York",
+                "2026-01-05T09:00-05:00,America/New_York,",
+                "2026-01-05T09:00-05:00,America/New_York,,,",
+                "2026-01-05T09:00-05:00;America/New_York;;",
+                "2026-01-05T09:00-05:00,New York,,",
+                "2026-01-05T09:00-05:00,=1+1,,",
+                "2026-01-05T09:00-05:00,\"America/New_York,,",
+                "2026-01-05T09:00-05:00,America/\"New_York\",,",
+                "2026-01-05T09:00-05:00,\"America\"/New_York,,",
+                "2026-01-05T09:00-05:00,America/New_York,yesterday,",
+                "2026-01-05T09:00-05:00,America/New_York,2026-02-30,",
+                "lunch,America/New_York,,",
+                ",America/New_York,,",
+                ",,,",
+                END + "0",
+                END + "0,,",
+                END + "0,,,,",
+                END + "0,America/New_York,,")) {
+            assertEquals(line, new CsvProblem.NotACheckIn(2, line, true), read(HEADER_V2 + "\n" + line + "\n"));
+        }
+    }
+
+    // It is one of 1.5 or before with a line put into it, or a line of one put into a later file
+    @Test
+    public void theLinesOfTheTwoVersionsDoNotMix() throws IOException {
+        assertEquals(
+                new CsvProblem.NotACheckIn(2, "2026-01-05T09:00-05:00,,,"),
+                read(HEADER + "\n2026-01-05T09:00-05:00,,,\n" + END + "1\n"));
+        assertEquals(new CsvProblem.NotACheckIn(3, END + "1", true), read(HEADER_V2 + "\n2026-01-05T09:00-05:00,,,\n" + END + "1\n"));
+    }
+
+    @Test
+    public void theHeaderOfVersion2WithOtherColumnsIsNotAnExport() throws IOException {
+        for (String header : List.of(
+                "mytime-check-ins-v2", "mytime-check-ins-v2,zone", "mytime-check-ins-v2,zone,list,day",
+                "mytime-check-ins-v2,zone,day,list,note", "mytime-check-ins-v2;zone;day;list")) {
+            assertEquals(header, new CsvProblem.NotAnExport(1), read(header + "\n" + END + "0,,,\n"));
+        }
+    }
+
+    // ---- Files of a later version, in the same format ----
+
+    // A shift that went on through midnight, and a list of its own. This version has neither, and
+    // would add them up to something else.
+    @Test
+    public void aDayOrAListIsForALaterVersionToRead() throws IOException {
+        for (String line : List.of(
+                "2026-01-06T06:00-05:00,America/New_York,2026-01-05,",
+                "2026-01-06T06:00-05:00,,2026-01-05,",
+                "2026-01-06T06:00-05:00,America/New_York,,Guitar",
+                "2026-01-06T06:00-05:00,America/New_York,2026-01-05,\"Guitar, \"\"slow\"\"\"")) {
+            assertEquals(line, new CsvProblem.NewerValue(3), read(v2("2026-01-05T09:00-05:00,,,", line)));
+        }
+    }
+
+    /** A whole file of version 2 with these lines between its first line and its last. */
+    private static String v2(String... lines) {
+        return HEADER_V2 + "\r\n" + String.join("\r\n", lines) + "\r\n" + END + lines.length + ",,,\r\n";
+    }
+
+    private static String writtenWithZones(List<CheckIn> checkIns, ZoneId zone) throws IOException {
+        final ByteArrayOutputStream out = new ByteArrayOutputStream();
+        CheckInCsv.write(checkIns, zone, out);
+        return new String(out.toByteArray(), StandardCharsets.UTF_8);
     }
 
     // ---- What other programs do to a text file ----
@@ -323,14 +501,14 @@ public class CheckInCsvTest {
 
     @Test
     public void aLaterFormatVersionIsReportedWithItsNumber() throws IOException {
-        assertEquals(new CsvProblem.NewerFormat("2"), read("mytime-check-ins-v2\n2026-01-05T09:00\n"));
+        assertEquals(new CsvProblem.NewerFormat("3"), read("mytime-check-ins-v3\n2026-01-05T09:00\n"));
         assertEquals(new CsvProblem.NewerFormat("12"), read("\uFEFF\"mytime-check-ins-v12\"\r\n"));
     }
 
     // A later version may well add columns
     @Test
     public void aLaterFormatVersionIsRecognisedWithMoreColumns() throws IOException {
-        assertEquals(new CsvProblem.NewerFormat("2"), read("mytime-check-ins-v2,note\n2026-01-05T09:00,lunch\n"));
+        assertEquals(new CsvProblem.NewerFormat("4"), read("mytime-check-ins-v4,note\n2026-01-05T09:00,lunch\n"));
         assertEquals(new CsvProblem.NewerFormat("3"), read("\"mytime-check-ins-v3\" , \"note\"\n"));
     }
 
@@ -481,9 +659,9 @@ public class CheckInCsvTest {
     @Test
     public void momentsNoTimeZoneWritesWithAFourDigitYearAreNotCheckIns() throws IOException {
         assertEquals(
-                new CsvContents.CheckIns(Arrays.asList(
+                new CsvContents.CheckIns(withoutZone(Arrays.asList(
                         Instant.parse("0001-01-02T00:00:00Z"), Instant.parse("9999-12-30T23:59:59.999Z"),
-                        Instant.parse("0001-01-02T00:00:00Z"), Instant.parse("9999-12-30T23:59:00Z"))),
+                        Instant.parse("0001-01-02T00:00:00Z"), Instant.parse("9999-12-30T23:59:00Z")))),
                 read(HEADER + "\n"
                         + "0001-01-02T00:00Z\n"
                         + "9999-12-30T23:59:59.999Z\n"
@@ -531,7 +709,7 @@ public class CheckInCsvTest {
             final String file = written(checkIns, writtenIn);
             for (ZoneId readIn : zones) {
                 assertEquals(
-                        writtenIn + " to " + readIn, new CsvContents.CheckIns(checkIns), read(file, readIn));
+                        writtenIn + " to " + readIn, new CsvContents.CheckIns(withoutZone(checkIns)), read(file, readIn));
             }
         }
     }
@@ -546,14 +724,14 @@ public class CheckInCsvTest {
         assertEquals(new CsvProblem.NotACheckIn(2, "\uFFFD\uFFFD"), read(file.toByteArray()));
     }
 
-    // A second column on any line would make a spreadsheet that saves the file add an empty
-    // one to all the others, and the file would no longer be an export
+    // As many on each as the first line has: a spreadsheet that saves the file makes them so, and
+    // the file would no longer be an export
     @Test
-    public void everyLineOfAnExportIsOneValue() throws IOException {
+    public void everyLineOfAnExportHasFourValues() throws IOException {
         final String file = written(Arrays.asList(NINE_AM.withSecond(30), FIVE_PM));
 
         for (String line : file.split("\r\n")) {
-            assertFalse(line, line.contains(","));
+            assertEquals(line, 4, line.split(",", -1).length);
             assertFalse(line, line.contains(";"));
             assertFalse(line, line.contains("\t"));
             assertFalse(line, line.contains("\""));
@@ -622,9 +800,9 @@ public class CheckInCsvTest {
         assertEquals(new CsvProblem.CutShort(3), read(twoLines + "\r\n\r\n2026-12-21T14"));
         // Whole, the same lines are an export
         assertEquals(
-                new CsvContents.CheckIns(Arrays.asList(
+                new CsvContents.CheckIns(withoutZone(Arrays.asList(
                         Instant.parse("2026-12-21T08:02:00Z"), Instant.parse("2026-12-21T20:02:00Z"),
-                        Instant.parse("2026-12-21T22:02:00Z"))),
+                        Instant.parse("2026-12-21T22:02:00Z")))),
                 read(twoLines + "2026-12-21T14:02-08:00\r\n" + END + "3\r\n"));
     }
 
@@ -709,10 +887,28 @@ public class CheckInCsvTest {
         for (ZoneId zone : Arrays.asList(
                 ZoneOffset.UTC, ZoneId.of("America/Los_Angeles"), ZoneOffset.ofHoursMinutesSeconds(0, 19, 32))) {
             final String whole = written(checkIns, zone);
-            for (int length = HEADER.length(); length < whole.length() - 2; length++) {
+            for (int length = HEADER_V2.length(); length < whole.length() - 2; length++) {
                 final CsvContents cut = read(whole.substring(0, length));
                 assertTrue(zone + " " + length + ": " + cut, cut instanceof CsvProblem.CutShort);
             }
+        }
+    }
+
+    @Test
+    public void everyCutOfAnExportWithZonesIsCutShortAfterTheLastWholeLine() throws IOException {
+        final List<CheckIn> checkIns = new ArrayList<>();
+        final List<String> zones = List.of("America/New_York", "Asia/Kolkata", "GMT+05:30", "Etc/GMT-14", "UTC", "+01:00");
+        for (int i = 0; i < 12; i++) {
+            final Instant moment = Instant.parse("2026-12-21T08:02:00Z").plusSeconds(3_600L * i + i % 3 * 30);
+            checkIns.add(new CheckIn(moment, i < zones.size() ? zones.get(i) : null));
+        }
+        final String whole = writtenWithZones(checkIns, NEW_YORK);
+        for (int length = HEADER_V2.length(); length < whole.length() - 2; length++) {
+            final String start = whole.substring(0, length);
+            // A check-in is whole once its last comma is there
+            final int lines = (int) start.lines().filter(line -> line.startsWith("mytime-check-ins-v") || line.startsWith("2026") && line.endsWith(",,")
+                    && line.split(",", -1).length == 4).count();
+            assertEquals(start, new CsvProblem.CutShort(lines), read(start));
         }
     }
 
@@ -763,7 +959,7 @@ public class CheckInCsvTest {
     public void readsAsManyCheckInsAsTheLimitAllows() throws IOException {
         final List<Instant> checkIns = minutesFrom(CheckInCsv.MAX_CHECK_INS);
 
-        assertEquals(new CsvContents.CheckIns(checkIns), read(written(checkIns, NEW_YORK)));
+        assertEquals(new CsvContents.CheckIns(withoutZone(checkIns)), read(written(checkIns, NEW_YORK)));
     }
 
     @Test
@@ -779,7 +975,7 @@ public class CheckInCsvTest {
         final List<Instant> checkIns = minutesFrom(CheckInCsv.MAX_CHECK_INS);
 
         assertEquals(
-                new CsvContents.CheckIns(checkIns), read("\n\n" + written(checkIns, NEW_YORK) + "\n\n\n"));
+                new CsvContents.CheckIns(withoutZone(checkIns)), read("\n\n" + written(checkIns, NEW_YORK) + "\n\n\n"));
     }
 
     @Test
@@ -815,12 +1011,12 @@ public class CheckInCsvTest {
         final List<Instant> oneMore = new ArrayList<>(onOneDayInNewYork);
         oneMore.add(Instant.parse("2026-01-05T14:00:00Z"));
 
-        assertEquals(new CsvContents.CheckIns(onOneDayInNewYork), read(written(onOneDayInNewYork, NEW_YORK)));
+        assertEquals(new CsvContents.CheckIns(withoutZone(onOneDayInNewYork)), read(written(onOneDayInNewYork, NEW_YORK)));
         assertEquals(
                 new CsvProblem.TooManyOnOneDay(CheckInCsv.MAX_CHECK_INS_ON_ONE_DAY + 2, LocalDate.of(2026, 1, 5)),
                 read(written(oneMore, NEW_YORK)));
         // The same file on a phone on UTC, where they are spread over two days
-        assertEquals(new CsvContents.CheckIns(oneMore), read(written(oneMore, NEW_YORK), ZoneOffset.UTC));
+        assertEquals(new CsvContents.CheckIns(withoutZone(oneMore)), read(written(oneMore, NEW_YORK), ZoneOffset.UTC));
     }
 
     @Test
@@ -908,7 +1104,7 @@ public class CheckInCsvTest {
 
     private static String written(List<Instant> checkIns, ZoneId zone) throws IOException {
         final ByteArrayOutputStream out = new ByteArrayOutputStream();
-        CheckInCsv.write(checkIns, zone, out);
+        CheckInCsv.write(withoutZone(checkIns), zone, out);
         return new String(out.toByteArray(), StandardCharsets.UTF_8);
     }
 
@@ -931,7 +1127,7 @@ public class CheckInCsvTest {
     }
 
     private static CsvContents checkIns(List<LocalDateTime> checkIns) {
-        return new CsvContents.CheckIns(inNewYork(checkIns));
+        return new CsvContents.CheckIns(withoutZone(inNewYork(checkIns)));
     }
 
     private static List<Instant> inNewYork(List<LocalDateTime> localTimes) {

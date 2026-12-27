@@ -238,16 +238,26 @@ public class TransferMessagesTest {
                 "The file is empty." + NOTHING_IMPORTED,
                 describe(new TransferOutcome.ImportRejected(CsvProblem.Empty.INSTANCE)));
         assertEquals(
-                "This is not a file exported from My Time. Line 3 should read mytime-check-ins-v1." + NOTHING_IMPORTED,
+                "This is not a file exported from My Time. Line 3 should read mytime-check-ins-v2,zone,day,list." + NOTHING_IMPORTED,
                 describe(new TransferOutcome.ImportRejected(new CsvProblem.NotAnExport(3))));
         assertEquals(
-                "This file was exported in a newer format (version 2) than this version of My Time can read."
+                "This file was exported in a newer format (version 3) than this version of My Time can read."
                         + " Update My Time, then import the file again." + NOTHING_IMPORTED,
-                describe(new TransferOutcome.ImportRejected(new CsvProblem.NewerFormat("2"))));
+                describe(new TransferOutcome.ImportRejected(new CsvProblem.NewerFormat("3"))));
         assertEquals(
                 "Line 1234 is not a check-in time: 2026-02-30T09:00. A check-in time looks like 2026-01-05T09:00-05:00."
                         + NOTHING_IMPORTED,
                 describe(new TransferOutcome.ImportRejected(new CsvProblem.NotACheckIn(1234, "2026-02-30T09:00"))));
+        // The whole line, where a file has a zone on each
+        assertEquals(
+                "Line 3 is not a check-in time: 2026-01-05T09:00-05:00,New York,,. A check-in time looks like"
+                        + " 2026-01-05T09:00-05:00,America/New_York,,." + NOTHING_IMPORTED,
+                describe(new TransferOutcome.ImportRejected(
+                        new CsvProblem.NotACheckIn(3, "2026-01-05T09:00-05:00,New York,,", true))));
+        assertEquals(
+                "Line 7 has something in it that this version of My Time cannot read yet."
+                        + " Update My Time, then import the file again." + NOTHING_IMPORTED,
+                describe(new TransferOutcome.ImportRejected(new CsvProblem.NewerValue(7))));
         assertEquals(
                 "Line 5 is too long to be a check-in time." + NOTHING_IMPORTED,
                 describe(new TransferOutcome.ImportRejected(new CsvProblem.LineTooLong(5))));

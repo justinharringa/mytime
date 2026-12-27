@@ -646,10 +646,12 @@ class MyTimeMainActivity : ComponentActivity() {
         // Locals, so the save does not hold on to the activity
         val provider = checkInContentProvider
         val outcomes = transferOutcomes
+        // The day that the button was for, also if midnight comes before the save
+        val today = now.toLocalDate()
         saveScope.launch {
             saved.complete(
                 try {
-                    val new = provider.saveAllNew(moments.map { it.toInstant() })
+                    val new = provider.saveAllNew(moments, today)
                     custom?.let { usedPicks.saveEnds(it, isSaved = new != null) }
                     // Not one that had the minute already: what is picked stays, to be put right
                     new?.zip(moments) { row, moment -> ListedCheckIn(row.id, moment) }

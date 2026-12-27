@@ -1,5 +1,6 @@
 package com.harringa.mytime;
 
+import static com.harringa.mytime.testing.CheckIns.withoutZone;
 import static com.harringa.mytime.testing.TimePickerDialogKt.openTimePicker;
 import static com.harringa.mytime.testing.TimePickerDialogKt.timePicker;
 import static com.harringa.mytime.testing.Waits.waitUntil;
@@ -310,7 +311,7 @@ public class MyTimeMainActivityDeleteTest {
     // old version of the app saved with its seconds
     @Test
     public void theQuestionNamesACheckInAsTheListShowsIt() {
-        assertEquals(1, provider.saveCheckIns(List.of(moment(DAY.atTime(9, 0, 30)))));
+        assertEquals(1, provider.saveCheckIns(withoutZone(List.of(moment(DAY.atTime(9, 0, 30))))));
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
             waitForListRows(1);
 
@@ -493,7 +494,7 @@ public class MyTimeMainActivityDeleteTest {
 
     private void deletesOnlyThePickedOneOfTwoAtTheSameTime(int picked) {
         final Instant nine = moment(DAY.atTime(9, 0));
-        assertEquals(3, provider.saveCheckIns(List.of(nine, nine, moment(DAY.atTime(17, 0)))));
+        assertEquals(3, provider.saveCheckIns(withoutZone(List.of(nine, nine, moment(DAY.atTime(17, 0))))));
         // Newest first, and of the two at 09:00 the one saved later first
         final List<SavedCheckIn> before = provider.getAllSaved();
         final SavedCheckIn firstNine = before.get(2);
@@ -520,7 +521,7 @@ public class MyTimeMainActivityDeleteTest {
     public void ofTwoTimesThatTheClockShowsTwiceTheQuestionSaysWhichItIs() {
         final Instant first = moment(LocalDateTime.of(2026, 11, 1, 1, 30));
         final Instant second = first.plusSeconds(60 * 60);
-        assertEquals(3, provider.saveCheckIns(List.of(first, second, second.plusSeconds(60 * 60))));
+        assertEquals(3, provider.saveCheckIns(withoutZone(List.of(first, second, second.plusSeconds(60 * 60)))));
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
             waitForListRows(1);
             screen.row("11/01/26").longPress();
@@ -1379,7 +1380,7 @@ public class MyTimeMainActivityDeleteTest {
                 checkIns.add(moment(DAY.plusDays(day).atTime(time)));
             }
         }
-        assertEquals(checkIns.size(), provider.saveCheckIns(checkIns));
+        assertEquals(checkIns.size(), provider.saveCheckIns(withoutZone(checkIns)));
     }
 
     private static String shownDate(LocalDate date) {

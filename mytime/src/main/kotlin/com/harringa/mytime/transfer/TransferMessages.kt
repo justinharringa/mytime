@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.res.Resources
 import androidx.annotation.StringRes
 import com.harringa.mytime.R
+import com.harringa.mytime.repository.CheckIn
 import com.harringa.mytime.view.PhoneClock
 import com.harringa.mytime.view.fullDate
 import java.time.LocalDate
@@ -119,7 +120,8 @@ private fun CsvProblem.describe(resources: Resources): String = when (this) {
         resources.getString(R.string.importNotAnExport, line.toString(), CheckInCsv.HEADER)
     is CsvProblem.NewerFormat -> resources.getString(R.string.importNewerFormat, version)
     is CsvProblem.NotACheckIn ->
-        resources.getString(R.string.importNotACheckIn, line.toString(), quoted(text), exampleCheckIn())
+        resources.getString(R.string.importNotACheckIn, line.toString(), quoted(text), exampleCheckIn(withZone))
+    is CsvProblem.NewerValue -> resources.getString(R.string.importNewerValue, line.toString())
     is CsvProblem.LineTooLong -> resources.getString(R.string.importLineTooLong, line.toString())
     CsvProblem.TooManyCheckIns -> resources.getQuantityString(
         R.plurals.importTooManyCheckIns, CheckInCsv.MAX_CHECK_INS, CheckInCsv.MAX_CHECK_INS,
@@ -138,9 +140,10 @@ private fun CsvProblem.describe(resources: Resources): String = when (this) {
     is CsvProblem.AfterTheEnd -> resources.getString(R.string.importAfterTheEnd, line.toString())
 }
 
-private fun exampleCheckIn(): String {
+private fun exampleCheckIn(withZone: Boolean): String {
     val zone = ZoneId.systemDefault()
-    return CheckInCsv.format(EXAMPLE_CHECK_IN.atZone(zone).toInstant(), zone)
+    val moment = EXAMPLE_CHECK_IN.atZone(zone).toInstant()
+    return if (withZone) CheckInCsv.format(CheckIn(moment, zone.id), zone) else CheckInCsv.time(moment, zone)
 }
 
 // The line may be anything at all: keep the message short and on one line

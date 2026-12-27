@@ -24,6 +24,7 @@ import androidx.test.core.app.ActivityScenario;
 import androidx.test.core.app.ApplicationProvider;
 
 import com.harringa.mytime.math.TimeCalculator;
+import com.harringa.mytime.repository.CheckIn;
 import com.harringa.mytime.repository.CheckInContentProvider;
 import com.harringa.mytime.testing.CheckIns;
 import com.harringa.mytime.testing.Node;
@@ -46,9 +47,11 @@ import org.robolectric.annotation.GraphicsMode;
 
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
+import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
@@ -107,6 +110,31 @@ public class MyTimeMainActivityMissingCheckInTest {
             assertEquals(missing.atTime(17, 30), provider.getAll().get(0));
             waitUntil("the total", () -> "8h 30m".equals(total(missing)));
         }
+    }
+
+    // The user was in Tokyo that day and is not now. The list shows both times on the phone's clock, and
+    // that is where the picker takes it too; what is saved with it is where that day was.
+    @Test
+    public void theTimeThatWasMissingHasTheTimeZoneOfItsDayAndACheckInForNowThatOfThePhone() {
+        final LocalDate inTokyo = missing.minusDays(1);
+        final Instant nine = inTokyo.atTime(9, 0).atZone(ZoneId.systemDefault()).toInstant();
+        assertEquals(1, provider.saveCheckIns(List.of(new CheckIn(nine, "Asia/Tokyo"))));
+        try (ActivityScenario<MyTimeMainActivity> scenario = launch(2)) {
+            final TimePickerDialog picker = tap(inTokyo);
+            picker.set(17, 30);
+            picker.ok();
+            checkIn(3);
+            waitUntil("the total", () -> "8h 30m".equals(total(inTokyo)));
+            waitUntil("the button", screen::isReadyForTheNext);
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1));
+
+            checkIn(4);
+        }
+
+        assertEquals(
+                List.of(new CheckIn(nine.plus(Duration.ofMinutes(8 * 60 + 30)), "Asia/Tokyo"), new CheckIn(nine, "Asia/Tokyo")),
+                CheckIns.allOf(provider).subList(2, 4));
+        assertEquals(ZoneId.systemDefault().getId(), CheckIns.allOf(provider).get(0).getZone());
     }
 
     // It has a plus sign, where a day at its target has a check mark
