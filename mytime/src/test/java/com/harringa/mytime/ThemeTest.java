@@ -1,17 +1,23 @@
 package com.harringa.mytime;
 
 import static com.harringa.mytime.MyTimeMainActivityTransferTest.waitForMessage;
+import static com.harringa.mytime.testing.DatePickerDialogKt.dayButton;
+import static com.harringa.mytime.testing.DatePickerDialogKt.pickDay;
 import static com.harringa.mytime.testing.TimePickerDialogKt.pickTime;
+import static com.harringa.mytime.testing.TimePickerDialogKt.timeButton;
 import static com.harringa.mytime.testing.Waits.waitUntil;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertTrue;
+import static org.robolectric.Shadows.shadowOf;
 
+import android.os.Looper;
 import android.app.Activity;
 import android.app.Application;
 import android.graphics.Color;
 import android.graphics.Paint;
+import android.graphics.Typeface;
 import android.os.Build;
 import android.provider.Settings;
 import android.util.TypedValue;
@@ -49,6 +55,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.time.Duration;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -250,7 +257,7 @@ public class ThemeTest {
             final Node title = screen.tagged(TestTags.SCREEN_TITLE);
             assertEquals((int) theme.get("onSurface"), title.textColor());
             assertEquals((int) theme.get("surface"), title.backgroundColor());
-            assertEquals((int) theme.get("primary"), screen.button("Check In").backgroundColor());
+            assertEquals((int) theme.get("primary"), screen.checkInButton().backgroundColor());
         }
         try (ActivityScenario<AboutActivity> about = ActivityScenario.launch(AboutActivity.class)) {
             final Node title = screen.tagged(TestTags.SCREEN_TITLE);
@@ -279,9 +286,9 @@ public class ThemeTest {
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
             waitForListRows(3);
             final List<Node> totals = screen.allTagged(TestTags.DAY_TOTAL);
-            assertEquals("Missing Check In", totals.get(0).text());
-            assertEquals("03h 15m", totals.get(1).text());
-            assertEquals("08h 30m", totals.get(2).text());
+            assertEquals("Missing a time", totals.get(0).text());
+            assertEquals("3h 15m", totals.get(1).text());
+            assertEquals("8h 30m", totals.get(2).text());
 
             assertEquals(theme.getTotalBelowTarget(), totals.get(0).textColor());
             assertEquals(theme.getTotalBelowTarget(), totals.get(1).textColor());
@@ -381,20 +388,31 @@ public class ThemeTest {
     private void assertEveryTextOnTheMainScreenCanBeRead() {
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
             waitForListRows(3);
-            // The title in the bar at the top, three texts in each row, what there is to pick
-            // for the check-in, its time, and the button's label
+            // The title in the bar at the top, three texts in each row, the line in the bar at the
+            // bottom, its five buttons, and the two lines on the big one
             final List<Node> texts = screen.texts();
-            assertEquals(1 + 3 * 3 + 4 + 1 + 1, texts.size());
+            assertEquals(1 + 3 * 3 + 1 + 5 + 2, texts.size());
             for (Node text : texts) {
                 assertReadable(text.text(), text.textColor(), text.backgroundColor());
             }
 
             // The menu, which opens on a surface of its own
             final List<Node> menu = screen.openMenu();
-            assertEquals(3, menu.size());
+            assertEquals(5, menu.size());
             for (Node item : menu) {
                 final Node label = item.texts().get(0);
                 assertReadable(label.text(), label.textColor(), label.backgroundColor());
+            }
+        }
+        // What is said after a check-in, on a surface of its own too
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            waitForListRows(3);
+            screen.checkInButton().click();
+            waitUntil("the check-in", () -> screen.saidOfTheCheckIn() != null);
+            final List<Node> said = new ArrayList<>(List.of(screen.saidOfTheCheckIn(), screen.button("Undo").texts().get(0)));
+            said.addAll(screen.checkInButton().texts());
+            for (Node text : said) {
+                assertReadable(text.text(), text.textColor(), text.backgroundColor());
             }
         }
     }
@@ -408,6 +426,38 @@ public class ThemeTest {
     @Config(qualifiers = "night")
     public void everyTextOnTheAboutScreenCanBeReadByNight() {
         assertEveryTextOnTheAboutScreenCanBeRead();
+    }
+
+    @Test
+    public void everyTextOnTheSettingsScreenCanBeRead() {
+        assertEveryTextOnTheSettingsScreenCanBeRead();
+    }
+
+    @Test
+    @Config(qualifiers = "night")
+    public void everyTextOnTheSettingsScreenCanBeReadByNight() {
+        assertEveryTextOnTheSettingsScreenCanBeRead();
+    }
+
+    @Test
+    public void theSwitchLooksOnOnlyWhenItIs() {
+        final int primary = Themes.ofTheApp(screen).getRoles().get("primary");
+        for (boolean on : new boolean[] {false, true}) {
+            new Preferences(application).setLeftHanded(on);
+            try (ActivityScenario<SettingsActivity> scenario = ActivityScenario.launch(SettingsActivity.class)) {
+                assertEquals(on, screen.tagged(TestTags.LEFT_HANDED).hasPixelOf(primary));
+            }
+        }
+    }
+
+    private void assertEveryTextOnTheSettingsScreenCanBeRead() {
+        try (ActivityScenario<SettingsActivity> scenario = ActivityScenario.launch(SettingsActivity.class)) {
+            final List<Node> texts = screen.texts();
+            assertEquals(1 + 3 + 2, texts.size());
+            for (Node text : texts) {
+                assertReadable(text.text(), text.textColor(), text.backgroundColor());
+            }
+        }
     }
 
     private void assertEveryTextOnTheAboutScreenCanBeRead() {
@@ -479,7 +529,7 @@ public class ThemeTest {
             final int[] title = screen.tagged(TestTags.SCREEN_TITLE).bounds();
             assertTrue("the title starts at " + title[1], title[1] >= 60);
             assertEquals(before[1] + 60, title[1]);
-            final int[] checkIn = screen.button("Check In").bounds();
+            final int[] checkIn = screen.checkInButton().bounds();
             assertTrue(checkIn[3] > checkIn[1]);
             assertTrue("the button ends at " + checkIn[3], checkIn[3] <= height - 90);
             // The rows start under the bar at the top, and the list can be scrolled until the
@@ -489,7 +539,7 @@ public class ThemeTest {
             list.scrollDownBy(1_000_000);
             final List<Node> rows = screen.allTagged(TestTags.DAY);
             final int lastRowEndsAt = rows.get(rows.size() - 1).bounds()[3];
-            assertTrue(lastRowEndsAt <= screen.tagged(TestTags.CHECK_IN_OPTIONS).bounds()[1]);
+            assertTrue(lastRowEndsAt <= dayButton(screen).bounds()[1]);
             // The list itself is between the two bars, which are as wide as the window
             assertEquals(screen.tagged(TestTags.CHECK_IN_BAR).bounds()[1], list.bounds()[3]);
             assertTrue(list.bounds()[1] >= title[3]);
@@ -535,6 +585,8 @@ public class ThemeTest {
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
             waitForListRows(3);
             final Node list = screen.tagged(TestTags.CHECK_IN_LIST);
+            // Where the keys begin depends on what came first, they or the list
+            screen.icon("More options").focus();
             assertFalse(list.hasFocus());
             assertFalse(list.hasPixelOf(primary));
             assertEquals(List.of(), screen.chosenDays());
@@ -568,7 +620,7 @@ public class ThemeTest {
         }
         final int totalOfEveryRow = Themes.ofTheApp(screen).getTotalBelowTarget();
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
-            waitUntil("the list to show its rows", () -> screen.rowCount() > 3);
+            waitUntil("the list to show its rows", () -> screen.rowCount() >= 2);
             final Node list = screen.tagged(TestTags.CHECK_IN_LIST);
             final Node bar = screen.tagged(TestTags.CHECK_IN_BAR);
             assertTrue(list.hasPixelOf(totalOfEveryRow));
@@ -650,28 +702,65 @@ public class ThemeTest {
         }
     }
 
-    // Its colour is not the only sign of the time that is picked: it has a check mark, in front
-    // of its label, and the others have none
+    // What the button says comes from what is dark: now, a time that is set, or a day and a time. What
+    // tells it from the others is not only a colour: it is dark where they are light, or the other
+    // way round, by as much as a symbol has to stand out.
     @Test
-    public void theTimeThatIsPickedHasACheckMark() {
+    public void whatIsPickedStandsOut() {
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
             waitForListRows(3);
-            for (String picked : List.of("Now", "1 minute after", "1 minute before")) {
-                screen.button(picked).click();
-                for (String option : List.of("Custom", "1 minute after", "Now", "1 minute before")) {
-                    final Node chip = screen.button(option);
-                    assertEquals(option, option.equals(picked), chip.isSelected());
-                    final int beforeTheLabel = chip.texts().get(0).bounds()[0] - chip.bounds()[0];
-                    assertEquals(option + " with " + picked + " picked: " + beforeTheLabel + " before the label",
-                            option.equals(picked), beforeTheLabel >= 18 * density() + 8 * density());
-                }
+            for (String mode : List.of("notnight", "night")) {
+                show(scenario, "en-rUS-w411dp-h891dp-port-" + mode, 1f);
+                screen.button("Now").click();
+                assertStandOut(mode, screen.button("Now"));
+                pickTime(screen, 22, 30);
+                pickDay(screen, LocalDate.now());
+                assertStandOut(mode, timeButton(screen));
+                pickDay(screen, LocalDate.now().minusDays(1));
+                assertStandOut(mode, dayButton(screen), timeButton(screen));
             }
         }
     }
 
-    // Large text, or a narrow screen, has no room for the four times to pick from in one row.
-    // They are all there, whole, on one line each and apart from each other and from Check In:
-    // a tap meant for one of them must not make a check-in.
+    private void assertStandOut(String mode, Node... picked) {
+        final Set<String> labels = new HashSet<>();
+        for (Node button : picked) {
+            labels.add(button.text());
+        }
+        final int its = picked[0].backgroundColor();
+        for (Node button : controls()) {
+            final double contrast = ColorUtils.calculateContrast(its, button.backgroundColor());
+            final String what = button.text() + " with " + labels + " picked, " + mode + ": " + contrast;
+            assertTrue(what, labels.contains(button.text()) ? contrast == 1.0 : contrast >= 3.0);
+            assertReadable(what, button.texts().get(0).textColor(), button.backgroundColor());
+        }
+    }
+
+    /** The five buttons above the big one, in their order. */
+    private List<Node> controls() {
+        return List.of(dayButton(screen), timeButton(screen),
+                screen.button("−1 min"), screen.button("Now"), screen.button("+1 min"));
+    }
+
+    // A second row is one that the list loses. The most common narrow phones are 360dp wide. With
+    // the pixels of a real phone: with fewer, each label is rounded up to a wider one.
+    @Test
+    public void whatChangesTheTimeIsInOneRowOnAPhone() {
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            for (String size : List.of("w360dp-h640dp-port-xxhdpi", "w411dp-h891dp-port-420dpi")) {
+                show(scenario, "en-rUS-" + size, 1f);
+                final Set<Integer> rows = new HashSet<>();
+                for (Node button : controls()) {
+                    rows.add(button.bounds()[1]);
+                }
+                assertEquals(size, 1, rows.size());
+            }
+        }
+    }
+
+    // Large text, or a narrow screen, has no room for the five in one row. They are all there, whole,
+    // on one line each, and apart from each other and from the big button: a tap meant for one of
+    // them must not make a check-in.
     @Test
     @Config(qualifiers = "w320dp-h470dp")
     public void theBarHasRoomForEverythingOnANarrowScreen() {
@@ -699,39 +788,47 @@ public class ThemeTest {
     }
 
     private void assertTheBarHasRoomForEverything() {
+        assertTheBarHasRoomForEverythingOnEitherSide(false);
+        new Preferences(application).setLeftHanded(true);
+        assertTheBarHasRoomForEverythingOnEitherSide(true);
+    }
+
+    private void assertTheBarHasRoomForEverythingOnEitherSide(boolean leftHanded) {
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
             waitForListRows(3);
-            for (String option : List.of("Custom", "1 minute after", "Now", "1 minute before")) {
-                // The one that is picked is the widest, as it has a check mark
-                if (option.equals("Custom")) {
-                    // Yesterday's: a date is longer than "Today"
+            for (String day : List.of("today", "another day")) {
+                if (day.equals("another day")) {
+                    // A date is longer than "Today"
                     pickTime(screen, 22, 30);
-                    screen.button(screen.tagged(TestTags.CHECK_IN_DATE).text()).click();
-                } else {
-                    screen.button(option).click();
+                    pickDay(screen, LocalDate.now().minusDays(1));
                 }
                 final int[] bar = screen.tagged(TestTags.CHECK_IN_BAR).bounds();
+                final List<Node> buttons = new ArrayList<>(controls());
+                buttons.add(screen.checkInButton());
                 final List<Node> parts = new ArrayList<>();
-                for (String label : List.of("Custom", "1 minute after", "Now", "1 minute before", "Check In")) {
-                    parts.add(screen.button(label).texts().get(0));
-                    assertEquals(label, parts.get(parts.size() - 1).text());
+                for (Node button : buttons) {
+                    final int[] at = button.bounds();
+                    // Each large enough for a finger, and nothing of one is on another
+                    assertTrue(button.text() + Arrays.toString(at),
+                            at[3] - at[1] >= 48 * density() - 1 && at[2] - at[0] >= 48 * density() - 1);
+                    for (Node other : buttons) {
+                        assertTrue(day, button == other || !overlap(at, other.bounds()));
+                    }
+                    parts.addAll(button.texts());
                 }
-                parts.add(screen.tagged(TestTags.CHECK_IN_TIME));
-                if (option.equals("Custom")) {
-                    parts.add(screen.tagged(TestTags.CHECK_IN_DATE));
-                }
+                parts.add(screen.tagged(TestTags.STATUS));
+                final float margin = 16 * density();
+                final int[] checkIn = screen.checkInButton().bounds();
+                assertEquals(margin, leftHanded ? checkIn[0] - bar[0] : bar[2] - checkIn[2], 1);
+                // And the day and the time at the other edge
+                final int[] dayAt = dayButton(screen).bounds();
+                final int[] timeAt = timeButton(screen).bounds();
+                assertEquals(margin, leftHanded ? bar[2] - timeAt[2] : dayAt[0] - bar[0], 1);
                 for (Node part : parts) {
                     final int[] at = part.bounds();
                     final String what = part.text() + " at " + Arrays.toString(at) + " in " + Arrays.toString(bar);
                     assertTrue(what, at[0] > bar[0] && at[1] > bar[1] && at[2] < bar[2] && at[3] < bar[3]);
-                    assertEquals(what, 1, part.lines());
                     assertFalse(what + " is cut off", part.isCutOff());
-                }
-                for (int i = 0; i < parts.size(); i++) {
-                    for (int j = i + 1; j < parts.size(); j++) {
-                        assertFalse(parts.get(i).text() + " is on " + parts.get(j).text(),
-                                overlap(parts.get(i).bounds(), parts.get(j).bounds()));
-                    }
                 }
             }
             // And there is still a list to see, also with a day in the bar
@@ -772,7 +869,7 @@ public class ThemeTest {
                         assertFalse(what, date.isCutOff());
                         assertFalse(what, total.isCutOff());
                         assertEquals(what, 1, total.lines());
-                        assertEquals(what, total.text().equals("08h 30m") ? 1 : 0,
+                        assertEquals(what, total.text().equals("8h 30m") ? 1 : 0,
                                 row.tagged(TestTags.TARGET_REACHED).size());
                         final int[] dateAt = date.bounds();
                         final int[] totalAt = total.bounds();
@@ -809,99 +906,56 @@ public class ThemeTest {
         }
     }
 
-    // It gets smaller where the button leaves it little room, but not smaller than the totals in
-    // the list (16sp, of 24): there the button goes under it. It never loses its AM or PM.
-    // Android makes large text grow less, so at 150% and 200% those two are closer to each other.
+    // Whatever the language makes of the time, the text size and the side it is on. The labels are on
+    // one line; what the button says may take two, on the narrowest screens. There is always a list.
     @Test
-    public void theTimeOfTheCheckInIsOnOneLineWhateverTheRoom() {
+    public void whatTheButtonSavesIsWholeWhateverTheRoom() {
+        assertItIsWholeWhateverTheRoom(false);
+    }
+
+    @Test
+    public void whatTheButtonSavesIsWholeWhateverTheRoomOnTheOtherSideAndOnAnotherDayToo() {
+        new Preferences(application).setLeftHanded(true);
+        assertItIsWholeWhateverTheRoom(true);
+    }
+
+    private void assertItIsWholeWhateverTheRoom(boolean anotherDay) {
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
             // Set while the time picker has the words that the tests know
             pickTime(screen, 22, 30);
+            if (anotherDay) {
+                pickDay(screen, LocalDate.now().minusDays(1));
+            }
             for (String language : List.of("en-rUS", "sq-rAL")) {
                 for (float scale : TEXT_SCALES) {
-                    show(scenario, language + "-w900dp-h900dp-port", scale);
-                    final float full = screen.tagged(TestTags.CHECK_IN_TIME).textWidth();
-                    final int fullHeight = screen.tagged(TestTags.CHECK_IN_TIME).height();
-                    final float smallest = scale == 1f ? 0.66f : 0.77f;
-                    final List<String> sizes = new ArrayList<>(NARROW_SCREENS);
-                    // Here "10:30 PM" at 200% would fit beside the button if it were a little smaller still
-                    sizes.add("w304dp-h653dp-port");
-                    for (String size : sizes) {
+                    for (String size : NARROW_SCREENS) {
                         show(scenario, language + "-" + size, scale);
-                        final Node time = screen.tagged(TestTags.CHECK_IN_TIME);
-                        final Node button = screen.button("Check In");
-                        final String what = time.text() + " on " + size + " at " + scale + ": "
-                                + time.textWidth() / full + " of its size";
-                        assertEquals(what, 1, time.lines());
-                        assertFalse(what, time.isCutOff());
-                        assertTrue(what, time.text().endsWith(language.equals("en-rUS") ? "PM" : "pasdites"));
-                        assertTrue(what, time.textWidth() / full >= smallest);
-                        assertTrue(what, time.height() <= fullHeight);
-                        final int[] timeAt = time.bounds();
-                        final int[] buttonAt = button.bounds();
-                        assertEquals(what, screen.tagged(TestTags.CHECK_IN_BAR).bounds()[2] - 16 * density(), buttonAt[2], 1);
-                        if (buttonAt[1] < timeAt[3]) {
-                            assertTrue(what, timeAt[2] + 8 * density() <= buttonAt[0]);
-                            assertEquals(what, timeAt[1] + timeAt[3], buttonAt[1] + buttonAt[3], 2);
-                        } else if (timeAt[2] - timeAt[0] > full + 1) {
-                            assertEquals(what, full, time.textWidth(), 1);
+                        final Node button = screen.checkInButton();
+                        final Node when = screen.tagged(TestTags.CHECK_IN_WHEN);
+                        final String what = when.text() + " on " + size + " at " + scale;
+                        assertTrue(what, when.text().endsWith(language.equals("en-rUS") ? "PM" : "pasdites"));
+                        for (Node text : button.texts()) {
+                            assertFalse(what, text.isCutOff());
                         }
+                        assertTrue(what, when.lines() <= 2);
                         assertFalse(what, button.isPartlyHidden());
-                        assertTrue(what, screen.tagged(TestTags.CHECK_IN_LIST).height() >= 48 * density());
+                        for (Node control : controls()) {
+                            assertEquals(what, 1, control.texts().get(0).lines());
+                            // On a low screen they are in a row that scrolls
+                            if (control.isPartlyHidden()) {
+                                control.scrollIntoView();
+                            }
+                            assertFalse(what + ": " + control.text(), control.texts().get(0).isCutOff());
+                        }
+                        final int list = screen.tagged(TestTags.CHECK_IN_LIST).height();
+                        assertTrue(what + ": the list has " + list / density(), list >= 48 * density());
                     }
                 }
             }
         }
     }
 
-    // "22:30", or "22.30" in Finnish, has no space to break a line at, and gets smaller all the
-    // same before the button goes under it, which costs the list a line
-    @Test
-    public void aTimeWithoutASpaceGetsSmallerToStayBesideTheButton() {
-        Settings.System.putString(application.getContentResolver(), Settings.System.TIME_12_24, "24");
-        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
-            pickTime(screen, 22, 30);
-            for (String language : List.of("en-rUS", "fi-rFI")) {
-                show(scenario, language + "-w900dp-h900dp-port", 2f);
-                final float full = screen.tagged(TestTags.CHECK_IN_TIME).textWidth();
-                show(scenario, language + "-w270dp-h653dp-port", 2f);
-                final Node time = screen.tagged(TestTags.CHECK_IN_TIME);
-                final String what = time.text() + ": " + time.textWidth() / full + " of its size";
-                assertEquals(what, 1, time.lines());
-                assertTrue(what, time.textWidth() < full);
-                assertFalse(what, time.isCutOff());
-                assertTrue(what, screen.button("Check In").bounds()[1] < time.bounds()[3]);
-            }
-        }
-    }
-
-    // Dates are not all as wide. If one makes the bar higher or lower, a second tap on the same
-    // spot must not pick another time, or check in.
-    @Test
-    public void theDayButtonStaysUnderTheFingerThatSwitchesIt() {
-        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
-            pickTime(screen, 22, 30);
-            for (int width = 500; width <= 540; width += 4) {
-                show(scenario, "en-rUS-w" + width + "dp-h320dp-land", 2f);
-                final int[] tapped = screen.button(screen.tagged(TestTags.CHECK_IN_DATE).text()).bounds();
-                final int x = (tapped[0] + tapped[2]) / 2;
-                final int y = (tapped[1] + tapped[3]) / 2;
-                for (int tap = 1; tap <= 3; tap++) {
-                    screen.button(screen.tagged(TestTags.CHECK_IN_DATE).text()).click();
-                    screen.settle();
-                    final Node day = screen.tagged(TestTags.CHECK_IN_DATE);
-                    final int[] at = screen.button(day.text()).bounds();
-                    // Whatever the lengths of the dates are today: it is on the button's line, which is the last
-                    final int[] button = screen.button("Check In").bounds();
-                    assertEquals(day.text() + ", " + width + "dp wide", button[1] + button[3], at[1] + at[3], 2);
-                    assertTrue(day.text() + " at " + Arrays.toString(at) + " after tap " + tap + " at " + x + ", " + y
-                            + ", " + width + "dp wide", at[0] <= x && x < at[2] && at[1] <= y && y < at[3]);
-                }
-            }
-        }
-    }
-
-    // A small part of a split screen. Lower than this there is no room for the bar by itself.
+    // A small part of a split screen: the button is there, and what does not fit is not.
     @Test
     public void theButtonIsThereInTheLowestWindow() {
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
@@ -910,11 +964,11 @@ public class ThemeTest {
                 for (int height = 170; height <= 260; height += 10) {
                     show(scenario, window + "-h" + height + "dp", 2f);
                     final String what = window + " " + height + "dp high";
-                    assertEquals(what, 1, screen.allTagged(TestTags.CHECK_IN_TIME).size());
-                    final Node button = screen.button("Check In");
+                    final Node button = screen.checkInButton();
                     assertFalse(what, button.isPartlyHidden());
-                    assertFalse(what, button.texts().get(0).isCutOff());
-                    assertFalse(what, screen.tagged(TestTags.CHECK_IN_TIME).isCutOff());
+                    for (Node text : button.texts()) {
+                        assertFalse(what + ": " + text.text(), text.isCutOff());
+                    }
                 }
             }
         }
@@ -923,33 +977,58 @@ public class ThemeTest {
     // As large as the user has asked for, to the pixel, at every size of text
     @Test
     @Config(sdk = 36, qualifiers = "w411dp-h891dp")
-    public void theTimeOfTheCheckInHasItsFullSizeWhereThereIsRoom() {
+    public void theLabelsHaveTheirFullSizeWhereThereIsRoom() {
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
-            pickTime(screen, 22, 30);
             for (float scale : new float[] {0.85f, 1f, 1.15f, 1.3f, 1.5f, 1.8f, 2f}) {
-                show(scenario, "en-rUS-w411dp-h891dp-420dpi", scale);
-                final Node time = screen.tagged(TestTags.CHECK_IN_TIME);
+                show(scenario, "en-rUS-w600dp-h891dp-420dpi", scale);
                 final Paint paint = new Paint();
+                paint.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+                paint.setLetterSpacing(0.1f / 14);
                 scenario.onActivity(activity -> paint.setTextSize(TypedValue.applyDimension(
-                        TypedValue.COMPLEX_UNIT_SP, 24, activity.getResources().getDisplayMetrics())));
-                assertEquals("at " + scale, paint.measureText(time.text()), time.textWidth(), 1.5);
+                        TypedValue.COMPLEX_UNIT_SP, 14, activity.getResources().getDisplayMetrics())));
+                for (Node button : controls()) {
+                    final Node label = button.texts().get(0);
+                    assertEquals(label.text() + " at " + scale, paint.measureText(label.text()), label.textWidth(), 2.5);
+                }
             }
         }
     }
 
     // The app is in English, and laid out from left to right in every language of the phone
     @Test
-    public void theTimeOfTheCheckInIsLeftToRightAsTheRestOfTheScreen() {
+    public void whatTheButtonSavesIsLeftToRightAsTheRestOfTheScreen() {
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
-            pickTime(screen, 22, 30);
             for (String language : List.of("ar-rEG", "iw-rIL", "fa-rIR", "ur-rPK")) {
                 for (float scale : TEXT_SCALES) {
                     show(scenario, language + "-w360dp-h640dp-port", scale);
-                    final Node time = screen.tagged(TestTags.CHECK_IN_TIME);
+                    final Node time = screen.tagged(TestTags.CHECK_IN_WHEN);
                     assertFalse(language + " at " + scale + ": " + time.text(), time.isRightToLeft());
                 }
             }
         }
+    }
+
+    // A phone on its side is wide, but low: a day must not take more of the list there
+    @Test
+    public void aWideScreenHasNoMoreSpaceAroundThings() {
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            show(scenario, "en-rUS-w411dp-h891dp-port", 1f);
+            final int dayOnAPhone = daysApart();
+            for (String size : List.of("w800dp-h411dp-land", "w918dp-h411dp-land", "w1280dp-h800dp-land")) {
+                show(scenario, "en-rUS-" + size, 1f);
+                assertEquals(size, dayOnAPhone, daysApart());
+                final int edge = screen.tagged(TestTags.SCREEN_TITLE).bounds()[0];
+                assertEquals(size, edge, screen.allTagged(TestTags.DAY_DATE).get(0).bounds()[0], 1);
+                assertEquals(size, edge, dayButton(screen).bounds()[0], 1);
+            }
+        }
+    }
+
+    // From the top of a day in the list to that of the next
+    private int daysApart() {
+        final List<Node> dates = screen.allTagged(TestTags.DAY_DATE);
+        assertTrue("only one day is on the screen", dates.size() > 1);
+        return dates.get(1).bounds()[1] - dates.get(0).bounds()[1];
     }
 
     private void show(ActivityScenario<MyTimeMainActivity> scenario, String qualifiers, float scale) {
@@ -966,17 +1045,17 @@ public class ThemeTest {
 
     // A phone held sideways has its camera cut-out at one end of the screen
     @Test
-    @Config(sdk = 36)
+    @Config(sdk = 36, qualifiers = "w411dp-h891dp")
     public void screensKeepClearOfADisplayCutout() {
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
             waitForListRows(3);
             final int rowStartedAt = screen.allTagged(TestTags.DAY_DATE).get(0).bounds()[0];
-            final int optionsStartedAt = screen.tagged(TestTags.CHECK_IN_OPTIONS).bounds()[0];
+            final int barStartedAt = dayButton(screen).bounds()[0];
             giveSystemBars(scenario, 60, 90, 40);
 
             assertTrue(screen.tagged(TestTags.SCREEN_TITLE).bounds()[0] >= 40);
             assertEquals(rowStartedAt + 40, screen.allTagged(TestTags.DAY_DATE).get(0).bounds()[0]);
-            assertEquals(optionsStartedAt + 40, screen.tagged(TestTags.CHECK_IN_OPTIONS).bounds()[0]);
+            assertEquals(barStartedAt + 40, dayButton(screen).bounds()[0]);
         }
         try (ActivityScenario<AboutActivity> scenario = ActivityScenario.launch(AboutActivity.class)) {
             final int textStartedAt = screen.tagged(TestTags.ABOUT_VERSION).bounds()[0];

@@ -5,6 +5,7 @@ import android.database.sqlite.SQLiteDatabase;
 
 import com.harringa.mytime.repository.DatabaseHelper;
 
+import java.time.Duration;
 import java.time.Instant;
 
 /** Ways to make the check-in database misbehave. */
@@ -30,6 +31,15 @@ public final class Databases {
     public static void refuseToDelete(Context context) {
         execute(context, "CREATE TRIGGER refuseDelete BEFORE DELETE ON " + DatabaseHelper.CHECKIN_TABLE
                 + " BEGIN SELECT RAISE(ABORT, 'refused by the test'); END");
+    }
+
+    /**
+     * Makes every check-in older. The tests set the clock forward by going to another time zone, where
+     * a check-in is later by the clock as well: with this it is as if the time had passed.
+     */
+    public static void makeOlder(Context context, Duration by) {
+        execute(context, "UPDATE " + DatabaseHelper.CHECKIN_TABLE + " SET " + DatabaseHelper.CHECKIN_DATETIME
+                + " = " + DatabaseHelper.CHECKIN_DATETIME + " - " + by.toMillis());
     }
 
     /** Makes every read and write of the check-ins fail from now on. The database must exist already. */

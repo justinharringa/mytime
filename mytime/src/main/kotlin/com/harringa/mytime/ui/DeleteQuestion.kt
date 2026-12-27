@@ -88,6 +88,7 @@ private fun WhichToDelete(
     onClose: () -> Unit,
 ) {
     val resources = LocalResources.current
+    val clock = phoneClock()
     AlertDialog(
         onDismissRequest = onClose,
         modifier = Modifier.ignoringClickKeysHeldFromBefore(),
@@ -105,7 +106,7 @@ private fun WhichToDelete(
                 // By its row in the database, which is what tells two at the same time apart
                 items(question.day, key = { it.id }) { checkIn ->
                     Text(
-                        checkIn.time(resources),
+                        clock.timeOnce(checkIn.moment),
                         Modifier
                             .fillMaxWidth()
                             .testTag(TestTags.DELETE_CHOICE)
@@ -121,9 +122,9 @@ private fun WhichToDelete(
     )
 }
 
-// A question first, rather than a delete at once with an Undo after it: Check In goes
-// back no further than yesterday, so an older check-in cannot be made again by hand, and an Undo
-// that shows for a few seconds is easy to miss, with TalkBack more so.
+// A question first, rather than a delete at once with an Undo after it: to make a check-in again
+// by hand takes its time and its day, which the list does not show any more, and an Undo that
+// shows for a few seconds is easy to miss, with TalkBack more so.
 @Composable
 private fun WhetherToDelete(
     question: DeleteQuestion.Whether,
@@ -131,6 +132,7 @@ private fun WhetherToDelete(
     onClose: () -> Unit,
 ) {
     val resources = LocalResources.current
+    val clock = phoneClock()
     AlertDialog(
         onDismissRequest = onClose,
         modifier = Modifier.ignoringClickKeysHeldFromBefore(),
@@ -155,7 +157,7 @@ private fun WhetherToDelete(
             Text(
                 stringResource(
                     R.string.deleteCheckInQuestion,
-                    question.checkIn.time(resources),
+                    clock.timeOnce(question.checkIn.moment),
                     question.checkIn.dateTime.toLocalDate().fullDate(resources),
                 ),
                 // A long date in large type on a small screen held sideways

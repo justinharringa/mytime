@@ -7,7 +7,7 @@ import java.time.LocalTime
 import java.time.ZonedDateTime
 import java.time.temporal.ChronoUnit
 
-private const val SAVED_FROM_NOW = "now"
+private const val SAVED_NOW = "now"
 private const val SAVED_SECOND = "second"
 private const val SAVED_SWITCHED = "switched"
 private const val MILLIS_IN_A_MINUTE = 60_000L
@@ -27,24 +27,38 @@ sealed interface CheckInTime {
     /** As a string that [fromSaved] makes the same time of. */
     fun toSaved(): String
 
-    /** So many [minutes] after now, or before it if that is less than 0. */
-    data class FromNow(val minutes: Long) : CheckInTime {
-        // On the time line, not on the clock's face: the minute after 23:59 is tomorrow's, and
-        // the one before 03:00 is 01:59 in the night that has no 02:59
-        override fun at(now: ZonedDateTime): ZonedDateTime =
-            now.truncatedTo(ChronoUnit.MINUTES).plusMinutes(minutes)
+    /**
+     * What this is once the user moves it by so many [minutes] at [now], which is back if that is
+     * less than 0. It stays at the time that the user sees then, and does not go on with the clock.
+     * If that is the minute that it is, it is now again.
+     */
+    fun movedBy(minutes: Long, now: ZonedDateTime): CheckInTime {
+        // On the time line, not on the clock's face: the minute after 23:59 is tomorrow's, and the
+        // one before 03:00 is 01:59 in the night that has no 02:59
+        val moment = at(now).plusMinutes(minutes)
+        return if (moment.isEqual(NOW.at(now))) {
+            NOW
+        } else {
+            setTo(moment).copy(switched = this is Custom && switched)
+        }
+    }
 
-        override fun toSaved(): String = SAVED_FROM_NOW + minutes
+    /** The minute that it is. */
+    data object Now : CheckInTime {
+        override fun at(now: ZonedDateTime): ZonedDateTime = now.truncatedTo(ChronoUnit.MINUTES)
+
+        override fun toSaved(): String = SAVED_NOW
     }
 
     /**
-     * The time the user has set in the time picker, with its day: see [confirmed]. With the app
-     * open past midnight it stays on that day: on the new one it would be yet to come.
+     * The time the user has set, in the time picker with its day (see [confirmed]) or minute by
+     * minute (see [movedBy]). With the app open past midnight it stays on that day: on the new one
+     * it would be yet to come.
      *
      * @param second whether it is the later one of the two moments that the clock shows this time
      * at, when it goes back. Any other time has only one, and there this says nothing.
-     * @param switched whether its day is one that the user has switched to, and not the guess of
-     * [confirmed]. Then it is the day of another time as well: see [changedTo].
+     * @param switched whether its day is one that the user has chosen, in the date picker or in
+     * the list, and not the guess of [confirmed]. Then it is the day of another time as well: see [changedTo].
      */
     data class Custom @JvmOverloads constructor(
         val picked: LocalDateTime,
@@ -58,24 +72,9 @@ sealed interface CheckInTime {
         override fun at(now: ZonedDateTime): ZonedDateTime =
             picked.atZone(now.zone).let { if (second) it.withLaterOffsetAtOverlap() else it }
 
-        /**
-         * The day that a tap on this one's goes on to at [now]: from tomorrow to today, to
-         * yesterday, and to tomorrow again. So one tap takes a time of today to yesterday, for
-         * the check-out that was forgotten, and one of tomorrow to today. Any other day, with
-         * the app open for days, goes to today.
-         */
-        fun nextDay(now: ZonedDateTime): LocalDate {
-            val today = now.toLocalDate()
-            return when (at(now).toLocalDate()) {
-                today -> today.minusDays(1)
-                today.minusDays(1) -> today.plusDays(1)
-                else -> today
-            }
-        }
-
-        /** The same time on [nextDay]. */
-        fun onTheNextDay(now: ZonedDateTime): Custom =
-            nearest(nextDay(now).atTime(picked.toLocalTime()), now).copy(switched = true)
+        /** The same time on [day], which the user has chosen at [now]. */
+        fun onDay(day: LocalDate, now: ZonedDateTime): Custom =
+            nearest(day.atTime(picked.toLocalTime()), now).copy(switched = true)
 
         /**
          * What this is once the user confirms [time] at [now], in a picker that opened with this
@@ -102,11 +101,13 @@ sealed interface CheckInTime {
             MILLIS_IN_A_MINUTE - now.toInstant().toEpochMilli() % MILLIS_IN_A_MINUTE
 
         /** What is picked until the user picks something else, so that a check-in is one tap. */
-        val NOW: CheckInTime = FromNow(0)
+        // Not kept in a field, which can be read before it is set: Now needs this class, and this
+        // class would need Now
+        val NOW: CheckInTime get() = Now
 
         /**
          * The [time] that the user confirms at [now] in a picker that opened on [openedOn], with
-         * the day that they most likely mean. The screen shows that day, and the user can switch
+         * the day that they most likely mean. The screen shows that day, and the user can change
          * it there.
          *
          * It is the nearest one of today and yesterday: 23:30 at 00:10 has been, and is not 23
@@ -137,9 +138,16 @@ sealed interface CheckInTime {
             if (time is Custom) {
                 return time
             }
-            val moment = time.at(now)
-            return Custom(moment.toLocalDateTime(), second = moment != moment.withEarlierOffsetAtOverlap())
+            return setTo(time.at(now))
         }
+
+        private fun setTo(moment: ZonedDateTime) =
+            Custom(moment.toLocalDateTime(), second = moment != moment.withEarlierOffsetAtOverlap())
+
+        /** The time that it is at [now], on [day], which the user has chosen. */
+        @JvmStatic
+        fun onDay(day: LocalDate, now: ZonedDateTime): Custom =
+            nearest(day.atTime(now.toLocalTime().truncatedTo(ChronoUnit.MINUTES)), now).copy(switched = true)
 
         // When the clocks go back, they show an hour twice. The one of the two that is nearest to
         // now, as with the day: at 01:30 the second time, 01:20 is ten minutes ago.
@@ -153,10 +161,12 @@ sealed interface CheckInTime {
             )
         }
 
+        // Older versions of the app have "now-1" and others that begin with it. They are of a moment
+        // that is long over.
         @JvmStatic
         fun fromSaved(saved: String): CheckInTime =
-            if (saved.startsWith(SAVED_FROM_NOW)) {
-                FromNow(saved.removePrefix(SAVED_FROM_NOW).toLong())
+            if (saved.startsWith(SAVED_NOW)) {
+                NOW
             } else {
                 val parts = saved.split(" ")
                 Custom(

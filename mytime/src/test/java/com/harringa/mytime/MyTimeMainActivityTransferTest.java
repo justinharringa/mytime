@@ -93,14 +93,14 @@ public class MyTimeMainActivityTransferTest {
     // ---- The menu ----
 
     @Test
-    public void menuOffersExportThenImportThenAbout() {
+    public void menuOffersExportThenImportThenSettingsThenHelpThenAbout() {
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
             final List<String> items = new ArrayList<>();
             for (Node item : screen.openMenu()) {
                 items.add(item.text());
             }
 
-            assertEquals(List.of(EXPORT, IMPORT, "About"), items);
+            assertEquals(List.of(EXPORT, IMPORT, "Settings", "Help", "About"), items);
         }
     }
 
@@ -345,7 +345,7 @@ public class MyTimeMainActivityTransferTest {
             returnFromPicker(scenario, choose(screen, scenario, IMPORT), DOCUMENT);
             waitForListRows(1);
 
-            screen.button("Check In").click();
+            screen.checkInButton().click();
 
             waitUntil("the check-in to be saved", () -> provider.getAll().size() == 3);
             waitForListRows(2);

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A triangle with an exclamation mark: beside what the user should look at twice before saving.
+     Drawn in the colour that the screen gives it. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:strokeColor="@android:color/white"
+        android:strokeWidth="2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M12,4 L21.5,20 L2.5,20 Z M12,10 L12,14.5 M12,17 L12,17.1" />
+</vector>

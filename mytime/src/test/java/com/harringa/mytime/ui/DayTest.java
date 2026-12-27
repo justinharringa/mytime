@@ -1,5 +1,10 @@
 package com.harringa.mytime.ui;
 
+import com.harringa.mytime.view.PhoneClock;
+import android.provider.Settings;
+import android.icu.text.BreakIterator;
+import java.time.format.DateTimeFormatter;
+import java.util.Locale;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
@@ -9,11 +14,15 @@ import android.os.Parcel;
 
 import androidx.test.core.app.ApplicationProvider;
 
+import com.harringa.mytime.Preferences;
+
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
+import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
 
+import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
@@ -31,18 +40,90 @@ public class DayTest {
 
     @Test
     public void showsTheDateAndTheDaysCheckInTimes() {
-        Day day = dayOf(PAST_DAY.atTime(9, 0), PAST_DAY.atTime(17, 30));
+        final LocalDate day = LocalDate.now().minusDays(8);
 
-        assertEquals(PAST_DAY, day.getDate());
-        assertEquals("01/05/26", day.getDateText());
-        assertEquals("09:00  17:30", day.getTimes());
+        assertEquals(day, dayOf(day.atTime(9, 0)).getDate());
+        assertEquals(
+                day.format(DateTimeFormatter.ofPattern("EEE, MMM d", Locale.US)), dayOf(day.atTime(9, 0)).getDateText());
+        assertEquals("Today", dayOf(LocalDate.now().atStartOfDay()).getDateText());
+        // The other one with that date would be about as near
+        final LocalDate longAgo = LocalDate.now().minusMonths(7);
+        assertEquals(
+                longAgo.format(DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.US)),
+                dayOf(longAgo.atTime(9, 0)).getDateText());
+    }
+
+    // AM or PM is there once where it is the same for both
+    @Test
+    @Config(sdk = {26, 36})
+    public void eachCheckInIsShownWithTheOneThatItPairsUpWith() {
+        assertEquals("9:00 AM – 5:30 PM", timesOf(PAST_DAY.atTime(9, 0), PAST_DAY.atTime(17, 30)));
+        assertEquals("8:58 AM – 12:04 PM    12:41 – 5:22 PM", timesOf(
+                PAST_DAY.atTime(8, 58), PAST_DAY.atTime(12, 4), PAST_DAY.atTime(12, 41), PAST_DAY.atTime(17, 22)));
+        assertEquals("8:58 AM – 12:04 PM    12:41 PM", timesOf(
+                PAST_DAY.atTime(8, 58), PAST_DAY.atTime(12, 4), PAST_DAY.atTime(12, 41)));
+        // By the minute they are the same, and there are two of them all the same
+        assertEquals("9:00 AM – 9:00 AM", timesOf(PAST_DAY.atTime(9, 0), PAST_DAY.atTime(9, 0, 30)));
+    }
+
+    @Test
+    @Config(sdk = {26, 36})
+    public void theTimesHave24HoursWhereThePhoneHas() {
+        Settings.System.putString(context.getContentResolver(), Settings.System.TIME_12_24, "24");
+
+        assertEquals("09:00 – 17:30    18:05", timesOf(
+                PAST_DAY.atTime(9, 0), PAST_DAY.atTime(17, 30), PAST_DAY.atTime(18, 5)));
+    }
+
+    // A line ends between two of them, and not between a time and its PM or after the dash
+    @Test
+    public void aLineCanOnlyEndBetweenTwoPairs() {
+        final String times = dayOf(
+                PAST_DAY.atTime(8, 0), PAST_DAY.atTime(12, 0), PAST_DAY.atTime(13, 0), PAST_DAY.atTime(17, 0)).getTimes();
+
+        // Android's own, which is what a text on the screen is cut into lines with
+        final BreakIterator lines = BreakIterator.getLineInstance(Locale.US);
+        lines.setText(times);
+        assertEquals(times.indexOf("1:00"), lines.next());
+        assertEquals(times.length(), lines.next());
+    }
+
+    // Today's last one is still going on. One that is set for later has not begun.
+    @Test
+    public void theOpenCheckInOfTodayIsUntilNow() {
+        final LocalDate today = LocalDate.now();
+
+        assertEquals("12:00 AM – now", timesOf(today.atStartOfDay()));
+        final String spoken = dayOf(today.atStartOfDay()).getSpoken();
+        assertTrue(spoken, spoken.endsWith("Times: 12:00 AM until now"));
+        final LocalDateTime later = LocalDateTime.now().plusMinutes(2);
+        assertFalse(timesOf(later), timesOf(later).contains("now"));
+        assertFalse(dayOf(later).getSpoken(), dayOf(later).getSpoken().contains("now"));
+    }
+
+    // Welsh has nothing but a space between the two, in what the system makes of them
+    @Test
+    @Config(qualifiers = "cy-rGB", sdk = {26, 36})
+    public void thereIsADashBetweenTheTwoInEveryLanguage() {
+        for (int from = 0; from < 24; from += 3) {
+            final String times = timesOf(PAST_DAY.atTime(from, 15), PAST_DAY.atTime(from + 2, 48));
+            // By itself between the two in some versions of Android
+            assertTrue(times, times.contains("–"));
+        }
+    }
+
+    // Red is for a day that did not get there. Today still can.
+    @Test
+    public void onlyADayBeforeTodayIsOver() {
+        assertTrue(dayOf(LocalDate.now().minusDays(1).atTime(9, 0)).isOver());
+        assertFalse(dayOf(LocalDate.now().atStartOfDay()).isOver());
     }
 
     @Test
     public void dayOfEightHoursOrMoreHasReachedTheTarget() {
         Day day = dayOf(PAST_DAY.atTime(9, 0), PAST_DAY.atTime(17, 30));
 
-        assertEquals("08h 30m", day.getTotal());
+        assertEquals("8h 30m", day.getTotal());
         assertTrue(day.getReachedTarget());
     }
 
@@ -50,7 +131,7 @@ public class DayTest {
     public void dayOfExactlyEightHoursHasReachedTheTarget() {
         Day day = dayOf(PAST_DAY.atTime(9, 0), PAST_DAY.atTime(17, 0));
 
-        assertEquals("08h 00m", day.getTotal());
+        assertEquals("8h 00m", day.getTotal());
         assertTrue(day.getReachedTarget());
     }
 
@@ -58,7 +139,7 @@ public class DayTest {
     public void dayUnderEightHoursIsBelowTheTarget() {
         Day day = dayOf(PAST_DAY.atTime(9, 0), PAST_DAY.atTime(16, 59));
 
-        assertEquals("07h 59m", day.getTotal());
+        assertEquals("7h 59m", day.getTotal());
         assertFalse(day.getReachedTarget());
     }
 
@@ -68,14 +149,15 @@ public class DayTest {
                 PAST_DAY.atTime(8, 0), PAST_DAY.atTime(12, 0),
                 PAST_DAY.atTime(12, 30), PAST_DAY.atTime(17, 0));
 
-        assertEquals("08h 30m", day.getTotal());
+        assertEquals("8h 30m", day.getTotal());
     }
 
     @Test
     public void pastDayWithAnUnpairedCheckInShowsMissingCheckIn() {
         Day day = dayOf(PAST_DAY.atTime(1, 0), PAST_DAY.atTime(12, 0), PAST_DAY.atTime(13, 0));
 
-        assertEquals("Missing Check In", day.getTotal());
+        assertEquals("Missing a time", day.getTotal());
+        assertTrue(day.isMissingACheckIn());
         // Eleven hours are there, but the day is not one to mark as done
         assertFalse(day.getReachedTarget());
     }
@@ -85,7 +167,7 @@ public class DayTest {
     public void todayWithAnUnpairedCheckInShowsATotal() {
         Day day = dayOf(LocalDate.now().atStartOfDay());
 
-        assertTrue(day.getTotal(), day.getTotal().matches("\\d\\dh \\d\\dm"));
+        assertTrue(day.getTotal(), day.getTotal().matches("\\d+h \\d\\dm"));
         assertTrue(day.getSpoken().contains(" Total "));
     }
 
@@ -156,7 +238,7 @@ public class DayTest {
         Day day = dayOf(PAST_DAY.atTime(9, 0), PAST_DAY.atTime(12, 0), PAST_DAY.atTime(13, 0));
 
         assertEquals(
-                "Monday, January 5, 2026. Missing check in. Times: 9:00 AM, 12:00 PM, 1:00 PM", day.getSpoken());
+                "Monday, January 5, 2026. Missing a time. Times: 9:00 AM, 12:00 PM, 1:00 PM", day.getSpoken());
     }
 
     @Test
@@ -172,9 +254,46 @@ public class DayTest {
         return spoken.substring(spoken.indexOf("Total"), spoken.indexOf(" Times:"));
     }
 
+    // The target is the user's, to the minute
+    @Test
+    public void theTargetIsTheOneGiven() {
+        final LocalDateTime[] day = {PAST_DAY.atTime(9, 0), PAST_DAY.atTime(16, 36)};
+
+        assertTrue(dayOf(Duration.ofMinutes(7 * 60 + 36), day).getReachedTarget());
+        assertFalse(dayOf(Duration.ofMinutes(7 * 60 + 37), day).getReachedTarget());
+        // A day that is missing a check-in has no total to reach any target with
+        assertFalse(dayOf(Duration.ZERO, PAST_DAY.atTime(9, 0)).getReachedTarget());
+    }
+
+    // Robolectric's Android 8 has the formats of American English only
+    @Test
+    @Config(sdk = 36)
+    public void theDateIsWrittenAsThePhonesLanguageHasIt() {
+        final LocalDate day = LocalDate.now().minusMonths(7).withDayOfMonth(5);
+        for (String[] expected : new String[][] {
+                {"en-rGB", "d MMM yyyy"}, {"de-rDE", "d. MMM yyyy"}, {"ja-rJP", "yyyy年M月d日"}}) {
+            RuntimeEnvironment.setQualifiers(expected[0]);
+            final Locale locale = Locale.forLanguageTag(expected[0].replace("-r", "-"));
+            assertEquals(
+                    expected[0],
+                    day.format(DateTimeFormatter.ofPattern(expected[1], locale)),
+                    dayOf(day.atTime(9, 0)).getDateText());
+        }
+    }
+
+    private String timesOf(LocalDateTime... checkIns) {
+        return dayOf(checkIns).getTimes().replaceAll("[\u00a0\u202f\u2009]", " ").replace("\u2060", "");
+    }
+
     private Day dayOf(LocalDateTime... checkIns) {
+        return dayOf(Preferences.DEFAULT_DAILY_TARGET, checkIns);
+    }
+
+    private Day dayOf(Duration target, LocalDateTime... checkIns) {
         return Day.of(
                 Arrays.stream(checkIns).map(checkIn -> checkIn.atZone(ZoneId.systemDefault())).collect(Collectors.toList()),
-                context.getResources());
+                target,
+                context.getResources(),
+                new PhoneClock(context));
     }
 }

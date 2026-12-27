@@ -57,7 +57,8 @@ internal fun Modifier.scrolledByKeys(
  *   higher than what is in view, they first bring up the rest, [step] pixels at a time;
  * - Page Up and Page Down scroll by what is in view, less a step, and a row that is in view
  *   then is the chosen one;
- * - Enter or the middle of a D-pad, held down, is a long press on the chosen row.
+ * - Enter or the middle of a D-pad is a click on the chosen row when it is let go, and a long
+ *   press if it is held down.
  *
  * At the first or last row an arrow key is left alone, as is a Page key where the list ends:
  * the key then moves the focus on, out of the list. Put this before `focusable()`.
@@ -68,19 +69,40 @@ internal fun Modifier.scrolledByKeys(
  *
  * @param chosen the row the keys act on: see [rowForKeys]
  * @param choose called with the row that is chosen from now on
+ * @param press the same one for as long as the list is there
  */
 internal fun Modifier.rowsChosenByKeys(
     state: LazyListState,
     step: Float,
     chosen: () -> Int,
     choose: (Int) -> Unit,
+    press: KeyPress,
+    onClick: (Int) -> Unit,
     onLongPress: (Int) -> Unit,
 ): Modifier = onPreviewKeyEvent { event ->
     val rows = state.layoutInfo.totalItemsCount
-    if (event.type != KeyEventType.KeyDown || rows == 0) {
+    if (rows == 0) {
         return@onPreviewKeyEvent false
     }
     val row = chosen()
+    if (event.type == KeyEventType.KeyUp) {
+        // Not one that went down somewhere else, or was a long press
+        if (press.key != event.key) {
+            return@onPreviewKeyEvent false
+        }
+        val click = press.on == state.keyOf(row) && !event.nativeKeyEvent.isCanceled
+        press.ends()
+        if (click) {
+            onClick(row)
+        }
+        return@onPreviewKeyEvent click
+    }
+    if (event.type != KeyEventType.KeyDown) {
+        return@onPreviewKeyEvent false
+    }
+    if (event.nativeKeyEvent.repeatCount == 0) {
+        press.ends()
+    }
     when (event.key) {
         Key.DirectionDown, Key.DirectionUp -> {
             val direction = if (event.key == Key.DirectionDown) 1 else -1
@@ -113,14 +135,37 @@ internal fun Modifier.rowsChosenByKeys(
             true
         }
         else -> {
+            if (event.key.isAClickKey && event.nativeKeyEvent.repeatCount == 0) {
+                press.begins(event.key, on = state.keyOf(row))
+            }
             // The first repeat of a key that is held down comes when a press has become a
             // long one
             val longPress = event.key.isAClickKey && event.nativeKeyEvent.repeatCount == 1
             if (longPress) {
+                press.ends()
                 onLongPress(row)
             }
             longPress
         }
+    }
+}
+
+/** The key that is down on a row, and may turn out to be a click there: see [rowsChosenByKeys]. */
+internal class KeyPress {
+    var key: Key? = null
+        private set
+
+    /** The key of the row in the list: another row can be in its place when the key is let go. */
+    var on: Any? = null
+        private set
+
+    fun begins(key: Key, on: Any?) {
+        this.key = key
+        this.on = on
+    }
+
+    fun ends() {
+        key = null
     }
 }
 
@@ -161,6 +206,9 @@ private fun LazyListState.rowAfterAPage(chosen: Int): Int {
     }
     return if (whole.any { it.index == chosen }) chosen else whole.firstOrNull()?.index ?: rowForKeys(chosen)
 }
+
+// The one that the list knows the row by
+private fun LazyListState.keyOf(row: Int): Any? = layoutInfo.visibleItemsInfo.firstOrNull { it.index == row }?.key
 
 // How many pixels of the row are out of view at the end that [direction] goes to
 private fun LazyListState.hiddenOf(row: Int, direction: Int): Int {

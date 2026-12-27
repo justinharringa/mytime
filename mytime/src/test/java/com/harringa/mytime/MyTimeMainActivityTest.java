@@ -5,7 +5,7 @@ import static com.harringa.mytime.MyTimeMainActivityTransferTest.IMPORT;
 import static com.harringa.mytime.MyTimeMainActivityTransferTest.waitForMessage;
 import static com.harringa.mytime.testing.TimePickerDialogKt.checkInTime;
 import static com.harringa.mytime.testing.TimePickerDialogKt.openTimePicker;
-import static com.harringa.mytime.testing.TimePickerDialogKt.optionPicked;
+import static com.harringa.mytime.testing.TimePickerDialogKt.isForNow;
 import static com.harringa.mytime.testing.TimePickerDialogKt.pickTime;
 import static com.harringa.mytime.testing.TimePickerDialogKt.timePicker;
 import static com.harringa.mytime.testing.Waits.waitUntil;
@@ -34,6 +34,7 @@ import com.harringa.mytime.testing.Documents;
 import com.harringa.mytime.testing.Node;
 import com.harringa.mytime.testing.ResetCheckInContentProviderRule;
 import com.harringa.mytime.testing.Screen;
+import com.harringa.mytime.testing.TimeZoneRule;
 import com.harringa.mytime.ui.TestTags;
 
 import org.junit.Before;
@@ -42,8 +43,10 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
+import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.GraphicsMode;
 import org.robolectric.android.controller.ActivityController;
+import org.robolectric.annotation.Config;
 import org.robolectric.shadows.ShadowActivity;
 import org.robolectric.shadows.ShadowSystemClock;
 import org.robolectric.shadows.ShadowToast;
@@ -58,6 +61,7 @@ import java.time.LocalTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
 import java.util.TimeZone;
 import java.util.ArrayList;
 import java.util.function.Consumer;
@@ -76,10 +80,15 @@ public class MyTimeMainActivityTest {
     @Rule
     public final Screen screen = new Screen();
 
+    // The middle of the day, for the times that are set here to be today's
+    @Rule
+    public final TimeZoneRule clock = new TimeZoneRule("UTC");
+
     private CheckInContentProvider provider;
 
     @Before
     public void saveAnEarlierCheckIn() {
+        clock.moveToWhereItIs(LocalTime.NOON);
         provider = CheckInContentProvider.getInstance(ApplicationProvider.getApplicationContext());
         assertTrue(CheckIns.save(provider, EARLIER_CHECK_IN));
     }
@@ -89,10 +98,11 @@ public class MyTimeMainActivityTest {
     @Test
     public void checkInButtonIsAnnouncedByItsVisibleLabel() {
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
-            final Node checkIn = screen.button("Check In");
+            waitForListRows(scenario, 1);
+            final Node checkIn = screen.checkInButton();
 
             assertNull(checkIn.contentDescription());
-            assertEquals("Check In", checkIn.text());
+            assertEquals("Check In\n" + screen.checkInWhen(), checkIn.text().replace('\u202f', ' '));
             assertTrue(checkIn.isEnabled());
         }
     }
@@ -125,12 +135,78 @@ public class MyTimeMainActivityTest {
         }
     }
 
+    @Test
+    public void helpMenuItemOpensTheHelpScreen() {
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            screen.chooseFromMenu("Help");
+
+            scenario.onActivity(activity -> {
+                Intent started = shadowOf(activity).getNextStartedActivity();
+                assertNotNull("nothing was started", started);
+                assertEquals(HelpActivity.class.getName(), started.getComponent().getClassName());
+                assertNull(shadowOf(activity).getNextStartedActivity());
+            });
+        }
+    }
+
+    // Who opens the app for the first time sees what to do, until there is a check-in to show
+    @Test
+    public void saysWhatToDoWhileThereAreNoCheckIns() {
+        assertTrue(provider.deleteCheckIn(provider.getAllSaved().get(0).getId()));
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            waitUntil("the empty list", () -> screen.rowCount() == 0);
+            final Node text = screen.tagged(TestTags.NO_CHECK_INS);
+            assertEquals("No check-ins yet. Tap Check In when you start, and Check Out when you stop.", text.text());
+            assertNull(text.contentDescription());
+
+            screen.checkInButton().click();
+
+            waitUntil("the check-in", () -> screen.rowCount() == 1);
+            assertEquals(List.of(), screen.allTagged(TestTags.NO_CHECK_INS));
+        }
+    }
+
+    // Not while the list is still being read, to someone who has check-ins. Nor is it known then
+    // whether they would check in or out.
+    @Test
+    public void saysNothingBeforeTheListIsRead() throws Exception {
+        final CountDownLatch otherWork = MyTimeMainActivityDeleteTest.occupyTheDatabaseThread();
+        try (ActivityController<MyTimeMainActivity> controller =
+                     Robolectric.buildActivity(MyTimeMainActivity.class).setup()) {
+            // No list yet, not even one without rows
+            assertEquals(-1, screen.rowCount());
+            assertEquals(List.of(), screen.allTagged(TestTags.NO_CHECK_INS));
+            assertFalse(screen.checkInButton().isEnabled());
+            assertEquals(1, screen.checkInButton().texts().size());
+            otherWork.countDown();
+            waitUntil("the list", () -> screen.rowCount() == 1);
+            assertTrue(screen.checkInButton().isEnabled());
+        } finally {
+            otherWork.countDown();
+        }
+    }
+
+    // Large text on a phone on its side: the rest is there to scroll to
+    @Test
+    @Config(qualifiers = "w320dp-h240dp-land")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    public void whatToDoCanBeScrolledWhereItDoesNotFit() {
+        RuntimeEnvironment.setFontScale(2f);
+        assertTrue(provider.deleteCheckIn(provider.getAllSaved().get(0).getId()));
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            waitUntil("the empty list", () -> screen.allTagged(TestTags.NO_CHECK_INS).size() == 1);
+            final Node text = screen.tagged(TestTags.NO_CHECK_INS);
+            text.scrollDownBy(10_000);
+            assertTrue(text.scrolledBy() > 0);
+        }
+    }
+
     // The menu closes when an item is chosen: it is not still open over the screen that the
     // user comes back to
     @Test
     public void theMenuIsClosedOnceAnItemIsChosen() {
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
-            assertEquals(3, screen.openMenu().size());
+            assertEquals(5, screen.openMenu().size());
 
             screen.button("About").click();
 
@@ -156,7 +232,7 @@ public class MyTimeMainActivityTest {
     private List<String> menuItemsShown() {
         final List<String> shown = new ArrayList<>();
         for (Node text : screen.texts()) {
-            if (List.of(EXPORT, IMPORT, "About").contains(text.text())) {
+            if (List.of(EXPORT, IMPORT, "Settings", "Help", "About").contains(text.text())) {
                 shown.add(text.text());
             }
         }
@@ -168,8 +244,8 @@ public class MyTimeMainActivityTest {
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
             waitForListRows(scenario, 1);
 
-            assertEquals("01/05/26", screen.tagged(TestTags.DAY_DATE).text());
-            assertEquals("09:00", screen.tagged(TestTags.DAY_TIMES).text());
+            assertEquals(List.of("01/05/26"), screen.shownDates());
+            assertEquals("9:00 AM", screen.tagged(TestTags.DAY_TIMES).text());
         }
     }
 
@@ -181,8 +257,7 @@ public class MyTimeMainActivityTest {
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
             waitForListRows(scenario, 2);
             final List<Node> dates = screen.allTagged(TestTags.DAY_DATE);
-            assertEquals("01/06/26", dates.get(0).text());
-            assertEquals("01/05/26", dates.get(1).text());
+            assertEquals(List.of("01/06/26", "01/05/26"), screen.shownDates());
             assertTrue(dates.get(0).bounds()[1] < dates.get(1).bounds()[1]);
         }
     }
@@ -197,18 +272,18 @@ public class MyTimeMainActivityTest {
         final String today = LocalDate.now().format(DateTimeFormatter.ofPattern("MM/dd/yy"));
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
             waitUntil("the list", () -> screen.rowCount() > 0);
-            assertEquals("01/05/26", screen.allTagged(TestTags.DAY_DATE).get(0).text());
+            assertEquals("01/05/26", screen.shownDates().get(0));
             // A list this long is scrolled a stretch at a time
             waitUntil("the oldest day", () -> {
                 screen.tagged(TestTags.CHECK_IN_LIST).scrollDownBy(1_000);
-                final List<Node> scrolledTo = screen.allTagged(TestTags.DAY_DATE);
-                return scrolledTo.get(scrolledTo.size() - 1).text().equals("12/06/25");
+                final List<String> scrolledTo = screen.shownDates();
+                return scrolledTo.get(scrolledTo.size() - 1).equals("12/06/25");
             });
-            assertNotEquals("01/05/26", screen.allTagged(TestTags.DAY_DATE).get(0).text());
+            assertNotEquals("01/05/26", screen.shownDates().get(0));
 
-            screen.button("Check In").click();
+            screen.checkInButton().click();
 
-            waitUntil("today's row", () -> screen.allTagged(TestTags.DAY_DATE).get(0).text().equals(today));
+            waitUntil("today's row", () -> screen.shownDates().get(0).equals(today));
         }
     }
 
@@ -262,7 +337,7 @@ public class MyTimeMainActivityTest {
             waitForListRows(scenario, 1);
 
             pickTime(screen, 7, 30);
-            screen.button("Check In").click();
+            screen.checkInButton().click();
             scenario.recreate();
 
             waitForListRows(scenario, 2);
@@ -594,15 +669,20 @@ public class MyTimeMainActivityTest {
     }
 
     @Test
-    public void duplicateCheckInIsSkippedWithAMessage() {
+    public void aMinuteThatIsSavedCannotBeSavedAgain() {
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
             waitForListRows(scenario, 1);
 
             checkInAt(scenario, 7, 30);
-            assertNull(ShadowToast.getTextOfLatestToast());
-            checkInAt(scenario, 7, 30);
+            assertEquals("Check Out", screen.checkInAction());
+            pickTime(screen, 7, 30);
 
-            assertEquals("Already checked in at 07:30", ShadowToast.getTextOfLatestToast());
+            // It says so before anyone taps it, and a tap does nothing
+            assertEquals("Already saved", screen.checkInAction());
+            assertFalse(screen.checkInButton().isEnabled());
+            assertFalse(screen.checkInButton().forTalkBack().isEnabled());
+            screen.checkInButton().click();
+            screen.settle();
             final List<LocalDateTime> checkIns = provider.getAll();
             assertEquals(2, checkIns.size());
             assertEquals(EARLIER_CHECK_IN, checkIns.get(1));
@@ -618,8 +698,7 @@ public class MyTimeMainActivityTest {
 
             checkInAt(scenario, 7, 30);
 
-            assertEquals("The check-in at 07:30 could not be saved.", waitForMessage(screen).text());
-            assertNull(ShadowToast.getTextOfLatestToast());
+            assertEquals("The check-in at 7:30 AM could not be saved.", waitForMessage(screen).text());
             assertEquals(List.of(EARLIER_CHECK_IN), provider.getAll());
             waitForListRows(scenario, 1);
         }
@@ -640,12 +719,13 @@ public class MyTimeMainActivityTest {
             final Node list = screen.tagged(TestTags.CHECK_IN_LIST);
             final int rowHeight = heightOf(screen.allTagged(TestTags.DAY).get(0));
             assertEquals(0, list.scrolledBy());
-            // No day shows it before the list has the focus
+            // Where the keys begin depends on what came first, they or the list. No day shows it
+            // while the list does not have the focus.
+            screen.icon("More options").focus();
             assertEquals(List.of(), screen.chosenDays());
 
-            // Tab: from the menu button, which has the focus to begin with, to the list
-            assertTrue(screen.icon("More options").hasFocus());
-            list.press("Tab");
+            // Tab: from the menu button to the list
+            list.reachWithTab();
             assertTrue(list.hasFocus());
             assertEquals(List.of("01/05/26"), screen.chosenDays());
 
@@ -725,7 +805,7 @@ public class MyTimeMainActivityTest {
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
             waitUntil("the list to show its rows", () -> screen.rowCount() > 1);
             final Node list = screen.tagged(TestTags.CHECK_IN_LIST);
-            list.press("Tab");
+            list.reachWithTab();
             // To the last day that is in view, which takes a little scrolling: the day after
             // it is then right under the list's edge
             for (int presses = 0; list.scrolledBy() == 0; presses++) {
@@ -763,7 +843,7 @@ public class MyTimeMainActivityTest {
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
             waitUntil("the list to show its rows", () -> screen.rowCount() > 1);
             final Node list = screen.tagged(TestTags.CHECK_IN_LIST);
-            list.press("Tab");
+            list.reachWithTab();
             list.press("Down");
             assertEquals(List.of("01/04/26"), screen.chosenDays());
 
@@ -816,7 +896,7 @@ public class MyTimeMainActivityTest {
             waitUntil("the list to show its rows", () -> screen.rowCount() > 1);
             final Node list = screen.tagged(TestTags.CHECK_IN_LIST);
             final int listHeight = heightOf(list);
-            list.press("Tab");
+            list.reachWithTab();
             list.press("Down");
             assertEquals(List.of("01/04/26"), screen.chosenDays());
 
@@ -874,7 +954,7 @@ public class MyTimeMainActivityTest {
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
             waitUntil("the list to show its rows", () -> screen.rowCount() > 1);
             final Node list = screen.tagged(TestTags.CHECK_IN_LIST);
-            list.press("Tab");
+            list.reachWithTab();
             assertEquals(List.of("01/05/26"), screen.chosenDays());
 
             // Row 10 is at the top, less a little: 12/26/25, and 12/25/25 is the first whole one
@@ -895,9 +975,9 @@ public class MyTimeMainActivityTest {
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
             waitForListRows(scenario, 0);
             final Node list = screen.tagged(TestTags.CHECK_IN_LIST);
-            assertTrue(screen.icon("More options").hasFocus());
+            screen.icon("More options").focus();
 
-            list.press("Tab");
+            screen.icon("More options").press("Tab");
 
             assertFalse(list.hasFocus());
             assertFalse(screen.icon("More options").hasFocus());
@@ -941,14 +1021,14 @@ public class MyTimeMainActivityTest {
             pickTime(screen, 7, 30);
 
             try (Databases.Hold hold = Databases.holdUpSaves(ApplicationProvider.getApplicationContext())) {
-                screen.button("Check In").click();
+                screen.checkInButton().click();
 
-                assertFalse(screen.button("Check In").isEnabled());
-                assertFalse(screen.button("Check In").forTalkBack().isEnabled());
+                assertFalse(screen.checkInButton().isEnabled());
+                assertFalse(screen.checkInButton().forTalkBack().isEnabled());
             }
 
-            waitUntil("the check-in to be saved", () -> screen.button("Check In").isEnabled());
-            assertTrue(screen.button("Check In").forTalkBack().isEnabled());
+            waitUntil("the check-in to be saved", () -> screen.checkInButton().isEnabled());
+            assertTrue(screen.checkInButton().forTalkBack().isEnabled());
             assertNull(screen.latestMessage());
             assertEquals(2, provider.getAll().size());
         }
@@ -963,27 +1043,27 @@ public class MyTimeMainActivityTest {
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
             waitForListRows(scenario, 1);
             pickTime(screen, 7, 30);
-            screen.button("Check In").focus();
-            assertTrue(screen.button("Check In").hasFocus());
+            screen.checkInButton().focus();
+            assertTrue(screen.checkInButton().hasFocus());
 
             try (Databases.Hold hold = Databases.holdUpSaves(ApplicationProvider.getApplicationContext())) {
-                screen.button("Check In").press("Enter");
-                assertFalse(screen.button("Check In").isEnabled());
+                screen.checkInButton().press("Enter");
+                assertFalse(screen.checkInButton().isEnabled());
             }
-            waitUntil("the check-in to be saved", () -> screen.button("Check In").isEnabled());
+            waitUntil("the check-in to be saved", () -> screen.checkInButton().isEnabled());
 
-            assertTrue(screen.button("Check In").hasFocus());
+            assertTrue(screen.checkInButton().hasFocus());
             assertEquals(2, provider.getAll().size());
             // And Enter is a check-in again
             pickTime(screen, 7, 45);
-            screen.button("Check In").focus();
+            screen.checkInButton().focus();
             try (Databases.Hold hold = Databases.holdUpSaves(ApplicationProvider.getApplicationContext())) {
-                screen.button("Check In").press("Enter");
-                assertFalse(screen.button("Check In").isEnabled());
+                screen.checkInButton().press("Enter");
+                assertFalse(screen.checkInButton().isEnabled());
             }
             waitUntil("the second check-in to be saved", () -> provider.getAll().size() == 3);
-            waitUntil("the button to be enabled again", () -> screen.button("Check In").isEnabled());
-            assertTrue(screen.button("Check In").hasFocus());
+            waitUntil("the button to be enabled again", () -> screen.checkInButton().isEnabled());
+            assertTrue(screen.checkInButton().hasFocus());
         }
     }
 
@@ -996,29 +1076,29 @@ public class MyTimeMainActivityTest {
             waitForListRows(scenario, 1);
             pickTime(screen, 7, 30);
             // A check-in with Enter, after which the button has the focus again
-            screen.button("Check In").focus();
+            screen.checkInButton().focus();
             try (Databases.Hold hold = Databases.holdUpSaves(ApplicationProvider.getApplicationContext())) {
-                screen.button("Check In").press("Enter");
-                assertFalse(screen.button("Check In").isEnabled());
+                screen.checkInButton().press("Enter");
+                assertFalse(screen.checkInButton().isEnabled());
             }
             waitUntil("the check-in to be saved", () -> provider.getAll().size() == 2);
-            waitUntil("the button to be enabled again", () -> screen.button("Check In").isEnabled());
-            assertTrue(screen.button("Check In").hasFocus());
+            waitUntil("the button to be enabled again", () -> screen.checkInButton().isEnabled());
+            assertTrue(screen.checkInButton().hasFocus());
             // The user sets the next time, and goes on to the list
             pickTime(screen, 7, 45);
             screen.tagged(TestTags.CHECK_IN_LIST).focus();
             assertTrue(screen.tagged(TestTags.CHECK_IN_LIST).hasFocus());
-            assertFalse(screen.button("Check In").hasFocus());
+            assertFalse(screen.checkInButton().hasFocus());
 
             // A check-in that is not made with the keyboard: Voice Access, say
             try (Databases.Hold hold = Databases.holdUpSaves(ApplicationProvider.getApplicationContext())) {
-                screen.button("Check In").accessibilityClick();
-                assertFalse(screen.button("Check In").isEnabled());
+                screen.checkInButton().accessibilityClick();
+                assertFalse(screen.checkInButton().isEnabled());
             }
             waitUntil("the second check-in to be saved", () -> provider.getAll().size() == 3);
-            waitUntil("the button to be enabled again", () -> screen.button("Check In").isEnabled());
+            waitUntil("the button to be enabled again", () -> screen.checkInButton().isEnabled());
 
-            assertFalse(screen.button("Check In").hasFocus());
+            assertFalse(screen.checkInButton().hasFocus());
             assertTrue(screen.tagged(TestTags.CHECK_IN_LIST).hasFocus());
         }
     }
@@ -1030,16 +1110,16 @@ public class MyTimeMainActivityTest {
         Databases.refuseToSaveAnything(ApplicationProvider.getApplicationContext());
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
             pickTime(screen, 7, 30);
-            screen.button("Check In").click();
+            screen.checkInButton().click();
             scenario.onActivity(Activity::finish);
         }
 
         try (ActivityScenario<MyTimeMainActivity> reopened = ActivityScenario.launch(MyTimeMainActivity.class)) {
-            assertEquals("The check-in at 07:30 could not be saved.", waitForMessage(screen).text());
+            assertEquals("The check-in at 7:30 AM could not be saved.", waitForMessage(screen).text());
         }
     }
 
-    /** Picks a time three hours ahead of now, with Custom, and returns its hour. */
+    /** Picks a time three hours ahead of now, and returns its hour. */
     private int pickAnHourThatIsNotNow() {
         final int hour = (LocalTime.now().getHour() + 3) % 24;
         pickTime(screen, hour, LocalTime.now().getMinute());
@@ -1099,14 +1179,14 @@ public class MyTimeMainActivityTest {
         final long secondsBehindNow = Math.floorMod(
                 Duration.between(shown, LocalTime.now()).getSeconds(), 24 * 60 * 60);
         assertTrue("the time shown is " + shown, secondsBehindNow < 120);
-        assertEquals("Now", optionPicked(screen));
+        assertTrue(isForNow(screen));
     }
 
     /** Picks a time, taps Check In, and waits for the save to finish (the button re-enables). */
     private void checkInAt(ActivityScenario<MyTimeMainActivity> scenario, int hour, int minute) {
         pickTime(screen, hour, minute);
-        screen.button("Check In").click();
-        waitUntil("the check-in to be saved", () -> screen.button("Check In").isEnabled());
+        screen.checkInButton().click();
+        waitUntil("the check-in to be saved", () -> screen.isReadyForTheNext());
     }
 
     private void waitForListRows(ActivityScenario<MyTimeMainActivity> scenario, int rows) {

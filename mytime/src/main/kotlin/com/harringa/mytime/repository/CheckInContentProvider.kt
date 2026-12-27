@@ -31,7 +31,22 @@ class CheckInContentProvider private constructor(context: Context) {
      */
     fun saveCheckIn(checkIn: Instant): Boolean {
         Log.d(TAG, "saveCheckIn()")
-        return saveCheckIns(listOf(checkIn)) == 1
+        return saveAllNew(listOf(checkIn)) != null
+    }
+
+    /**
+     * Saves [checkIns], or none of them if one is a duplicate of one that is saved, as
+     * [saveCheckIns] has it: then it returns null. They belong together, and one of them without the
+     * others would turn checking in into checking out for the rest of the day.
+     */
+    fun saveAllNew(checkIns: List<Instant>): List<SavedCheckIn>? = database.transaction {
+        val savedBefore = TreeSet(savedMillis())
+        if (checkIns.any { savedBefore.hasOneInTheMinuteOf(it.toEpochMilli()) }) {
+            Log.d(TAG, "Not saving ${checkIns.size}: a duplicate")
+            null
+        } else {
+            checkIns.map { insert(it.toEpochMilli()) }
+        }
     }
 
     /**
@@ -77,15 +92,18 @@ class CheckInContentProvider private constructor(context: Context) {
                     return@transaction SaveResult.TooManyOnOneDay(fullDay)
                 }
             }
-            for (millis in toSave) {
-                val contentValues = ContentValues()
-                contentValues.put(DatabaseHelper.CHECKIN_DATETIME, millis)
-                // insert() would only log a failure and carry on
-                insertOrThrow(DatabaseHelper.CHECKIN_TABLE, null, contentValues)
-            }
+            toSave.forEach { insert(it) }
             Log.d(TAG, "Saved ${toSave.size}, skipped ${checkIns.size - toSave.size} as duplicates")
             SaveResult.Saved(toSave.size)
         }
+
+    private fun SQLiteDatabase.insert(millis: Long): SavedCheckIn {
+        val contentValues = ContentValues()
+        contentValues.put(DatabaseHelper.CHECKIN_DATETIME, millis)
+        // insert() would only log a failure and carry on
+        val id = insertOrThrow(DatabaseHelper.CHECKIN_TABLE, null, contentValues)
+        return SavedCheckIn(id, Instant.ofEpochMilli(millis))
+    }
 
     // The first day, as the phone's time zone divides the days, that would have more than
     // [most] check-ins with [toSave] on top of [saved]: the days as the list shows them
@@ -145,13 +163,17 @@ class CheckInContentProvider private constructor(context: Context) {
      */
     fun deleteCheckIn(id: Long): Boolean {
         Log.d(TAG, "deleteCheckIn()")
-        val deleted = database.delete(
-            DatabaseHelper.CHECKIN_TABLE,
-            "${DatabaseHelper.CHECKIN_ID} = ?",
-            arrayOf(id.toString()),
-        )
-        return deleted > 0
+        return database.deleteRow(id)
     }
+
+    /** Deletes the check-ins in these rows, as [deleteCheckIn] does one. If it throws, none. */
+    fun deleteCheckIns(ids: List<Long>) {
+        Log.d(TAG, "deleteCheckIns()")
+        database.transaction { ids.forEach { deleteRow(it) } }
+    }
+
+    private fun SQLiteDatabase.deleteRow(id: Long): Boolean =
+        delete(DatabaseHelper.CHECKIN_TABLE, "${DatabaseHelper.CHECKIN_ID} = ?", arrayOf(id.toString())) > 0
 
     /** Every check-in, newest first, as the local time it is in the phone's time zone now. */
     fun getAll(): List<LocalDateTime> {
