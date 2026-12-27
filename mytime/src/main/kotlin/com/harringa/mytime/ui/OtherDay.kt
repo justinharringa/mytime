@@ -39,7 +39,7 @@ private const val LAST = "last"
 private const val FIRST_YEAR = 2000
 
 /**
- * The date picker for the day of a [CheckInTime.Custom] while it is open, with the day that is
+ * The date picker for the day of a check-in while it is open, with the day that is
  * selected in it.
  */
 class OtherDay private constructor(
@@ -71,7 +71,7 @@ class OtherDay private constructor(
     companion object {
         /** Opens on the day [shown], when it is [today], for someone who writes dates as in [locale]. */
         fun of(shown: LocalDate, today: LocalDate, locale: Locale): OtherDay {
-            // As far ahead as a tap on the day goes: a check-in is of what happens, not a plan
+            // Tomorrow is for a check-in around midnight. It is of what happens, and not a plan.
             val last = maxOf(shown, today.plusDays(1))
             return of(
                 id = UUID.randomUUID().toString(),

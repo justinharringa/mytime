@@ -1,14 +1,18 @@
 package com.harringa.mytime;
 
+import static com.harringa.mytime.testing.DatePickerDialogKt.dayButton;
+import static com.harringa.mytime.testing.DatePickerDialogKt.pickDay;
 import static com.harringa.mytime.testing.TimePickerDialogKt.checkInTime;
 import static com.harringa.mytime.testing.TimePickerDialogKt.openTimePicker;
 import static com.harringa.mytime.testing.TimePickerDialogKt.optionPicked;
 import static com.harringa.mytime.testing.TimePickerDialogKt.options;
 import static com.harringa.mytime.testing.TimePickerDialogKt.pickTime;
+import static com.harringa.mytime.testing.TimePickerDialogKt.timeButton;
 import static com.harringa.mytime.testing.TimePickerDialogKt.timePicker;
 import static com.harringa.mytime.testing.Waits.waitUntil;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
@@ -20,7 +24,6 @@ import android.os.Bundle;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.provider.Settings;
-import android.view.View;
 import android.view.ViewConfiguration;
 
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat;
@@ -64,17 +67,14 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
-import java.util.Objects;
 import java.util.TimeZone;
 import java.util.concurrent.CountDownLatch;
 import java.util.function.Consumer;
-import java.util.stream.Collectors;
-import java.util.stream.Stream;
 
 /**
- * What a check-in is for: the four things to pick from under the list, and the time picker that
- * one of them opens. That a pick lasts as long as the stay in the app is in
- * {@link MyTimeMainActivityTest}.
+ * What a check-in is for: the three things to pick from under the list, and the time, which opens
+ * the time picker. The day is in {@link MyTimeMainActivityOtherDayTest}. That a pick lasts as long as the stay
+ * in the app is in {@link MyTimeMainActivityTest}.
  */
 @RunWith(RobolectricTestRunner.class)
 @Config(qualifiers = PickerScreens.PHONE)
@@ -102,18 +102,18 @@ public class MyTimeMainActivityPickerTest {
         assertTrue(CheckIns.save(provider, EARLIER_CHECK_IN));
     }
 
-    // ---- The four options ----
+    // ---- The three options ----
 
-    // In the order of issue #9, with "Now" picked: a check-in is one tap
+    // In the order of time, with "Now" picked: a check-in is one tap
     @Test
-    public void offersTheFourOptionsAndStartsWithNow() {
+    public void offersTheThreeOptionsAndStartsWithNow() {
         try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
-            assertEquals(List.of("Custom", "−1 min", "Now", "+1 min"), textsOf(options(screen)));
+            assertEquals(List.of("−1 min", "Now", "+1 min"), textsOf(options(screen)));
             assertEquals("Now", optionPicked(screen));
         }
     }
 
-    // One of four, which TalkBack must not call a box to tick
+    // One of three, which TalkBack must not call a box to tick
     @Test
     public void talkBackIsToldThatTheOptionsAreOneChoice() {
         try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
@@ -131,14 +131,14 @@ public class MyTimeMainActivityPickerTest {
     @Test
     public void talkBackSaysInWordsWhatTheShortLabelsMean() {
         try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
-            assertNull(screen.button("Custom").contentDescription());
             assertEquals("+1 min, 1 minute after", screen.button("+1 min").contentDescription());
             assertNull(screen.button("Now").contentDescription());
             assertEquals("−1 min, 1 minute before", screen.button("−1 min").contentDescription());
         }
     }
 
-    // The time that Check In would save, which TalkBack says what it is
+    // The time that Check In would save. TalkBack says it as it is shown, for "tap 7:05 AM" to work,
+    // and then what it is and what a tap does.
     @Test
     public void theTimeOfTheCheckInIsShownAndTalkBackIsToldWhatItIs() {
         try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
@@ -146,7 +146,10 @@ public class MyTimeMainActivityPickerTest {
 
             final Node time = screen.tagged(com.harringa.mytime.ui.TestTags.CHECK_IN_TIME);
             assertEquals("7:05 AM", time.text().replace('\u202f', ' '));
-            assertEquals("Check-in time: 7:05 AM", time.contentDescription().replace('\u202f', ' '));
+            assertEquals("7:05 AM, check-in time", spokenTime());
+            assertEquals("change the time", clickLabel(timeButton(screen)));
+            assertTrue(timeButton(screen).insideForTalkBack().stream()
+                    .anyMatch(part -> "android.widget.Button".contentEquals(part.getClassName())));
         }
     }
 
@@ -266,7 +269,7 @@ public class MyTimeMainActivityPickerTest {
         }
     }
 
-    // ---- Custom ----
+    // ---- Another time ----
 
     @Test
     public void aCustomTimeIsTheOneCheckInSaves() {
@@ -274,7 +277,7 @@ public class MyTimeMainActivityPickerTest {
             pickTime(screen, 16, 45);
 
             assertNull(timePicker(screen));
-            assertEquals("Custom", optionPicked(screen));
+            assertNull(optionPicked(screen));
             assertEquals(LocalTime.of(16, 45), checkInTime(screen));
             final LocalDate dayBefore = LocalDate.now();
             checkIn(2);
@@ -306,7 +309,7 @@ public class MyTimeMainActivityPickerTest {
         try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
             openTimePicker(screen).ok();
 
-            assertEquals("Custom", optionPicked(screen));
+            assertNull(optionPicked(screen));
             assertShows(0);
         }
     }
@@ -543,7 +546,7 @@ public class MyTimeMainActivityPickerTest {
                 state.putString("checkInTime", picked.toString());
             });
 
-            assertEquals("Custom", optionPicked(screen));
+            assertNull(optionPicked(screen));
             assertEquals(LocalTime.of(23, 30), checkInTime(screen));
             checkIn(2);
 
@@ -590,27 +593,25 @@ public class MyTimeMainActivityPickerTest {
         }
     }
 
-    // ---- The day is shown when it is not today ----
+    // ---- The day is shown ----
 
     @Test
     public void theDayIsShownNextToATimeOfYesterday() {
         clock.moveToWhereItIs(LocalTime.of(0, 10));
         final LocalDate yesterday = LocalDate.now().minusDays(1);
         try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
-            assertNull(shownDay());
+            assertEquals("Today", shownDay());
 
             pickTime(screen, 23, 30);
 
             assertEquals(LocalTime.of(23, 30), checkInTime(screen));
             assertEquals(inShort(yesterday), shownDay());
-            assertEquals("Check-in time: 11:30 PM on " + inFull(yesterday), spokenTime());
+            assertEquals("11:30 PM, check-in time", spokenTime());
             checkIn(2);
             assertEquals(yesterday.atTime(23, 30), provider.getAll().get(0));
 
-            // And not next to one of today
-            screen.button("Now").click();
-            assertNull(shownDay());
-            assertEquals("Check-in time: 12:10 AM", spokenTime());
+            assertEquals("Today", shownDay());
+            assertEquals("12:10 AM, check-in time", spokenTime());
         }
     }
 
@@ -623,7 +624,7 @@ public class MyTimeMainActivityPickerTest {
             assertEquals(LocalTime.MIDNIGHT, checkInTime(screen));
             assertEquals(inShort(monday.plusDays(1)), shownDay());
             screen.button("−1 min").click();
-            assertNull(shownDay());
+            assertEquals("Today", shownDay());
 
             clock.letPassOnTheClock(Duration.ofMinutes(1));
             theNextMinuteStarts();
@@ -664,11 +665,16 @@ public class MyTimeMainActivityPickerTest {
         }
     }
 
-    /** The day that is shown with the time of the check-in, or null if there is none. */
+    /** The day that is shown with the time of the check-in. */
     private String shownDay() {
-        final List<Node> days = screen.allTagged(com.harringa.mytime.ui.TestTags.CHECK_IN_DATE);
-        assertTrue(days.size() <= 1);
-        return days.isEmpty() ? null : days.get(0).text();
+        return screen.tagged(com.harringa.mytime.ui.TestTags.CHECK_IN_DATE).text();
+    }
+
+    /** What a tap on it does, as TalkBack is told: "double-tap to ...". */
+    private static String clickLabel(Node button) {
+        return button.forTalkBack().getActionList().stream()
+                .filter(action -> action.getId() == AccessibilityNodeInfoCompat.ACTION_CLICK)
+                .map(action -> String.valueOf(action.getLabel())).findFirst().orElse(null);
     }
 
     private String spokenTime() {
@@ -813,7 +819,7 @@ public class MyTimeMainActivityPickerTest {
         try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
             screen.button("−1 min").click();
             openTimePicker(screen).ok();
-            assertEquals("Custom", optionPicked(screen));
+            assertNull(optionPicked(screen));
             checkIn(2);
             assertEquals(minute.minusSeconds(60), provider.getAllInstants().get(0));
         }
@@ -838,160 +844,109 @@ public class MyTimeMainActivityPickerTest {
         }
     }
 
-    // ---- Switching the day ----
+    // ---- After it is saved ----
 
-    // The day of a custom time is a guess, and the user has the last word: a tap goes on to the
-    // next of the three, and from today to yesterday first
+    // Yesterday's forgotten 17:00 is done then. Whoever taps Check In next is thinking of now.
     @Test
-    public void aTapOnTheDaySwitchesIt() {
-        clock.moveToWhereItIs(LocalTime.of(8, 0));
-        final LocalDate today = LocalDate.now();
-        try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
-            pickTime(screen, 21, 0);
-            assertEquals(inShort(today.minusDays(1)), day().text());
-
-            day().click();
-            assertEquals(inShort(today.plusDays(1)), day().text());
-            assertEquals("Check-in time: 9:00 PM on " + inFull(today.plusDays(1)), spokenTime());
-            day().click();
-            assertEquals("Today", day().text());
-            assertEquals("Check-in time: 9:00 PM", spokenTime());
-            day().click();
-            assertEquals(inShort(today.minusDays(1)), day().text());
-            assertEquals("Check-in time: 9:00 PM on " + inFull(today.minusDays(1)), spokenTime());
-            day().click();
-            day().click();
-
-            assertEquals(LocalTime.of(21, 0), checkInTime(screen));
-            assertEquals("Custom", optionPicked(screen));
-            checkIn(2);
-            assertEquals(today.atTime(21, 0), provider.getAll().get(0));
-        }
-    }
-
-    // The case that no guess gets right: a check-out from just after midnight, added just before
-    // the next one
-    @Test
-    public void aTimeOfTheOtherEndOfTheDayCanBeSaved() {
-        clock.moveToWhereItIs(LocalTime.of(23, 10));
-        final LocalDate today = LocalDate.now();
-        try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
-            pickTime(screen, 0, 5);
-            assertEquals(inShort(today.plusDays(1)), day().text());
-            day().click();
-            assertEquals("Today", day().text());
-            checkIn(2);
-            assertEquals(today.atTime(0, 5), provider.getAll().get(0));
-        }
-    }
-
-    // Forgotten yesterday, and added the next morning: 17:00 is taken for one of today then
-    @Test
-    public void theCheckOutThatWasForgottenIsOneTapAway() {
-        clock.moveToWhereItIs(LocalTime.of(9, 0));
-        final LocalDate today = LocalDate.now();
+    public void afterACheckInItIsForNowAgain() {
+        final LocalDate yesterday = LocalDate.now().minusDays(1);
         try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
             pickTime(screen, 17, 0);
-            assertEquals("Today", day().text());
-            day().click();
+            pickDay(screen, yesterday);
             checkIn(2);
-            assertEquals(today.minusDays(1).atTime(17, 0), provider.getAll().get(0));
-        }
-    }
 
-    // It is part of what is picked: it stays as long as that does, and goes with it
-    @Test
-    public void aSwitchedDayStaysThroughARotationAndGoesWithThePick() {
-        final LocalDate today = LocalDate.now();
-        try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
-            pickTime(screen, 9, 0);
-            assertEquals("Today", day().text());
-            day().click();
-            scenario.recreate();
-            settle();
-            assertEquals(inShort(today.minusDays(1)), day().text());
-
-            // The picker opened and confirmed as it is changes nothing
-            openTimePicker(screen).ok();
-            assertEquals(LocalTime.of(9, 0), checkInTime(screen));
-            assertEquals(inShort(today.minusDays(1)), day().text());
-
-            // Nor does another time change the day that the user has put right, also with a
-            // rotation while the picker is open
-            openTimePicker(screen).set(9, 1);
-            scenario.recreate();
-            readTheDialog();
-            timePicker(screen).ok();
-            assertEquals(LocalTime.of(9, 1), checkInTime(screen));
-            assertEquals(inShort(today.minusDays(1)), day().text());
-
-            screen.button("Now").click();
-            assertNull(shownDay());
-
-            pickTime(screen, 9, 0);
-            assertEquals("Today", day().text());
-            day().click();
-            scenario.moveToState(Lifecycle.State.CREATED);
-            scenario.moveToState(Lifecycle.State.RESUMED);
+            assertEquals(yesterday.atTime(17, 0), provider.getAll().get(0));
             assertEquals("Now", optionPicked(screen));
-            assertNull(shownDay());
-            pickTime(screen, 9, 1);
-            assertEquals("Today", day().text());
-        }
-    }
+            assertEquals("Today", shownDay());
+            assertShows(0);
 
-    // Yesterday's forgotten 17:00 is done then, and the next one is today's as likely as any
-    @Test
-    public void afterACheckInWithASwitchedDayTheNextPickIsGuessedAnew() {
-        clock.moveToWhereItIs(LocalTime.of(17, 5));
-        final LocalDate today = LocalDate.now();
-        try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
-            pickTime(screen, 17, 0);
-            day().click();
-            checkIn(2);
-            assertEquals(today.minusDays(1).atTime(17, 0), provider.getAll().get(0));
-            // What is picked stays, as ever
-            assertEquals(inShort(today.minusDays(1)), day().text());
+            screen.button("+1 min").click();
+            checkIn(3);
+            assertEquals("Now", optionPicked(screen));
+
+            // Also when the phone is turned, which does not bring it back
             scenario.recreate();
             settle();
-            assertEquals(inShort(today.minusDays(1)), day().text());
-
-            // The picker opens at 17:00, and OK can only mean another one
-            openTimePicker(screen).ok();
-
-            assertEquals(LocalTime.of(17, 0), checkInTime(screen));
-            assertEquals("Today", day().text());
-            checkIn(3);
-            assertEquals(today.atTime(17, 0), provider.getAll().get(0));
+            assertEquals("Now", optionPicked(screen));
+            // And once: the same picked again is picked
+            screen.button("+1 min").click();
+            scenario.recreate();
+            settle();
+            assertEquals("+1 min", optionPicked(screen));
         }
     }
 
-    // A second tap saves nothing, as the first one has taken the minute. It was used all the same.
+    // The save takes a while, behind an import say, and the phone is turned in the meantime
     @Test
-    public void aSecondCheckInForTheSamePickDoesNotKeepItsDay() {
-        clock.moveToWhereItIs(LocalTime.of(17, 5));
+    public void itIsForNowAgainAlsoWhenThePhoneIsTurnedBeforeItIsSaved() throws Exception {
         try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
             pickTime(screen, 17, 0);
-            day().click();
-            checkIn(2);
-            checkIn(2);
-            assertNotNull(ShadowToast.getTextOfLatestToast());
-
-            pickTime(screen, 9, 0);
-
-            assertEquals("Today", day().text());
+            pickDay(screen, LocalDate.now().minusDays(1));
+            final CountDownLatch otherWork = MyTimeMainActivityDeleteTest.occupyTheDatabaseThread();
+            try {
+                screen.button("Check In").click();
+                // Not before there is a check-in
+                assertEquals(LocalTime.of(17, 0), checkInTime(screen));
+                scenario.recreate();
+                settle();
+                assertEquals(LocalTime.of(17, 0), checkInTime(screen));
+            } finally {
+                otherWork.countDown();
+            }
+            waitUntil("now", () -> "Now".equals(optionPicked(screen)));
+            assertEquals("Today", shownDay());
         }
     }
 
-    // The save takes a while, behind an import say. The time that the user sets in the meantime
-    // is for the next check-in already, and so it is after a rotation.
+    // What the user has picked in the meantime is for the next check-in, and stays
+    @Test
+    public void whatIsPickedWhileTheCheckInIsBeingSavedStays() throws Exception {
+        try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
+            final CountDownLatch otherWork = MyTimeMainActivityDeleteTest.occupyTheDatabaseThread();
+            try {
+                screen.button("Check In").click();
+                screen.button("+1 min").click();
+            } finally {
+                otherWork.countDown();
+            }
+            waitUntil("the check-in to be saved", () -> provider.getAll().size() == 2);
+            waitUntil("the button", () -> screen.button("Check In").isEnabled());
+            assertEquals("+1 min", optionPicked(screen));
+        }
+    }
+
+    // As it was not saved, the user puts right what is picked: the next minute, of the same day
+    @Test
+    public void whatIsPickedStaysWhenItsMinuteWasTaken() {
+        clock.moveToWhereItIs(LocalTime.of(17, 5));
+        final LocalDate yesterday = LocalDate.now().minusDays(1);
+        assertTrue(CheckIns.save(provider, yesterday.atTime(17, 0)));
+        try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
+            pickTime(screen, 17, 0);
+            pickDay(screen, yesterday);
+            screen.button("Check In").click();
+            waitUntil("the button", () -> screen.button("Check In").isEnabled());
+            // For another day than the one that is seen in the list now
+            assertEquals("Already checked in at 17:00 on " + inFull(yesterday), ShadowToast.getTextOfLatestToast());
+            assertEquals(LocalTime.of(17, 0), checkInTime(screen));
+
+            pickTime(screen, 17, 1);
+
+            assertEquals(inShort(yesterday), shownDay());
+            checkIn(3);
+            assertEquals(yesterday.atTime(17, 1), provider.getAll().get(0));
+        }
+    }
+
+    // The time picker can be opened on what is being saved. The time that is set in it is for the
+    // next check-in already, and so it is after a rotation.
     @Test
     public void theNextPickIsGuessedAnewAlsoWhileTheCheckInIsStillBeingSaved() throws Exception {
         clock.moveToWhereItIs(LocalTime.of(17, 5));
         for (boolean rotated : new boolean[] {false, true}) {
             try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
                 pickTime(screen, 17, 0);
-                day().click();
+                pickDay(screen, LocalDate.now().minusDays(1));
                 final CountDownLatch otherWork = MyTimeMainActivityDeleteTest.occupyTheDatabaseThread();
                 try {
                     screen.button("Check In").click();
@@ -1004,8 +959,10 @@ public class MyTimeMainActivityPickerTest {
                     otherWork.countDown();
                 }
                 waitUntil("the check-in to be saved", () -> provider.getAll().size() == 2);
+                settle();
                 timePicker(screen).ok();
-                assertEquals("rotated: " + rotated, "Today", day().text());
+                assertEquals("rotated: " + rotated, "Today", shownDay());
+                assertEquals(LocalTime.of(9, 0), checkInTime(screen));
             }
             assertTrue(provider.deleteCheckIn(provider.getAllSaved().get(0).getId()));
         }
@@ -1013,14 +970,14 @@ public class MyTimeMainActivityPickerTest {
 
     // And while it is not known yet that its minute is taken
     @Test
-    public void aSwitchedDayStaysWhenItsMinuteTurnsOutToBeTaken() throws Exception {
+    public void aDayThatWasPickedStaysWhenItsMinuteTurnsOutToBeTaken() throws Exception {
         clock.moveToWhereItIs(LocalTime.of(17, 5));
         final LocalDate yesterday = LocalDate.now().minusDays(1);
         assertTrue(CheckIns.save(provider, yesterday.atTime(17, 0)));
         for (boolean rotated : new boolean[] {false, true}) {
             try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
                 pickTime(screen, 17, 0);
-                day().click();
+                pickDay(screen, yesterday);
                 final CountDownLatch otherWork = MyTimeMainActivityDeleteTest.occupyTheDatabaseThread();
                 try {
                     screen.button("Check In").click();
@@ -1037,136 +994,9 @@ public class MyTimeMainActivityPickerTest {
                 // Its turn comes after the save
                 MyTimeMainActivityDeleteTest.occupyTheDatabaseThread().countDown();
                 timePicker(screen).ok();
-                assertEquals("rotated: " + rotated, inShort(yesterday), day().text());
+                assertEquals("rotated: " + rotated, inShort(yesterday), shownDay());
             }
         }
-    }
-
-    // Its minute is taken, so the user goes on to the next: of the same day
-    @Test
-    public void aSwitchedDayStaysWhenItsMinuteWasTaken() {
-        clock.moveToWhereItIs(LocalTime.of(17, 5));
-        final LocalDate yesterday = LocalDate.now().minusDays(1);
-        assertTrue(CheckIns.save(provider, yesterday.atTime(17, 0)));
-        try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
-            pickTime(screen, 17, 0);
-            day().click();
-            screen.button("Check In").click();
-            waitUntil("the button", () -> screen.button("Check In").isEnabled());
-            // For another day than the one that is seen in the list now
-            assertEquals("Already checked in at 17:00 on " + inFull(yesterday), ShadowToast.getTextOfLatestToast());
-
-            pickTime(screen, 17, 1);
-
-            assertEquals(inShort(yesterday), day().text());
-            checkIn(3);
-            assertEquals(yesterday.atTime(17, 1), provider.getAll().get(0));
-        }
-    }
-
-    // One of these three also when the app has been open for days
-    @Test
-    public void aDayLongPastIsSwitchedToToday() {
-        final LocalDate today = LocalDate.now();
-        try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
-            pickTime(screen, 9, 0);
-            recreateWith(scenario, state -> state.putString("checkInTime", today.minusDays(4) + "T09:00"));
-            assertEquals(inShort(today.minusDays(4)), day().text());
-            day().click();
-            assertEquals("Today", day().text());
-        }
-    }
-
-    // "+1 min" and "−1 min" have the day that the clock gives them: it is shown, and
-    // there is nothing to switch
-    @Test
-    public void theDayOfAMinuteFromNowIsNotSwitched() {
-        clock.moveToWhereItIs(LocalTime.of(0, 0));
-        try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
-            screen.button("−1 min").click();
-            assertNotNull(shownDay());
-            assertEquals(5, screen.tagged(com.harringa.mytime.ui.TestTags.CHECK_IN_BAR).clickables().size());
-            openTimePicker(screen).ok();
-            assertEquals(6, screen.tagged(com.harringa.mytime.ui.TestTags.CHECK_IN_BAR).clickables().size());
-        }
-    }
-
-    @Test
-    public void talkBackReadsTheDayAndOffersToSwitchIt() {
-        final LocalDate today = LocalDate.now();
-        try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
-            pickTime(screen, 9, 0);
-            LocalDate shown = today;
-            for (LocalDate next : List.of(today.minusDays(1), today.plusDays(1), today)) {
-                final AccessibilityNodeInfoCompat day = day().forTalkBack();
-                final List<AccessibilityNodeInfoCompat> parts = day().insideForTalkBack();
-                assertTrue(parts.stream().anyMatch(part -> "android.widget.Button".contentEquals(part.getClassName())));
-                assertTrue(day.isVisibleToUser());
-                // In full, and once
-                assertEquals(List.of(shown.equals(today) ? "Today" : inFull(shown)), Stream.concat(Stream.of(day), parts.stream())
-                        .map(part -> part.getContentDescription() != null ? part.getContentDescription() : part.getText())
-                        .filter(Objects::nonNull).map(String::valueOf).collect(Collectors.toList()));
-                shown = next;
-                assertEquals("switch to " + inFull(next), day.getActionList().stream()
-                        .filter(action -> action.getId() == AccessibilityNodeInfoCompat.ACTION_CLICK)
-                        .map(action -> String.valueOf(action.getLabel())).findFirst().orElse(null));
-                // And says the new one by itself
-                assertEquals(View.ACCESSIBILITY_LIVE_REGION_POLITE, day.getLiveRegion());
-                day().accessibilityClick();
-            }
-            assertEquals("Today", day().text());
-        }
-    }
-
-    @Test
-    public void theDayIsSwitchedWithAKeyboard() {
-        screen.isUsedWithAKeyboard();
-        final LocalDate today = LocalDate.now();
-        try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
-            pickTime(screen, 9, 0);
-            screen.button("+1 min").focus();
-            screen.button("+1 min").press("Tab");
-            assertTrue(day().hasFocus());
-
-            day().press("Enter");
-
-            assertEquals(inShort(today.minusDays(1)), day().text());
-            assertTrue(day().hasFocus());
-            day().press("Tab");
-            assertTrue(screen.button("Check In").hasFocus());
-        }
-    }
-
-    @Test
-    public void theDayIsLargeEnoughToTap() {
-        try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
-            pickTime(screen, 9, 0);
-            final int[] target = day().touchBounds();
-            final float density = context.getResources().getDisplayMetrics().density;
-            assertTrue(target[2] - target[0] >= 48 * density);
-            assertTrue(target[3] - target[1] >= 48 * density);
-            for (String other : List.of("−1 min", "+1 min", "Check In")) {
-                assertFalse(other, ThemeTest.overlap(target, screen.button(other).touchBounds()));
-            }
-        }
-    }
-
-    // The second tap of a double tap on OK, which is above it
-    @Test
-    public void aSecondTapOnOkDoesNotSwitchTheDay() {
-        try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
-            pickTime(screen, 9, 0);
-            final TimePickerDialog picker = openTimePicker(screen);
-            final long tapped = SystemClock.uptimeMillis();
-            picker.okButton().click();
-            day().getsATapMadeAt(tapped + lateForASecondTap(), tapped + lateForASecondTap() + 50);
-            assertEquals("Today", day().text());
-        }
-    }
-
-    /** The button with the day of a custom time. */
-    private Node day() {
-        return screen.button(shownDay());
     }
 
     // ---- The size of the screen ----
@@ -1206,11 +1036,9 @@ public class MyTimeMainActivityPickerTest {
                 screen.button("−1 min").scrollIntoView();
                 screen.button("−1 min").click();
                 assertPickedOptionIsInView(size);
-                screen.button("Custom").scrollIntoView();
                 pickTime(screen, 23, 30);
 
-                assertPickedOptionIsInView(size);
-                assertNotNull(shownDay());
+                assertNotEquals("Today", shownDay());
                 final int bar = screen.tagged(com.harringa.mytime.ui.TestTags.CHECK_IN_BAR).bounds()[1];
                 final int list = screen.tagged(com.harringa.mytime.ui.TestTags.CHECK_IN_LIST).bounds()[1];
                 assertTrue(size + ": the list has " + (bar - list), bar - list >= 80);
@@ -1353,12 +1181,12 @@ public class MyTimeMainActivityPickerTest {
 
     // ---- Taps that arrive at the wrong moment ----
 
-    // The second tap of a double tap on Custom is on the picker that has just opened there
+    // The second tap of a double tap on the time is on the picker that has just opened there
     @Test
-    public void aSecondTapOnCustomDoesNotAnswerThePicker() {
+    public void aSecondTapOnTheTimeDoesNotAnswerThePicker() {
         try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
             final long tapped = SystemClock.uptimeMillis();
-            screen.button("Custom").click();
+            timeButton(screen).click();
             final TimePickerDialog picker = timePicker(screen);
             assertNotNull("no time picker opened", picker);
             letPassSince(tapped, lateForASecondTap());
@@ -1378,9 +1206,9 @@ public class MyTimeMainActivityPickerTest {
     // It may reach the app late, while that is busy. It is a second tap all the same, by when
     // it was made.
     @Test
-    public void aSecondTapOnCustomDoesNotAnswerThePickerHoweverLateTheAppGetsIt() {
+    public void aSecondTapOnTheTimeDoesNotAnswerThePickerHoweverLateTheAppGetsIt() {
         try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
-            screen.button("Custom").click();
+            timeButton(screen).click();
             final long opened = SystemClock.uptimeMillis();
             final TimePickerDialog picker = timePicker(screen);
             final int doubleTap = ViewConfiguration.getDoubleTapTimeout();
@@ -1429,7 +1257,7 @@ public class MyTimeMainActivityPickerTest {
 
             settle();
             assertEquals(List.of(EARLIER_CHECK_IN), provider.getAll());
-            assertEquals(firstOn.equals("OK") ? "Custom" : "Now", optionPicked(screen));
+            assertEquals(firstOn.equals("OK") ? null : "Now", optionPicked(screen));
 
             // A tap that is one works as ever
             if (secondOn.equals("Check In")) {
@@ -1504,7 +1332,7 @@ public class MyTimeMainActivityPickerTest {
         }
     }
 
-    // The other way round: a tap on Custom that was on its way when the message opened
+    // The other way round: a tap on the time that was on its way when the message opened
     @Test
     public void thePickerDoesNotOpenOnTopOfAMessage() {
         try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
@@ -1513,7 +1341,7 @@ public class MyTimeMainActivityPickerTest {
             final Message message = screen.latestMessage();
             assertTrue(message.isShowing());
 
-            screen.button("Custom").click();
+            timeButton(screen).click();
 
             assertNull(timePicker(screen));
             assertTrue(message.isShowing());
@@ -1530,7 +1358,7 @@ public class MyTimeMainActivityPickerTest {
         try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
             waitUntil("the list", () -> screen.rowCount() == 1);
             screen.atOnce(
-                    screen.button("Custom").whenClicked(),
+                    timeButton(screen).whenClicked(),
                     screen.row("01/05/26").whenActionIsChosen("Delete a check-in"));
 
             assertNotNull(timePicker(screen));
@@ -1541,7 +1369,7 @@ public class MyTimeMainActivityPickerTest {
 
             screen.atOnce(
                     screen.row("01/05/26").whenActionIsChosen("Delete a check-in"),
-                    screen.button("Custom").whenClicked());
+                    timeButton(screen).whenClicked());
 
             assertNull(timePicker(screen));
             assertTrue(screen.latestMessage().isShowing());
@@ -1575,7 +1403,7 @@ public class MyTimeMainActivityPickerTest {
             list.press("Tab");
             assertTrue(list.hasFocus());
 
-            for (String option : List.of("Custom", "−1 min", "Now", "+1 min")) {
+            for (String option : List.of("−1 min", "Now", "+1 min")) {
                 list.press("Tab");
                 assertTrue(option, screen.button(option).hasFocus());
             }
@@ -1583,6 +1411,10 @@ public class MyTimeMainActivityPickerTest {
             assertEquals("+1 min", optionPicked(screen));
             assertTrue(screen.button("+1 min").hasFocus());
 
+            list.press("Tab");
+            assertTrue(dayButton(screen).hasFocus());
+            list.press("Tab");
+            assertTrue(timeButton(screen).hasFocus());
             list.press("Tab");
             assertTrue(screen.button("Check In").hasFocus());
         }
@@ -1594,9 +1426,9 @@ public class MyTimeMainActivityPickerTest {
         screen.isUsedWithAKeyboard();
         try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
             waitUntil("the list", () -> screen.rowCount() == 1);
-            screen.button("Custom").focus();
+            timeButton(screen).focus();
             // No finger, so no double tap to wait for
-            screen.button("Custom").press("Enter");
+            timeButton(screen).press("Enter");
             final TimePickerDialog picker = timePicker(screen);
             assertNotNull("no time picker opened", picker);
             screen.icon("Switch to text input mode").focus();
@@ -1618,7 +1450,7 @@ public class MyTimeMainActivityPickerTest {
             assertFalse(picker.isShowing());
             assertEquals(LocalTime.of(checkInTime(screen).getHour() < 12 ? 7 : 19, 30), checkInTime(screen));
             // And goes on from where it was
-            assertTrue(screen.button("Custom").hasFocus());
+            assertTrue(timeButton(screen).hasFocus());
         }
     }
 
@@ -1632,6 +1464,8 @@ public class MyTimeMainActivityPickerTest {
         screen.button("Check In").click();
         waitUntil("the check-in to be saved", () -> provider.getAll().size() == saved);
         waitUntil("the button to be enabled again", () -> screen.button("Check In").isEnabled());
+        // For what is tapped next not to be the second tap of a double tap
+        letPass(ViewConfiguration.getDoubleTapTimeout());
     }
 
     /** When the minute that the clock shows began. */

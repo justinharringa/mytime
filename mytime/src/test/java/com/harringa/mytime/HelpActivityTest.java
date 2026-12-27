@@ -72,7 +72,7 @@ public class HelpActivityTest {
                 help.append(paragraph.text().replace('\u00a0', ' ')).append('\n');
             }
             for (int label : new int[] {
-                    R.string.checkInButton, R.string.minuteAfter, R.string.minuteBefore, R.string.customTime,
+                    R.string.checkInButton, R.string.minuteAfter, R.string.minuteBefore, R.string.undoButton,
                     R.string.missingCheckInText, R.string.deleteCheckInTitle, R.string.exportTitle,
                     R.string.importTitle, R.string.settingsTitle, android.R.string.ok}) {
                 final String text = resources.getString(label);

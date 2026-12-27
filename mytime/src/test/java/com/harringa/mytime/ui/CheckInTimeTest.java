@@ -190,16 +190,13 @@ public class CheckInTimeTest {
         }
     }
 
-    // A tap on the day goes from tomorrow to today, to yesterday, and to tomorrow again
+    // The user chooses a day: any, however far away, and the time stays
     @Test
-    public void theDayGoesOnToTheNextOfThree() {
+    public void theDayThatIsChosenHasTheSameTime() {
         final ZonedDateTime now = newYork(2026, 1, 1, 9, 0, 0);
-        assertEquals(switched("2026-01-01T21:00"), custom("2026-01-02T21:00").onTheNextDay(now));
-        assertEquals(switched("2025-12-31T21:00"), custom("2026-01-01T21:00").onTheNextDay(now));
-        assertEquals(switched("2026-01-02T21:00"), custom("2025-12-31T21:00").onTheNextDay(now));
-        // With the app open for days, or the clock set back
-        assertEquals(switched("2026-01-01T21:00"), custom("2025-12-28T21:00").onTheNextDay(now));
-        assertEquals(switched("2026-01-01T21:00"), custom("2026-01-05T21:00").onTheNextDay(now));
+        for (String day : List.of("2026-01-02", "2026-01-01", "2025-12-31", "2025-12-28", "2000-01-01")) {
+            assertEquals(switched(day + "T21:00"), custom("2026-01-02T21:00").onDay(LocalDate.parse(day), now));
+        }
     }
 
     // The picker opened with a time of yesterday at 09:00, and the user sets one
@@ -224,18 +221,18 @@ public class CheckInTimeTest {
     }
 
     @Test
-    public void theDaySwitchedToMayBeOneThatTheClocksChange() {
+    public void theDayThatIsChosenMayBeOneThatTheClocksChange() {
         // Yesterday's 01:50: the later of the two is nearer
         final ZonedDateTime monday = newYork(2026, 11, 2, 9, 0, 0);
         assertEquals(new CheckInTime.Custom(LocalDateTime.parse("2026-11-01T01:50"), true, true),
-                custom("2026-11-02T01:50").onTheNextDay(monday));
+                custom("2026-11-02T01:50").onDay(LocalDate.parse("2026-11-01"), monday));
         // Tomorrow's: the earlier
         final ZonedDateTime saturday = newYork(2026, 10, 31, 9, 0, 0);
-        assertEquals(switched("2026-11-01T01:50"), custom("2026-10-30T01:50").onTheNextDay(saturday));
+        assertEquals(switched("2026-11-01T01:50"), custom("2026-10-30T01:50").onDay(LocalDate.parse("2026-11-01"), saturday));
         // 02:30 is skipped, and 02:30 again on a day that has it
         final ZonedDateTime sunday = newYork(2026, 3, 8, 9, 0, 0);
-        assertEquals("2026-03-08T03:30", at(custom("2026-03-09T02:30").onTheNextDay(sunday), sunday));
-        assertEquals("2026-03-07T02:30", at(custom("2026-03-08T02:30").onTheNextDay(sunday), sunday));
+        assertEquals("2026-03-08T03:30", at(custom("2026-03-09T02:30").onDay(LocalDate.parse("2026-03-08"), sunday), sunday));
+        assertEquals("2026-03-07T02:30", at(custom("2026-03-08T02:30").onDay(LocalDate.parse("2026-03-07"), sunday), sunday));
     }
 
     private static void assertConfirmed(String[] row, LocalDate openedOn) {

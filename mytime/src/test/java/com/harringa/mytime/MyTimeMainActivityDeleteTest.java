@@ -1,5 +1,6 @@
 package com.harringa.mytime;
 
+import static com.harringa.mytime.testing.TimePickerDialogKt.openTimePicker;
 import static com.harringa.mytime.testing.TimePickerDialogKt.timePicker;
 import static com.harringa.mytime.testing.Waits.waitUntil;
 import static org.junit.Assert.assertEquals;
@@ -231,9 +232,7 @@ public class MyTimeMainActivityDeleteTest {
                 showingDialog().button("Cancel").click();
             });
             assertTheHintGoesWith(() -> {
-                screen.button("Custom").click();
-                readTheDialog();
-                timePicker(screen).cancel();
+                openTimePicker(screen).cancel();
             });
             // Before the hint, which goes with the picker too
             screen.row("01/06/26").click();

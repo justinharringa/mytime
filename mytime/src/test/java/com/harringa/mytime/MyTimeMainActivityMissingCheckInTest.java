@@ -3,6 +3,7 @@ package com.harringa.mytime;
 import static com.harringa.mytime.testing.TimePickerDialogKt.checkInTime;
 import static com.harringa.mytime.testing.TimePickerDialogKt.openTimePicker;
 import static com.harringa.mytime.testing.TimePickerDialogKt.optionPicked;
+import static com.harringa.mytime.testing.TimePickerDialogKt.pickTime;
 import static com.harringa.mytime.testing.TimePickerDialogKt.timePicker;
 import static com.harringa.mytime.testing.Waits.waitUntil;
 import static org.junit.Assert.assertEquals;
@@ -97,7 +98,7 @@ public class MyTimeMainActivityMissingCheckInTest {
 
             // Nothing is saved before Check In, which says what it will save
             assertEquals(1, provider.getAll().size());
-            assertEquals("Custom", optionPicked(screen));
+            assertNull(optionPicked(screen));
             assertEquals(LocalTime.of(17, 30), checkInTime(screen));
             assertEquals(inShort(missing), shownDay());
 
@@ -130,7 +131,7 @@ public class MyTimeMainActivityMissingCheckInTest {
         }
     }
 
-    // It starts from the time that it is, as Custom does, and OK on that is an answer too
+    // It starts from the time that it is, as it does for today, and OK on that is an answer too
     @Test
     public void okOnTheTimeThePickerOpensWithIsOfThatDay() {
         try (ActivityScenario<MyTimeMainActivity> scenario = launch(1)) {
@@ -153,7 +154,7 @@ public class MyTimeMainActivityMissingCheckInTest {
 
             assertNull(timePicker(screen));
             assertEquals("Now", optionPicked(screen));
-            assertEquals(0, screen.allTagged(TestTags.CHECK_IN_DATE).size());
+            assertEquals("Today", shownDay());
             // And the next picker is not for that day
             openTimePicker(screen);
             assertEquals(0, titles(inShort(missing)).size());
@@ -200,8 +201,8 @@ public class MyTimeMainActivityMissingCheckInTest {
         }
     }
 
-    // Custom would take the day of a time that has been saved for a new guess. Here the user has
-    // said which day, also when it is the very same time once more.
+    // The day of a time that has been saved gives way to a new guess in the time picker. Here the
+    // user has said which day, also when it is the very same time once more.
     @Test
     public void theSameTimeCanBeAddedAgainAfterADelete() {
         try (ActivityScenario<MyTimeMainActivity> scenario = launch(1)) {
@@ -235,7 +236,7 @@ public class MyTimeMainActivityMissingCheckInTest {
             picker.ok();
             checkIn(2);
 
-            openTimePicker(screen).ok();
+            pickTime(screen, 11, 30);
 
             assertEquals(LocalTime.of(11, 30), checkInTime(screen));
             assertEquals("Today", shownDay());

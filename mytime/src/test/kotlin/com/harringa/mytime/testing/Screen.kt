@@ -98,6 +98,15 @@ class Screen : TestRule {
     /** Every text there is, on every screen and in every menu and message that is open. */
     fun texts(): List<Node> = all(isText)
 
+    /**
+     * What is said after a check-in, or null while nothing is. By what it says and not by its place
+     * among the [texts], which changes when the list is read again.
+     */
+    fun saidOfTheCheckIn(): Node? {
+        val message = isText and hasText("Checked in at ", substring = true)
+        return if (all(message).isEmpty()) null else one(message)
+    }
+
     /** Every part that is marked as a heading. */
     fun headings(): List<Node> = all(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
 
@@ -166,15 +175,16 @@ class Screen : TestRule {
      */
     fun latestMessage(): Message? {
         timePicker()
-        return ShadowDialog.getShownDialogs().lastOrNull { it !in timePickers }?.let { dialog ->
+        datePicker()
+        return ShadowDialog.getShownDialogs().lastOrNull { it !in pickers }?.let { dialog ->
             messages.getOrPut(dialog) { Message(this, dialog) }
         }
     }
 
     private val messages = mutableMapOf<Dialog, Message>()
 
-    /** The dialogs that were a time picker when they were looked at, which are no message. */
-    internal val timePickers = mutableSetOf<Dialog>()
+    /** The dialogs that were a time or date picker when they were looked at, which are no message. */
+    internal val pickers = mutableSetOf<Dialog>()
 
     /**
      * Does [steps] one right after the other, with no frame drawn in between: the second finds
@@ -188,8 +198,8 @@ class Screen : TestRule {
     /** Lets Compose draw whatever has changed. */
     fun settle() = compose.waitForIdle()
 
-    /** Lets [millis] pass on the clock that Compose tells the time of a gesture by. */
-    internal fun advanceBy(millis: Long) {
+    /** Lets [millis] pass on the clock that Compose tells the time by: of a gesture, or a delay. */
+    fun advanceBy(millis: Long) {
         compose.mainClock.advanceTimeBy(millis)
         settle()
     }

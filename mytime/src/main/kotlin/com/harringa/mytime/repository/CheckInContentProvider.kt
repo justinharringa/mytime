@@ -31,7 +31,14 @@ class CheckInContentProvider private constructor(context: Context) {
      */
     fun saveCheckIn(checkIn: Instant): Boolean {
         Log.d(TAG, "saveCheckIn()")
-        return saveCheckIns(listOf(checkIn)) == 1
+        return saveNew(checkIn) != null
+    }
+
+    /** As [saveCheckIn], and returns the check-in with its row, or null if it is a duplicate. */
+    fun saveNew(checkIn: Instant): SavedCheckIn? {
+        var saved: SavedCheckIn? = null
+        save(listOf(checkIn), limits = null) { saved = it }
+        return saved
     }
 
     /**
@@ -56,7 +63,11 @@ class CheckInContentProvider private constructor(context: Context) {
     fun saveCheckIns(checkIns: List<Instant>, limits: CheckInLimits): SaveResult =
         save(checkIns, limits)
 
-    private fun save(checkIns: List<Instant>, limits: CheckInLimits?): SaveResult =
+    private fun save(
+        checkIns: List<Instant>,
+        limits: CheckInLimits?,
+        onSaved: (SavedCheckIn) -> Unit = {},
+    ): SaveResult =
         database.transaction {
             // Read once: a query per check-in would read the whole table (it has no index) for
             // each line of an imported file
@@ -81,7 +92,8 @@ class CheckInContentProvider private constructor(context: Context) {
                 val contentValues = ContentValues()
                 contentValues.put(DatabaseHelper.CHECKIN_DATETIME, millis)
                 // insert() would only log a failure and carry on
-                insertOrThrow(DatabaseHelper.CHECKIN_TABLE, null, contentValues)
+                val id = insertOrThrow(DatabaseHelper.CHECKIN_TABLE, null, contentValues)
+                onSaved(SavedCheckIn(id, Instant.ofEpochMilli(millis)))
             }
             Log.d(TAG, "Saved ${toSave.size}, skipped ${checkIns.size - toSave.size} as duplicates")
             SaveResult.Saved(toSave.size)

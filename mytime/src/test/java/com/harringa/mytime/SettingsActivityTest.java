@@ -398,7 +398,7 @@ public class SettingsActivityTest {
 
             final int[] button = screen.button("Check In").bounds();
             // In line with the list and the options, as the time was
-            assertEquals(screen.button("Custom").bounds()[0], button[0], 1);
+            assertEquals(screen.button("−1 min").bounds()[0], button[0], 1);
             assertTrue(screen.tagged(TestTags.CHECK_IN_TIME).bounds()[0] >= button[2]);
             assertTrue(screen.button("+1 min").isSelected());
 

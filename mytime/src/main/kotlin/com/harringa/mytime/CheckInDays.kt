@@ -10,8 +10,8 @@ import com.harringa.mytime.view.ListedCheckIn
 import com.harringa.mytime.view.earliestFirst
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.withContext
 import java.time.Duration
 import java.time.LocalDate
@@ -45,17 +45,20 @@ class CheckInDays(
      * either with this one or without it.
      *
      * Returns at once. A [load] that is called after this reads the check-ins after the delete,
-     * with no need to wait for the returned job first.
+     * with no need to wait for the returned job first. That ends with whether the check-in is
+     * gone.
      */
-    fun delete(checkIn: ListedCheckIn): Job = scope.launch(databaseDispatcher) {
+    fun delete(checkIn: ListedCheckIn): Deferred<Boolean> = scope.async(databaseDispatcher) {
         try {
-            // False if it was gone already, which is what the user asked for
+            // If it was gone already, that is what the user asked for
             checkIns.deleteCheckIn(checkIn.id)
+            true
         } catch (e: SQLiteException) {
             // A full disk, say. The check-in is still there, and the user must hear of it:
             // also when the screen that asked is gone by now, so through the outcomes.
             Log.e(TAG, "Could not delete the check-in", e.withoutMessages())
             outcomes.add(TransferOutcome.CheckInNotDeleted(checkIn.dateTime))
+            false
         }
     }
 

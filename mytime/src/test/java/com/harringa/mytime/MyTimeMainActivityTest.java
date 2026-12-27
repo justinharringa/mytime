@@ -1098,7 +1098,7 @@ public class MyTimeMainActivityTest {
         }
     }
 
-    /** Picks a time three hours ahead of now, with Custom, and returns its hour. */
+    /** Picks a time three hours ahead of now, and returns its hour. */
     private int pickAnHourThatIsNotNow() {
         final int hour = (LocalTime.now().getHour() + 3) % 24;
         pickTime(screen, hour, LocalTime.now().getMinute());

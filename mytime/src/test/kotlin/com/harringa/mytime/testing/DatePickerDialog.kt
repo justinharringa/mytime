@@ -7,6 +7,7 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import com.harringa.mytime.ui.TestTags
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -18,22 +19,31 @@ private const val TO_THE_CALENDAR = "Switch to calendar input mode"
 private const val EARLIER = "Change to previous month"
 private const val LATER = "Change to next month"
 
-/** Taps the calendar beside the day of the check-in, and returns the date picker, once it takes taps. */
+/** The button with the day that Check In would save the check-in for, which opens the date picker. */
+fun Screen.dayButton(): Node = button(tagged(TestTags.CHECK_IN_DATE).text())
+
+/** Taps the day of the check-in, and returns the date picker, once it takes taps. As [openTimePicker]. */
 fun Screen.openDatePicker(): DatePickerDialog {
-    calendarButton().click()
+    letADoubleTapPass()
+    dayButton().click()
     letADoubleTapPass()
     return checkNotNull(datePicker()) { "no date picker opened" }
 }
 
-/** The calendar beside the day of the check-in. */
-fun Screen.calendarButton(): Node = icon("Pick another day")
+/** Picks this day for the time that has been set, by typing. */
+fun Screen.pickDay(day: LocalDate) = openDatePicker().run {
+    set(day)
+    ok()
+}
 
 /** The date picker, or null while none is open. */
 fun Screen.datePicker(): DatePickerDialog? {
     settle()
     val dialog = ShadowDialog.getLatestDialog()?.takeIf { it.isShowing } ?: return null
-    val isOne = all(hasContentDescription(LATER)).isNotEmpty() || all(hasText("Date") and hasSetTextAction()).isNotEmpty()
-    return if (isOne) DatePickerDialog(this, dialog) else null
+    // There is no other field to type in than those of the time picker
+    val isOne = all(hasContentDescription(LATER)).isNotEmpty() ||
+        (timePicker() == null && all(hasSetTextAction()).isNotEmpty())
+    return if (isOne) DatePickerDialog(this, dialog).also { pickers += dialog } else null
 }
 
 /** Material's date picker, as a calendar or as a field to type in. */
@@ -65,6 +75,14 @@ class DatePickerDialog internal constructor(private val screen: Screen, private 
     /** The field that the date is typed in. */
     fun field(): Node = screen.one(hasSetTextAction())
 
+    /** Sets it to [day], by typing. */
+    fun set(day: LocalDate) {
+        if (showsTheCalendar()) {
+            switchToTyping()
+        }
+        field().type(day.format(AS_TYPED))
+    }
+
     fun okButton(): Node = screen.button("OK")
 
     fun cancelButton(): Node = screen.button("Cancel")
@@ -95,5 +113,6 @@ class DatePickerDialog internal constructor(private val screen: Screen, private 
 
     private companion object {
         val IN_FULL: DateTimeFormatter = DateTimeFormatter.ofPattern("EEEE, MMMM d, yyyy", Locale.US)
+        val AS_TYPED: DateTimeFormatter = DateTimeFormatter.ofPattern("MMddyyyy", Locale.US)
     }
 }

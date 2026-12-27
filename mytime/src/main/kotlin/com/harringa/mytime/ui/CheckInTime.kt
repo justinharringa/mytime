@@ -43,8 +43,8 @@ sealed interface CheckInTime {
      *
      * @param second whether it is the later one of the two moments that the clock shows this time
      * at, when it goes back. Any other time has only one, and there this says nothing.
-     * @param switched whether its day is one that the user has switched to, or chosen in the list,
-     * and not the guess of [confirmed]. Then it is the day of another time as well: see [changedTo].
+     * @param switched whether its day is one that the user has chosen, in the date picker or in
+     * the list, and not the guess of [confirmed]. Then it is the day of another time as well: see [changedTo].
      */
     data class Custom @JvmOverloads constructor(
         val picked: LocalDateTime,
@@ -57,24 +57,6 @@ sealed interface CheckInTime {
         // database and in a message.
         override fun at(now: ZonedDateTime): ZonedDateTime =
             picked.atZone(now.zone).let { if (second) it.withLaterOffsetAtOverlap() else it }
-
-        /**
-         * The day that a tap on this one's goes on to at [now]: from tomorrow to today, to
-         * yesterday, and to tomorrow again. So one tap takes a time of today to yesterday, for
-         * the check-out that was forgotten, and one of tomorrow to today. Any other day goes
-         * to today: one that the user chose in the list, or with the app open for days.
-         */
-        fun nextDay(now: ZonedDateTime): LocalDate {
-            val today = now.toLocalDate()
-            return when (at(now).toLocalDate()) {
-                today -> today.minusDays(1)
-                today.minusDays(1) -> today.plusDays(1)
-                else -> today
-            }
-        }
-
-        /** The same time on [nextDay]. */
-        fun onTheNextDay(now: ZonedDateTime): Custom = onDay(nextDay(now), now)
 
         /** The same time on [day], which the user has chosen at [now]. */
         fun onDay(day: LocalDate, now: ZonedDateTime): Custom =
@@ -109,7 +91,7 @@ sealed interface CheckInTime {
 
         /**
          * The [time] that the user confirms at [now] in a picker that opened on [openedOn], with
-         * the day that they most likely mean. The screen shows that day, and the user can switch
+         * the day that they most likely mean. The screen shows that day, and the user can change
          * it there.
          *
          * It is the nearest one of today and yesterday: 23:30 at 00:10 has been, and is not 23
