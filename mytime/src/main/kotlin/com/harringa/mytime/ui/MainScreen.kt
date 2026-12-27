@@ -177,6 +177,10 @@ class CheckInList @JvmOverloads constructor(
  * @param customTime the time picker while it is open, or null
  * @param onCustomPicked called when the user has set the time in the picker and confirmed it
  * @param onCustomClosed called when the user closes the picker without
+ * @param onOtherDay called when the user picks to choose the day of the time they have set
+ * @param otherDay the date picker for that while it is open, or null
+ * @param onOtherDayPicked called when the user has selected the day in the picker and confirmed it
+ * @param onOtherDayClosed called when the user closes the picker without
  * @param ignoresTaps whether a tap that begins now, in the list or under it, is dropped: see
  * [ignoringTouchesThatBeginWhile]
  * @param message the outcome of an export or import to tell the user now, or null
@@ -202,6 +206,10 @@ fun MainScreen(
     customTime: CustomTime?,
     onCustomPicked: (CustomTime) -> Unit,
     onCustomClosed: (CustomTime) -> Unit,
+    onOtherDay: () -> Unit,
+    otherDay: OtherDay?,
+    onOtherDayPicked: (OtherDay, LocalDate) -> Unit,
+    onOtherDayClosed: (OtherDay) -> Unit,
     checkInEnabled: Boolean,
     onCheckIn: () -> Unit,
     ignoresTaps: () -> Boolean,
@@ -234,6 +242,7 @@ fun MainScreen(
                 now = now,
                 onPick = onPickTime,
                 onCustom = onCustom,
+                onOtherDay = onOtherDay,
                 enabled = checkInEnabled,
                 onCheckIn = onCheckIn,
                 ignoresTouch = ignoresTaps,
@@ -257,6 +266,15 @@ fun MainScreen(
                 customTime,
                 onPick = { onCustomPicked(customTime) },
                 onClose = { onCustomClosed(customTime) },
+            )
+        }
+    }
+    if (otherDay != null) {
+        key(otherDay.id) {
+            OtherDayDialog(
+                otherDay,
+                onPick = { day -> onOtherDayPicked(otherDay, day) },
+                onClose = { onOtherDayClosed(otherDay) },
             )
         }
     }
@@ -637,6 +655,7 @@ private fun CheckInBar(
     now: ZonedDateTime,
     onPick: (CheckInTime) -> Unit,
     onCustom: () -> Unit,
+    onOtherDay: () -> Unit,
     enabled: Boolean,
     onCheckIn: () -> Unit,
     ignoresTouch: () -> Boolean,
@@ -670,7 +689,7 @@ private fun CheckInBar(
             val dayBesideTheTime = window.width >= WideScreen
             TimeOptions(picked, onPick, onCustom, inOneRow = savesHeight)
             if (showsTheDay && !dayBesideTheTime) {
-                DayOfTheCheckIn(picked, now, onPick)
+                DayOfTheCheckIn(picked, now, onPick, onOtherDay)
             }
             TimeOfTheCheckIn(at, anotherDay, buttonsFirst = leftHanded) {
                 // Always in the corner, with the day on its inner side
@@ -678,7 +697,7 @@ private fun CheckInBar(
                     CheckInButton(enabled, onCheckIn)
                 }
                 if (showsTheDay && dayBesideTheTime) {
-                    DayOfTheCheckIn(picked, now, onPick)
+                    DayOfTheCheckIn(picked, now, onPick, onOtherDay)
                 }
                 if (!leftHanded) {
                     CheckInButton(enabled, onCheckIn)
@@ -693,9 +712,15 @@ private val LowScreen = 300.dp
 private val WideScreen = 500.dp
 
 // "Now" and the minutes around it have the day that the clock gives them. The day of a time that
-// the user has set is a button, which goes on to the next of yesterday, today and tomorrow.
+// the user has set is a button, which goes on to the next of yesterday, today and tomorrow, and
+// has one beside it for any other day.
 @Composable
-private fun DayOfTheCheckIn(picked: CheckInTime, now: ZonedDateTime, onPick: (CheckInTime) -> Unit) {
+private fun DayOfTheCheckIn(
+    picked: CheckInTime,
+    now: ZonedDateTime,
+    onPick: (CheckInTime) -> Unit,
+    onOtherDay: () -> Unit,
+) {
     val resources = LocalResources.current
     val day = picked.at(now).toLocalDate()
     val shown = if (day == now.toLocalDate()) stringResource(R.string.today) else day.shortDate(resources, now.toLocalDate())
@@ -710,6 +735,29 @@ private fun DayOfTheCheckIn(picked: CheckInTime, now: ZonedDateTime, onPick: (Ch
         )
         return
     }
+    // The calendar comes first: after the day, it would move to where the finger is when a shorter
+    // date takes the place of a longer one
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        IconButton(onClick = onOtherDay) {
+            Icon(
+                painterResource(R.drawable.ic_calendar),
+                contentDescription = stringResource(R.string.pickDay),
+                tint = MaterialTheme.colorScheme.primary,
+            )
+        }
+        SwitchedDay(picked, now, shown, onPick)
+    }
+}
+
+@Composable
+private fun SwitchedDay(
+    picked: CheckInTime.Custom,
+    now: ZonedDateTime,
+    shown: String,
+    onPick: (CheckInTime) -> Unit,
+) {
+    val resources = LocalResources.current
+    val day = picked.at(now).toLocalDate()
     val spoken = if (day == now.toLocalDate()) shown else day.fullDate(resources)
     val switchTo = stringResource(R.string.switchDayAction, picked.nextDay(now).fullDate(resources))
     val switch = { onPick(picked.onTheNextDay(now)) }

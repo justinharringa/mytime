@@ -74,8 +74,11 @@ sealed interface CheckInTime {
         }
 
         /** The same time on [nextDay]. */
-        fun onTheNextDay(now: ZonedDateTime): Custom =
-            nearest(nextDay(now).atTime(picked.toLocalTime()), now).copy(switched = true)
+        fun onTheNextDay(now: ZonedDateTime): Custom = onDay(nextDay(now), now)
+
+        /** The same time on [day], which the user has chosen at [now]. */
+        fun onDay(day: LocalDate, now: ZonedDateTime): Custom =
+            nearest(day.atTime(picked.toLocalTime()), now).copy(switched = true)
 
         /**
          * What this is once the user confirms [time] at [now], in a picker that opened with this

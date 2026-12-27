@@ -28,6 +28,7 @@ import com.harringa.mytime.transfer.TransferOutcomes
 import com.harringa.mytime.ui.CheckInList
 import com.harringa.mytime.ui.CheckInTime
 import com.harringa.mytime.ui.CustomTime
+import com.harringa.mytime.ui.OtherDay
 import com.harringa.mytime.ui.DeleteQuestion
 import com.harringa.mytime.ui.MainScreen
 import com.harringa.mytime.ui.MyTimeTheme
@@ -37,6 +38,7 @@ import com.harringa.mytime.view.listedTime
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZonedDateTime
+import java.util.Locale
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -51,6 +53,7 @@ private const val RELOAD_DEBOUNCE_MILLIS = 100L
 
 private const val STATE_CHECK_IN_TIME = "checkInTime"
 private const val STATE_CUSTOM_TIME = "customTime"
+private const val STATE_OTHER_DAY = "otherDay"
 private const val STATE_PICKED_IN_SESSION = "pickedInSession"
 
 private const val EXPORT_MIME_TYPE = "text/csv"
@@ -127,8 +130,8 @@ class MyTimeMainActivity : ComponentActivity() {
     private var shownOutcome by mutableStateOf<TransferOutcomes.Unseen?>(null)
     private var deleteQuestion by mutableStateOf<DeleteQuestion?>(null)
 
-    // What the user has opened that messages wait for, the time picker or a question about a
-    // delete: the one that is open, and still that one for a moment after the user has closed
+    // What the user has opened that messages wait for, the time picker, the date picker or a question
+    // about a delete: the one that is open, and still that one for a moment after the user has closed
     // it (see letMessagesThroughAfter())
     private var messagesWaitFor: Any? = null
 
@@ -140,13 +143,14 @@ class MyTimeMainActivity : ComponentActivity() {
 
     private lateinit var foregroundSessions: ForegroundSessions
 
-    // What the next check-in is for, and the time picker while it is open; and the stay in the
-    // app that both belong to (ForegroundSessions.current). All three are saved with the
-    // activity, and onResume drops the first two when the user is in another stay by then. The
+    // What the next check-in is for, and the time picker or the date picker while it is open; and
+    // the stay in the app that they belong to (ForegroundSessions.current). All are saved with the
+    // activity, and onResume drops all but the last when the user is in another stay by then. A
     // picker's own state is in here too, not remembered by the screen, which would bring it
     // back whatever the stay.
     private var checkInTime by mutableStateOf(CheckInTime.NOW)
     private var customTime by mutableStateOf<CustomTime?>(null)
+    private var otherDay by mutableStateOf<OtherDay?>(null)
     private var pickedInSession: String? = null
 
     // The time on the clock, as of the last full minute, while the screen is there to show it
@@ -189,7 +193,8 @@ class MyTimeMainActivity : ComponentActivity() {
         foregroundSessions = ForegroundSessions.of(application)
         savedInstanceState?.getString(STATE_CHECK_IN_TIME)?.let { checkInTime = CheckInTime.fromSaved(it) }
         customTime = savedInstanceState?.getBundle(STATE_CUSTOM_TIME)?.let(CustomTime::fromSaved)
-        messagesWaitFor = customTime
+        otherDay = savedInstanceState?.getBundle(STATE_OTHER_DAY)?.let { OtherDay.fromSaved(it, locale()) }
+        messagesWaitFor = customTime ?: otherDay
         pickedInSession = savedInstanceState?.getString(STATE_PICKED_IN_SESSION)
 
         checkInContentProvider = CheckInContentProvider.getInstance(this)
@@ -207,6 +212,10 @@ class MyTimeMainActivity : ComponentActivity() {
                     customTime = customTime,
                     onCustomPicked = ::pick,
                     onCustomClosed = ::close,
+                    onOtherDay = ::openOtherDay,
+                    otherDay = otherDay,
+                    onOtherDayPicked = ::pick,
+                    onOtherDayClosed = ::close,
                     checkInEnabled = checkInEnabled,
                     onCheckIn = ::checkIn,
                     // When the time picker, a question about a delete or the last message
@@ -271,6 +280,7 @@ class MyTimeMainActivity : ComponentActivity() {
         super.onSaveInstanceState(outState)
         outState.putString(STATE_CHECK_IN_TIME, checkInTime.toSaved())
         outState.putBundle(STATE_CUSTOM_TIME, customTime?.toSaved())
+        outState.putBundle(STATE_OTHER_DAY, otherDay?.toSaved())
         outState.putString(STATE_PICKED_IN_SESSION, pickedInSession)
     }
 
@@ -289,6 +299,7 @@ class MyTimeMainActivity : ComponentActivity() {
             pickedInSession = foregroundSessions.current
             pick(CheckInTime.NOW)
             customTime?.let(::close)
+            otherDay?.let(::close)
         }
     }
 
@@ -356,9 +367,9 @@ class MyTimeMainActivity : ComponentActivity() {
     // unless it has only one. [day] is earliest first, as the row shows it, and two check-ins
     // at the same time are two entries: each is its own row in the database.
     private fun askWhichToDelete(day: List<ListedCheckIn>) {
-        // Not on top of a message either, as show() has it the other way round, or of the time
-        // picker. A long press that began before it opened ends here all the same.
-        if (shownOutcome != null || customTime != null) {
+        // Not on top of a message either, as show() has it the other way round, or of a picker. A
+        // long press that began before it opened ends here all the same.
+        if (shownOutcome != null || aPickerIsOpen()) {
             return
         }
         if (day.size == 1) {
@@ -372,7 +383,7 @@ class MyTimeMainActivity : ComponentActivity() {
     // the screen says how: a long press.
     private fun sayHowToDelete() {
         // Not under what has opened since the tap
-        if (shownOutcome != null || deleteQuestion != null || customTime != null) {
+        if (shownOutcome != null || deleteQuestion != null || aPickerIsOpen()) {
             return
         }
         takeTheHintAway()
@@ -419,16 +430,33 @@ class MyTimeMainActivity : ComponentActivity() {
     // The same for [day], which the list shows as missing a check-in
     private fun openCustomTimeFor(day: LocalDate) = open { now, is24Hour -> CustomTime(day, now, is24Hour) }
 
+    private fun open(picker: (now: ZonedDateTime, is24Hour: Boolean) -> CustomTime) {
+        if (aPickerCanOpen()) {
+            takeTheHintAway()
+            customTime = picker(ZonedDateTime.now(), DateFormat.is24HourFormat(this))
+            messagesWaitFor = customTime
+        }
+    }
+
+    // Opens the date picker, on the day of the time that was set with Custom
+    private fun openOtherDay() {
+        val custom = checkInTime as? CheckInTime.Custom ?: return
+        if (aPickerCanOpen()) {
+            takeTheHintAway()
+            val now = ZonedDateTime.now()
+            otherDay = OtherDay.of(custom.at(now).toLocalDate(), now.toLocalDate(), locale())
+            messagesWaitFor = otherDay
+        }
+    }
+
     // One thing at a time, as in askWhichToDelete(): the tap may have been on its way when the
     // other opened.
-    private fun open(picker: (now: ZonedDateTime, is24Hour: Boolean) -> CustomTime) {
-        if (shownOutcome != null || deleteQuestion != null || customTime != null) {
-            return
-        }
-        takeTheHintAway()
-        customTime = picker(ZonedDateTime.now(), DateFormat.is24HourFormat(this))
-        messagesWaitFor = customTime
-    }
+    private fun aPickerCanOpen() = shownOutcome == null && deleteQuestion == null && !aPickerIsOpen()
+
+    private fun aPickerIsOpen() = customTime != null || otherDay != null
+
+    // The one that the screen writes its dates in
+    private fun locale(): Locale = resources.configuration.locales[0]
 
     private fun pick(time: CheckInTime) {
         checkInTime = time
@@ -440,6 +468,21 @@ class MyTimeMainActivity : ComponentActivity() {
         if (customTime === custom) {
             pick(custom.picked(ZonedDateTime.now(), usedPicks::contains))
             close(custom)
+        }
+    }
+
+    // The user has confirmed [day] in [other], for the time that is picked
+    private fun pick(other: OtherDay, day: LocalDate) {
+        if (otherDay === other) {
+            (checkInTime as? CheckInTime.Custom)?.let { pick(it.onDay(day, ZonedDateTime.now())) }
+            close(other)
+        }
+    }
+
+    private fun close(other: OtherDay) {
+        if (otherDay === other) {
+            otherDay = null
+            letMessagesThroughAfter(other)
         }
     }
 
