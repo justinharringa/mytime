@@ -343,6 +343,9 @@ class MyTimeMainActivity : ComponentActivity() {
     // having read it. The message shows when the question has been answered.
     private fun show(unseen: TransferOutcomes.Unseen?) {
         shownOutcome = unseen.takeUnless { isFinishing || messagesWaitFor != null }
+        if (shownOutcome != null) {
+            takeTheHintAway()
+        }
     }
 
     private fun aMessageWasJustRead(): Boolean = messageReadAt.let {

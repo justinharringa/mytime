@@ -16,6 +16,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimeInput
 import androidx.compose.material3.TimePickerDialog
+import androidx.compose.material3.TimePickerSelectionMode
 import androidx.compose.material3.TimePickerState
 import androidx.compose.material3.isInputValid
 import androidx.compose.runtime.Composable
@@ -170,11 +171,16 @@ private fun lengthOf(hours: Int, minutes: Int) =
 // Not rememberTimePickerState(), which forgets what is typed if that is no length ("75"). The fields
 // bring their text back by themselves, and OK must know as well that it cannot be set.
 private val LengthSaver = listSaver<TimePickerState, Int>(
-    save = { listOf(it.hour, it.minute, it.hourInput, it.minuteInput) },
-    restore = { (hours, minutes, typedHours, typedMinutes) ->
+    save = {
+        val setsMinutes = if (it.selection == TimePickerSelectionMode.Minute) 1 else 0
+        listOf(it.hour, it.minute, it.hourInput, it.minuteInput, setsMinutes)
+    },
+    restore = { (hours, minutes, typedHours, typedMinutes, setsMinutes) ->
         lengthOf(hours, minutes).apply {
             hourInput = typedHours
             minuteInput = typedMinutes
+            // The field that the user is in
+            selection = if (setsMinutes == 1) TimePickerSelectionMode.Minute else TimePickerSelectionMode.Hour
         }
     },
 )

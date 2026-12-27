@@ -135,9 +135,15 @@ public class SettingsActivityTest {
 
             final TimePickerDialog dialog = timePicker(screen);
             assertNotNull(dialog);
-            assertEquals("07", dialog.hourField().typed());
-            dialog.ok();
-            assertEquals("7 hours 30 minutes", shownTarget());
+            // Still in the minutes: the next digit does not go to the hours
+            assertTrue(dialog.minuteField().hasFocus());
+            assertEquals("30", dialog.minuteField().typed());
+            dialog.typeHour("06");
+            scenario.recreate();
+            readTheDialog();
+            assertEquals("06", timePicker(screen).hourField().typed());
+            timePicker(screen).ok();
+            assertEquals("6 hours 30 minutes", shownTarget());
         }
     }
 
