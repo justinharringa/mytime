@@ -53,9 +53,9 @@
     <string name="notSavedYetChanges">Not saved yet. %1$s would go from %2$s to %3$s.</string>
     <string name="notSavedYetChangesMissing">Not saved yet. %1$s has %2$s now, and would be missing a time.</string>
     <!-- The same where that turns around whether the user is checked in: 9:00 AM was in, and with
-         8:30 AM before it is out. %1$s is the time of that later one, and %2$s today's total. -->
-    <string name="notSavedYetCheckedIn">Not saved yet. You would be checked in since %1$s. Today: %2$s.</string>
-    <string name="notSavedYetCheckedOut">Not saved yet. You would be checked out at %1$s. Today: %2$s.</string>
+         8:30 AM before it is out. %1$s is the time of that later one, %2$s the day and %3$s its total. -->
+    <string name="notSavedYetCheckedIn">Not saved yet. You would be checked in since %1$s. %2$s: %3$s.</string>
+    <string name="notSavedYetCheckedOut">Not saved yet. You would be checked out at %1$s. %2$s: %3$s.</string>
     <!-- In place of that total, where it is less than the one now, %2$s -->
     <string name="lessThanNow">%1$s, not %2$s</string>
     <!-- After it is saved, with a button that takes it back. %1$s is the time, and %2$s the day if

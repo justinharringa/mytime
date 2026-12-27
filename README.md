@@ -26,13 +26,13 @@ Under the list is a line that says how things are ("Checked in since 12:41 PM"),
 - **Time** opens a time picker: a dial, or two fields to type in where you would rather or the screen has no room for the dial. The day starts as the one that puts the time nearest to now: today or yesterday, so 23:30 picked at 00:10 is yesterday's. Just before midnight, a time that comes within the hour is tomorrow's. If midnight passes while the time picker is open, a time that is further ahead than an hour is of the day that has ended. With the app open past midnight, a time that was picked stays on its day.
 - **Day** opens a date picker: a calendar, or a field to type the date in. It goes from the year 2000 to tomorrow. A time that you have set goes to the day you pick. If you have not set one, the time picker opens next: nobody means the time that it happens to be now for another day. **Cancel** there leaves everything as it was. A day that you have picked stays when you correct the time, until a check-in is saved with it.
 
-With another time than now, the line says what the day would come to ("Not saved yet. Today would be 7h 46m."). A time that is put before others swaps those: each that was in is out, and the other way round. The line then warns, with a sign, where that would check you out or in again ("You would be checked out at 9:00 AM. Today: 0h 30m."), or the day would lose time or be missing a time. It has the total that the day has now as well where that is more.
+With another time than now, the line says what the day would come to ("Not saved yet. Today would be 7h 46m."). A time that is put before others swaps those: each that was in is out, and the other way round. The line then warns, with a sign, where that would check you out or in again ("You would be checked out at 9:00 AM. Today: 0h 30m."), or the day would lose time or be missing a time. It has the total that the day has now as well where that is more. For yesterday, while you may still be checked in since, it says so without the sign: most likely that is what the day was missing.
 
 After a check-in, it is **Now** again: the next one is most likely for that. Two check-ins cannot be saved in the same minute, so the button says **Saved** and from when the next one can be: a minute later, or two after **+1 min**. **−1 min** and **Now** are off until then.
 
 Each day is added up by itself. On the day after one that ended with you checked in, **Still checked in** saves a check-in in its last minute and one in the first of today, as long as the last check-in is no more than 16 hours ago.
 
-On a narrow screen or with large text, the five buttons take two rows. On a phone on its side, they are beside the big button where that fits.
+On a narrow screen or with large text, the five buttons take two rows. On a phone on its side, they are beside the big button where that fits. On a low screen with large text they are in one row that scrolls, and the line is only there when it has something new to say. In a strip of a split screen there may only be room for the big button.
 
 When the clocks go back, they show an hour twice. A check-in is saved at the moment it is for, so the two are an hour apart and a day's total is the time that passed. A time that you set in that hour is the one of the two that is nearest to now. The question before a delete says which of the two it is about: 01:30 EDT or 01:30 EST.
 
@@ -46,7 +46,7 @@ Only a day that is missing a check-in takes one this way. For a day that has non
 
 ## Undo
 
-After a check-in, the line above the buttons says what was saved ("Checked out at 5:22 PM"), with **Undo** beside it. That deletes the check-in that was just made, and no other, or both that **Still checked in** made. It brings back the day and the time that the check-in was for, to be corrected, so the big button saves it again. (After **Still checked in** it is **Now**.) It is there until you make another check-in, delete this one, or leave the app, or midnight passes while you are checked in, and not while you have another time picked: **Now** brings it back. After that, delete the check-in from the list.
+After a check-in, the line above the buttons says what was saved ("Checked out at 5:22 PM"), with **Undo** beside it. That deletes the check-in that was just made, and no other, or both that **Still checked in** made. It brings back the day and the time that the check-in was for, to be corrected, so the big button saves it again. (After **Still checked in** it is **Now**.) It is there until you make another check-in, delete this one, or leave the app, and not while you have another time picked: **Now** brings it back. After that, delete the check-in from the list.
 
 ## Deleting a check-in
 

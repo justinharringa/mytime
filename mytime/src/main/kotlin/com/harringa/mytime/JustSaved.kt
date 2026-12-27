@@ -20,17 +20,18 @@ class JustSaved(val checkIns: List<ListedCheckIn>, val pick: CheckInTime) {
     var isPickDropped = false
 
     /**
-     * What to pick when it is undone at [now], for the user to put it right: what they had picked. If
-     * that was now, it was for a minute that is over, and its time would be lost with the check-in.
+     * What to pick when it is undone at [now], for the user to put it right: what they had picked, or
+     * the moment that it was, where that is another one by now. "Now" goes on with the clock, and a time
+     * that was set is another moment once the phone is in another time zone.
      */
     fun toCorrect(now: ZonedDateTime): CheckInTime {
         val moment = checkIns.last().moment.withZoneSameInstant(now.zone)
         return when {
-            pick != CheckInTime.NOW -> pick
             // Of someone who is still checked in, who has not picked midnight
             checkIns.size > 1 -> pick
-            moment.isEqual(CheckInTime.NOW.at(now)) -> pick
-            else -> CheckInTime.custom(pick, moment)
+            moment.isEqual(pick.at(now)) -> pick
+            else -> CheckInTime.custom(CheckInTime.NOW, moment)
+                .copy(switched = pick is CheckInTime.Custom && pick.switched)
         }
     }
 }

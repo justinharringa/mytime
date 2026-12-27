@@ -158,8 +158,8 @@ class MyTimeMainActivity : ComponentActivity() {
     // to wait for: a message was dismissed, or a check-in was saved or undone
     private var changedAt: Long? = null
 
-    // When a check-in for another time than now was saved, and the button went back to now
-    private var backToNowAt: Long? = null
+    // When the button last became one for another check-in at a save or an undo
+    private var buttonChangedAt: Long? = null
 
     private lateinit var foregroundSessions: ForegroundSessions
 
@@ -516,7 +516,7 @@ class MyTimeMainActivity : ComponentActivity() {
     private fun pick(time: CheckInTime) {
         checkInTime = time
         // Whoever has picked something since has asked for that
-        backToNowAt = null
+        buttonChangedAt = null
         usedPicks.forgetTheLast()
     }
 
@@ -578,9 +578,9 @@ class MyTimeMainActivity : ComponentActivity() {
         if (!saved.isPickDropped) {
             saved.isPickDropped = true
             changedAt = SystemClock.uptimeMillis()
-            backToNowAt = changedAt
             if (checkInTime == saved.pick) {
                 checkInTime = CheckInTime.NOW
+                buttonChangedAt = changedAt
             }
         }
     }
@@ -595,6 +595,8 @@ class MyTimeMainActivity : ComponentActivity() {
         changedAt = SystemClock.uptimeMillis()
         if (checkInTime == CheckInTime.NOW) {
             pick(saved.toCorrect(ZonedDateTime.now()))
+            // The keys are on the button now, and the second of two clicks would save it again
+            buttonChangedAt = changedAt
         }
         // If that fails, a message says so
         checkInDays.delete(*saved.checkIns.toTypedArray())
@@ -612,10 +614,10 @@ class MyTimeMainActivity : ComponentActivity() {
     // Saves the minute that the button names, also if the clock has gone on since
     private fun checkIn(next: NextCheckIn, byTouch: Boolean) {
         // A second click may come late, with a keyboard or Switch Access. By then the button is for
-        // now, or for the minute after, which the user has not asked for. A second touch is dropped
-        // before it gets here.
-        val sinceBackToNow = SystemClock.uptimeMillis() - (backToNowAt ?: Long.MIN_VALUE / 2)
-        if (byTouch || next.pick != CheckInTime.NOW || sinceBackToNow >= NOT_A_SECOND_CLICK_MILLIS) {
+        // another check-in, which the user has not asked for. A second touch is dropped before it
+        // gets here.
+        val sinceItChanged = SystemClock.uptimeMillis() - (buttonChangedAt ?: Long.MIN_VALUE / 2)
+        if (byTouch || sinceItChanged >= NOT_A_SECOND_CLICK_MILLIS) {
             save(listOf(next.moment), next.pick)
         }
     }

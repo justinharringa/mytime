@@ -256,14 +256,27 @@ public class NextCheckInTest {
         assertEquals("null 17:23", said(NOW, "17:21", soon));
     }
 
-    // It would be in the way of the question that is asked then
+    // One that was added to yesterday can be what makes the app ask
     @Test
-    public void whatWasSavedGivesWayAfterMidnight() {
+    public void whatWasSavedIsSaidNextToTheQuestionAfterMidnight() {
         final ListedCheckIn evening = save(YESTERDAY, "23:50");
-        assertEquals("nothing", said(NOW, "00:05", evening));
+        assertEquals("null 23:50", said(NOW, "00:05", evening));
         assertNow("00:05", Action.CHECK_IN, "OpenSinceYesterday 23:50");
-        // Who is not asked can still take it back
-        assertEquals("null 23:55", said(NOW, "00:05", save(YESTERDAY, "23:55")));
+    }
+
+    // Began earlier than they checked in, and midnight is between. On the morning after it is what the
+    // day was missing, so it is said and is no warning.
+    @Test
+    public void aTimeThatWouldEndAShiftThatIsStillOpenAfterMidnightSaysSo() {
+        save(YESTERDAY, "22:00");
+        assertSet("00:30", YESTERDAY, "21:30", Action.CHECK_IN, "WouldBe 0h 30m out 22:00");
+        // Not one that ends it by itself
+        assertSet("00:30", YESTERDAY, "23:00", Action.CHECK_OUT, "WouldBe 1h 00m");
+        // Too long ago for a shift
+        assertSet("14:01", YESTERDAY, "21:30", Action.CHECK_IN, "WouldBe 0h 30m");
+        // They have checked in since
+        save(TODAY, "00:10");
+        assertSet("00:30", YESTERDAY, "21:30", Action.CHECK_IN, "WouldBe 0h 30m");
     }
 
     // The phone is in another time zone than when it was saved: as the list has it

@@ -42,6 +42,7 @@ import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
+import org.robolectric.annotation.GraphicsMode;
 import org.robolectric.shadows.ShadowToast;
 
 import java.time.Duration;
@@ -203,9 +204,12 @@ public class MyTimeMainActivityUndoTest {
         // In another time zone by then
         final ZonedDateTime elsewhere = moment.plusHours(5).withZoneSameInstant(ZoneId.of("Asia/Tokyo"));
         assertTrue(saved.toCorrect(elsewhere).at(elsewhere).isEqual(moment));
+        final CheckInTime six = CheckInTime.Now.INSTANCE.movedBy(-60, moment.plusHours(1));
+        assertTrue(new JustSaved(List.of(checkIn), six).toCorrect(elsewhere).at(elsewhere).isEqual(moment));
         // What was picked is, and nobody has picked the two around midnight
         final CheckInTime picked = CheckInTime.Now.INSTANCE.movedBy(-5, moment);
-        assertEquals(picked, new JustSaved(List.of(checkIn), picked).toCorrect(moment.plusHours(1)));
+        assertEquals(picked, new JustSaved(List.of(new ListedCheckIn(7, moment.minusMinutes(5))), picked)
+                .toCorrect(moment.plusHours(1)));
         assertEquals(CheckInTime.Now.INSTANCE,
                 new JustSaved(List.of(checkIn, checkIn), CheckInTime.Now.INSTANCE).toCorrect(moment.plusHours(1)));
     }
@@ -256,6 +260,38 @@ public class MyTimeMainActivityUndoTest {
                 assertEquals(leftHanded, undo < screen.tagged(TestTags.STATUS).bounds()[0]);
                 assertEquals(leftHanded, screen.button("−1 min").bounds()[0] < screen.button("Day").bounds()[0]);
             }
+        }
+    }
+
+    // Large text on a low screen: the five are in a row that scrolls, and those near the thumb come first
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    public void theMinutesComeFirstForALeftHandAlsoWhereTheRowScrolls() {
+        RuntimeEnvironment.setQualifiers("w320dp-h480dp-port-mdpi");
+        RuntimeEnvironment.setFontScale(2f);
+        for (boolean leftHanded : List.of(false, true)) {
+            new Preferences(context).setLeftHanded(leftHanded);
+            try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
+                assertEquals(leftHanded, screen.button("−1 min").bounds()[0] < screen.button("Day").bounds()[0]);
+                screen.button(leftHanded ? "−1 min" : "Day").scrollIntoView();
+                assertFalse(screen.button(leftHanded ? "−1 min" : "Day").isPartlyHidden());
+            }
+        }
+    }
+
+    // A strip of a split screen. There is a line for what was just saved and one for what is yet to
+    // come, and room for one.
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    public void undoIsInViewInALowWindow() {
+        RuntimeEnvironment.setQualifiers("w411dp-h290dp-land-mdpi");
+        assertTrue(CheckIns.save(provider, LocalDate.now().atTime(20, 0)));
+        try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
+            checkIn();
+            assertTrue(screen.status(), screen.status().startsWith("6:00 PM is saved"));
+            assertFalse(screen.button("Undo").isPartlyHidden());
+            undo();
+            waitUntil("the undo", () -> provider.getAll().size() == 2);
         }
     }
 
@@ -447,17 +483,19 @@ public class MyTimeMainActivityUndoTest {
         }
     }
 
-    // Undo would be in the way of it. What was saved before midnight was a while ago.
+    // The one does not take the place of the other: a tap that is meant for Undo must not save two more
     @Test
-    public void theQuestionAfterMidnightTakesThePlaceOfUndo() {
+    public void theQuestionAfterMidnightIsThereNextToUndo() {
         clock.moveToWhereItIs(LocalTime.of(23, 50));
         try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
             checkIn();
             assertEquals("Checked in at 11:50 PM", said());
             letPass(1000);
             setTheClockForward(Duration.ofMinutes(20));
-            waitUntil("the question", () -> screen.status().equals("Open since 11:50 PM yesterday"));
-            assertNull(said());
+            waitUntil("the question", () -> screen.allTagged(TestTags.CHECK_IN_BAR).get(0).texts().stream()
+                    .anyMatch(text -> text.text().replace('\u202f', ' ').equals("Open since 11:50 PM yesterday")));
+            assertTrue(said(), said().startsWith("11:50 PM is saved for "));
+            screen.button("Undo").bounds();
             screen.button("Still checked in").click();
             waitUntil("both", () -> provider.getAll().size() == 4);
         }
@@ -473,6 +511,10 @@ public class MyTimeMainActivityUndoTest {
             clock.letPassOnTheClock(Duration.ofMinutes(25));
             tellOfTheClock();
             assertEquals(LocalTime.of(18, 25), checkInTime(screen));
+
+            clock.letPassOnTheClock(Duration.ofHours(-1));
+            tellOf(Intent.ACTION_TIMEZONE_CHANGED);
+            assertEquals(LocalTime.of(17, 25), checkInTime(screen));
         }
     }
 
@@ -525,6 +567,13 @@ public class MyTimeMainActivityUndoTest {
         assertTrue(CheckIns.save(provider, LocalDate.now().atTime(9, 0)));
         try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
             assertEquals("", screen.status());
+            // There is none for a time that is set either, and it is said all the same
+            pickTime(screen, 17, 0);
+            assertEquals("", screen.status());
+            final String spoken = screen.tagged(TestTags.STATUS).contentDescription();
+            assertTrue(spoken, spoken.contains("5:00 PM"));
+            screen.button("Now").scrollIntoView();
+            screen.button("Now").click();
             final int id = screen.tagged(TestTags.STATUS).id();
             assertTrue(screen.tagged(TestTags.STATUS).height() > 0);
             screen.advanceBy(1100);
@@ -577,6 +626,26 @@ public class MyTimeMainActivityUndoTest {
             waitUntil("the undo", () -> provider.getAll().size() == 1);
             // Undo is gone, and the keys go on from the button that the line is about
             waitUntil("the focus", () -> screen.checkInButton().hasFocus());
+
+            // A second Enter would save it again
+            assertTrue(screen.checkInButton().isEnabled());
+            screen.checkInButton().press("Enter");
+            settle();
+            assertEquals(1, provider.getAll().size());
+        }
+    }
+
+    @Test
+    public void stillCheckedInPassesTheFocusOnToo() {
+        screen.isUsedWithAKeyboard();
+        clock.moveToWhereItIs(LocalTime.of(0, 40));
+        assertTrue(CheckIns.save(provider, LocalDate.now().minusDays(1).atTime(19, 5)));
+        try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
+            waitUntil("the question", () -> screen.status().startsWith("Open since"));
+            screen.button("Still checked in").focus();
+            screen.button("Still checked in").press("Enter");
+            waitUntil("both", () -> provider.getAll().size() == 4);
+            waitUntil("the focus", () -> screen.checkInButton().hasFocus());
         }
     }
 
@@ -612,7 +681,11 @@ public class MyTimeMainActivityUndoTest {
 
     // As the system does when the clock is set
     private void tellOfTheClock() {
-        context.sendBroadcast(new Intent(Intent.ACTION_TIME_CHANGED));
+        tellOf(Intent.ACTION_TIME_CHANGED);
+    }
+
+    private void tellOf(String change) {
+        context.sendBroadcast(new Intent(change));
         shadowOf(Looper.getMainLooper()).idle();
         screen.settle();
     }

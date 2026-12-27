@@ -68,7 +68,8 @@ class NextCheckIn private constructor(
          * @param leaves how things would be, if it turns that around: today has later check-ins that
          * have been, and who is checked in by the last of them would be checked out, or the other
          * way round. The total can go up all the same: 8:30 AM, for someone who only checked in at
-         * 9:00 AM, makes that one a check-out.
+         * 9:00 AM, makes that one a check-out. Also yesterday, for who may still be checked in since.
+         * @param isOver whether the day is before today
          */
         data class WouldBe(
             val moment: ZonedDateTime,
@@ -76,15 +77,16 @@ class NextCheckIn private constructor(
             val isMissingATime: Boolean,
             val totalNow: Duration?,
             val leaves: Line?,
+            val isOver: Boolean,
         ) : Line {
 
             /**
              * Whether it does more than to add a time, and is one to look at before it is saved. The
              * user may have meant to put it in the place of another one. It can be what mends a day
-             * as well.
+             * as well, and for yesterday it most likely is.
              */
             val needsALook: Boolean
-                get() = leaves != null || totalNow != null && (isMissingATime || (total ?: Duration.ZERO) < totalNow)
+                get() = leaves != null && !isOver || totalNow != null && (isMissingATime || (total ?: Duration.ZERO) < totalNow)
         }
 
         data class CheckedInSince(val moment: ZonedDateTime) : Line
@@ -144,13 +146,8 @@ class NextCheckIn private constructor(
                 } else {
                     null
                 },
-                // With another time picked, it is about that one. And after midnight the question of
-                // whether the user still is checked in is the one that cannot wait.
-                saved = if (isForNow && line !is Line.OpenSinceYesterday) {
-                    justSaved?.let { checkIns.find(it, minute) }
-                } else {
-                    null
-                },
+                // With another time picked, it is about that one
+                saved = if (isForNow) justSaved?.let { checkIns.find(it, minute) } else null,
                 line,
             )
         }
@@ -227,12 +224,16 @@ class NextCheckIn private constructor(
             }
             val isToday = moment.toLocalDate() == minute.toLocalDate()
             val untilNow = day.filter { it <= minute }
+            val mayStillBeCheckedIn = moment.toLocalDate() == minute.toLocalDate().minusDays(1) &&
+                on(minute.toLocalDate()).isEmpty() && openSinceYesterday(minute) != null
             return Line.WouldBe(
                 moment,
                 total = total.takeUnless { isMissingATime || it.isZero },
                 isMissingATime,
                 totalNow = totalNow?.takeIf { day.last() > moment || isMissingATime },
-                leaves = untilNow.lastOrNull()?.takeIf { isToday && it > moment }?.asTheLastOf(untilNow.size),
+                leaves = untilNow.lastOrNull()?.takeIf { (isToday || mayStillBeCheckedIn) && it > moment }
+                    ?.asTheLastOf(untilNow.size),
+                isOver,
             )
         }
     }
