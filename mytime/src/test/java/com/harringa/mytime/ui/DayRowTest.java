@@ -1,5 +1,7 @@
 package com.harringa.mytime.ui;
 
+import java.time.format.DateTimeFormatter;
+import java.util.Locale;
 import static com.harringa.mytime.testing.Waits.waitUntil;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -59,8 +61,8 @@ public class DayRowTest {
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
             final List<Node> rows = waitForRows(2);
 
-            assertEquals(List.of("01/06/26", "Missing Check In", "10:00"), textsOf(rows.get(0)));
-            assertEquals(List.of("01/05/26", "08h 30m", "09:00  17:30"), textsOf(rows.get(1)));
+            assertEquals(List.of(shown(PAST_DAY.plusDays(1)), "Missing a time", "10:00 AM"), textsOf(rows.get(0)));
+            assertEquals(List.of(shown(PAST_DAY), "8h 30m", "9:00 AM – 5:30 PM"), textsOf(rows.get(1)));
             // The date is above the times, and the total is at the end of the date's line
             final int[] date = rows.get(1).tagged(TestTags.DAY_DATE).get(0).bounds();
             final int[] total = rows.get(1).tagged(TestTags.DAY_TOTAL).get(0).bounds();
@@ -70,7 +72,7 @@ public class DayRowTest {
         }
     }
 
-    // The three texts do not read aloud well one by one ("01/05/26", "08h 30m", "09:00  17:30")
+    // The three texts do not read aloud well one by one ("Mon, Jan 5", "8h 30m", "9:00 AM – 5:30 PM")
     @Test
     public void talkBackReadsTheRowAsOneSentenceAndNotItsTexts() {
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
@@ -82,7 +84,7 @@ public class DayRowTest {
                     row.contentDescription());
             assertTrue(row.isReadAsOne());
             assertEquals(
-                    "Tuesday, January 6, 2026. Missing check in. Times: 10:00 AM",
+                    "Tuesday, January 6, 2026. Missing a time. Times: 10:00 AM",
                     rows.get(0).contentDescription());
             for (String part : List.of(
                     TestTags.DAY_DATE, TestTags.DAY_TOTAL, TestTags.DAY_TIMES, TestTags.TARGET_REACHED)) {
@@ -108,12 +110,13 @@ public class DayRowTest {
                     assertFalse(part.isVisibleToUser());
                     assertFalse(part.isImportantForAccessibility());
                     assertNull(part.getContentDescription());
-                    passedOver.add(String.valueOf(part.getText()));
+                    passedOver.add(String.valueOf(part.getText())
+                            .replaceAll("[\u00a0\u202f]", " ").replace("\u2060", ""));
                 }
             }
             assertEquals(List.of(row.contentDescription()), read);
             // The check mark has no text
-            assertEquals(List.of("01/05/26", "08h 30m", "null", "09:00  17:30"), passedOver);
+            assertEquals(List.of(shown(PAST_DAY), "8h 30m", "null", "9:00 AM – 5:30 PM"), passedOver);
             // Nothing happens on a tap, so none is offered
             assertFalse(forTalkBack.isClickable());
             assertFalse(row.canBeClicked());
@@ -138,6 +141,12 @@ public class DayRowTest {
     private List<Node> waitForRows(int rows) {
         waitUntil("the list to show " + rows + " row(s)", () -> screen.rowCount() == rows);
         return screen.allTagged(TestTags.DAY);
+    }
+
+    // Without the day of the week, and with the year, once it is half a year ago
+    private static String shown(LocalDate day) {
+        final boolean isLongAgo = !day.isAfter(LocalDate.now().minusMonths(6));
+        return day.format(DateTimeFormatter.ofPattern(isLongAgo ? "MMM d, yyyy" : "EEE, MMM d", Locale.US));
     }
 
     private static List<String> textsOf(Node row) {

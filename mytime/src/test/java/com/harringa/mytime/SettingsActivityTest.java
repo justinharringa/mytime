@@ -239,7 +239,7 @@ public class SettingsActivityTest {
                     List.of(
                             "Daily target",
                             "8 hours",
-                            "A day's total is green with a check mark once it gets there, and red until then."),
+                            "A day's total is green with a check mark once it gets there. A day that has ended below it is red."),
                     texts);
         }
     }
@@ -293,7 +293,7 @@ public class SettingsActivityTest {
             for (Node text : leftHanded().texts()) {
                 texts.add(text.text());
             }
-            assertEquals(List.of("Left-handed", "Puts Check In on the left of the screen."), texts);
+            assertEquals(List.of("Left-handed", "Puts the minute buttons and Undo closer to your left thumb."), texts);
         }
     }
 
@@ -374,7 +374,7 @@ public class SettingsActivityTest {
             scenario.moveToState(Lifecycle.State.RESUMED);
 
             waitUntil("the check mark", () -> screen.allTagged(TestTags.TARGET_REACHED).size() == 1);
-            assertTrue(screen.button("+1 min").isSelected());
+            assertFalse(screen.button("Now").isSelected());
 
             // And a minute more is a minute too much
             scenario.moveToState(Lifecycle.State.STARTED);
@@ -386,23 +386,23 @@ public class SettingsActivityTest {
 
     // The user switches it on and goes back, and what they had picked is still picked
     @Test
+    @Config(qualifiers = "w411dp-h891dp")
     public void checkInIsOnTheSideThatTheUserHasSet() {
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
             screen.button("+1 min").click();
-            assertTrue(screen.button("Check In").bounds()[0] > screen.tagged(TestTags.CHECK_IN_TIME).bounds()[0]);
+            assertTrue(screen.button("−1 min").bounds()[0] > screen.tagged(TestTags.TIME_BUTTON).bounds()[0]);
 
             scenario.moveToState(Lifecycle.State.STARTED);
             new Preferences(application).setLeftHanded(true);
             scenario.moveToState(Lifecycle.State.RESUMED);
             screen.settle();
 
-            final int[] button = screen.button("Check In").bounds();
-            // In line with the list and the options, as the time was
-            assertEquals(screen.button("Custom").bounds()[0], button[0], 1);
-            assertTrue(screen.tagged(TestTags.CHECK_IN_TIME).bounds()[0] >= button[2]);
-            assertTrue(screen.button("+1 min").isSelected());
+            // In line with the list, as the day was
+            assertEquals(screen.checkInButton().bounds()[0], screen.button("−1 min").bounds()[0], 1);
+            assertTrue(screen.tagged(TestTags.DAY_BUTTON).bounds()[0] >= screen.button("+1 min").bounds()[2]);
+            assertFalse(screen.button("Now").isSelected());
 
-            screen.button("Check In").click();
+            screen.checkInButton().click();
             waitUntil("the check-in", () -> screen.rowCount() == 1);
         }
     }

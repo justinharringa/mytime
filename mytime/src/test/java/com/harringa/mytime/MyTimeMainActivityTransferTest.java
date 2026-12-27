@@ -345,7 +345,7 @@ public class MyTimeMainActivityTransferTest {
             returnFromPicker(scenario, choose(screen, scenario, IMPORT), DOCUMENT);
             waitForListRows(1);
 
-            screen.button("Check In").click();
+            screen.checkInButton().click();
 
             waitUntil("the check-in to be saved", () -> provider.getAll().size() == 3);
             waitForListRows(2);

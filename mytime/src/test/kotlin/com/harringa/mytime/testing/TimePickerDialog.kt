@@ -46,28 +46,28 @@ private val isRadioButton = SemanticsMatcher("is a radio button") {
 internal fun letADoubleTapPass() = shadowOf(Looper.getMainLooper())
     .idleFor(Duration.ofMillis(ViewConfiguration.getDoubleTapTimeout().toLong()))
 
+/** The button that opens the time picker. */
+fun Screen.timeButton(): Node = tagged(TestTags.TIME_BUTTON)
+
 /**
- * Taps Custom, and returns the time picker that opens, once it takes taps. Where large text puts
- * the options in a row that scrolls, scrolls there first.
+ * Taps the time of the check-in, and returns the time picker that opens, once it takes taps. Not
+ * as the second tap of a double tap, right after a check-in say.
  */
 fun Screen.openTimePicker(): TimePickerDialog {
-    val custom = button("Custom")
-    if (custom.isPartlyHidden()) {
-        custom.scrollIntoView()
-    }
-    custom.click()
+    letADoubleTapPass()
+    timeButton().click()
     letADoubleTapPass()
     return checkNotNull(timePicker()) { "no time picker opened" }
 }
 
-/** The time picker that Custom opens, or null while none is open. */
+/** The time picker, or null while none is open. */
 fun Screen.timePicker(): TimePickerDialog? {
     settle()
     val dialog = ShadowDialog.getLatestDialog()?.takeIf { it.isShowing } ?: return null
-    return TimePickerDialog(this, dialog).takeIf { it.isATimePicker() }?.also { timePickers += dialog }
+    return TimePickerDialog(this, dialog).takeIf { it.isATimePicker() }?.also { pickers += dialog }
 }
 
-/** The dialog that Custom opens: Material's time picker, as a dial or as two fields to type in. */
+/** Material's time picker, as a dial or as two fields to type in. */
 class TimePickerDialog internal constructor(private val screen: Screen, private val dialog: Dialog) {
 
     internal fun isATimePicker(): Boolean =
@@ -185,7 +185,7 @@ class TimePickerDialog internal constructor(private val screen: Screen, private 
     fun numbersOnTheDial(): List<Node> = screen.all(isANumberOnTheDial)
 }
 
-/** Picks this time of today with Custom: opens the picker, types the time and taps OK. */
+/** Picks this time: opens the picker, types the time and taps OK. */
 fun Screen.pickTime(hour: Int, minute: Int) {
     openTimePicker().run {
         set(hour, minute)
@@ -193,12 +193,15 @@ fun Screen.pickTime(hour: Int, minute: Int) {
     }
 }
 
-/** The time under the list, which is the one Check In would save. */
-fun Screen.checkInTime(): LocalTime = parseShownTime(tagged(TestTags.CHECK_IN_TIME).text())
+/** The time that the button under the list would save. */
+fun Screen.checkInTime(): LocalTime = parseShownTime(checkInWhen().substringAfterLast(", "))
+
+/** The day that it would save: "Today", or "Mon, Jan 5". */
+fun Screen.checkInDay(): String = checkInWhen().substringBeforeLast(", ")
 
 // "9:05 AM" or "21:05". Some versions of Android put a space there that is not the usual one.
 private fun parseShownTime(shown: String): LocalTime {
-    val match = checkNotNull(Regex("""(\d{1,2}):(\d{2})(?:\s(AM|PM))?""").matchEntire(shown.replace('\u202f', ' '))) {
+    val match = checkNotNull(Regex("""(\d{1,2}):(\d{2})(?:\s(AM|PM))?""").matchEntire(shown.replace('\u202f', ' ').replace('\u00a0', ' '))) {
         "not a time: \"$shown\""
     }
     val (hour, minute, period) = match.destructured
@@ -209,8 +212,5 @@ private fun parseShownTime(shown: String): LocalTime {
     }
 }
 
-/** The four things there are to pick from under the list, in the order they are in there. */
-fun Screen.options(): List<Node> = tagged(TestTags.CHECK_IN_OPTIONS).clickables()
-
-/** What the one of the [options] that is picked says. */
-fun Screen.optionPicked(): String = options().single { it.isSelected() }.text()
+/** Whether the check-in is for now, and goes on with the clock. */
+fun Screen.isForNow(): Boolean = button("Now").isSelected()

@@ -160,16 +160,16 @@ public class TransferMessagesTest {
     @Test
     public void aCheckInThatWasNotSavedIsNamedByItsTime() {
         assertEquals(
-                "The check-in at 07:30 could not be saved.",
+                "The check-in at 7:30 AM could not be saved.",
                 describe(new TransferOutcome.CheckInNotSaved(LocalDate.now().atTime(7, 30))));
-        assertEquals("Check In", title(new TransferOutcome.CheckInNotSaved(LocalDate.now().atTime(7, 30))));
+        assertEquals("Not saved", title(new TransferOutcome.CheckInNotSaved(LocalDate.now().atTime(7, 30))));
     }
 
     // The user makes it again, and must not take it for one of today
     @Test
     public void aCheckInOfAnotherDayThatWasNotSavedIsNamedByItsDayToo() {
         assertEquals(
-                "The check-in at 17:00 on Monday, January 5, 2026 could not be saved.",
+                "The check-in at 5:00 PM on Monday, January 5, 2026 could not be saved.",
                 describe(new TransferOutcome.CheckInNotSaved(LocalDateTime.of(2026, 1, 5, 17, 0))));
     }
 
@@ -179,7 +179,7 @@ public class TransferMessagesTest {
         final TransferOutcome notDeleted = new TransferOutcome.CheckInNotDeleted(LocalDateTime.of(2026, 1, 5, 9, 0));
 
         assertEquals(
-                "The 09:00 check-in on Monday, January 5, 2026 could not be deleted. It is still saved.",
+                "The 9:00 AM check-in on Monday, January 5, 2026 could not be deleted. It is still saved.",
                 describe(notDeleted));
         assertEquals("Delete a check-in", title(notDeleted));
     }
@@ -188,7 +188,7 @@ public class TransferMessagesTest {
     @Test
     public void aCheckInThatWasNotDeletedIsNamedByItsMinute() {
         assertEquals(
-                "The 17:30 check-in on Tuesday, January 6, 2026 could not be deleted. It is still saved.",
+                "The 5:30 PM check-in on Tuesday, January 6, 2026 could not be deleted. It is still saved.",
                 describe(new TransferOutcome.CheckInNotDeleted(LocalDateTime.of(2026, 1, 6, 17, 30, 59))));
     }
 
@@ -373,7 +373,7 @@ public class TransferMessagesTest {
     }
 
     private String describe(TransferOutcome outcome) {
-        return TransferMessagesKt.describe(outcome, resources);
+        return TransferMessagesKt.describe(outcome, ApplicationProvider.getApplicationContext());
     }
 
     private String title(TransferOutcome outcome) {

@@ -4,6 +4,7 @@ import android.content.res.Resources
 import android.text.TextUtils
 import com.harringa.mytime.R
 import java.time.Duration
+import java.util.Locale
 
 /** A duration in words, by the minute: 8 hours 30 minutes. */
 fun Duration.inWords(resources: Resources): String {
@@ -19,3 +20,6 @@ fun Duration.inWords(resources: Resources): String {
         ).toString()
     }
 }
+
+/** A duration in short, by the minute: 8h 05m. */
+fun Duration.inShort(): String = String.format(Locale.ENGLISH, "%dh %02dm", toHours(), toMinutes() % 60)
