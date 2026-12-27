@@ -2,12 +2,15 @@ package com.harringa.mytime;
 
 import static com.harringa.mytime.MyTimeMainActivityTransferTest.waitForMessage;
 import static com.harringa.mytime.testing.Waits.waitUntil;
+import static com.harringa.mytime.testing.Waits.waitUntilWithTheClockStill;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
+import static org.robolectric.Shadows.shadowOf;
 
 import android.content.Context;
 import android.database.sqlite.SQLiteDatabase;
+import android.os.Looper;
 
 import androidx.lifecycle.Lifecycle;
 import androidx.test.core.app.ActivityScenario;
@@ -32,6 +35,7 @@ import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
+import java.time.Duration;
 
 /** The first start after an update from 1.5.0. What becomes of the database is in DatabaseUpgradeTest. */
 @RunWith(RobolectricTestRunner.class)
@@ -77,9 +81,12 @@ public class MyTimeMainActivityUpgradeTest {
             execute("ALTER TABLE CheckIn DROP COLUMN list");
             leaveAndComeBack(scenario);
 
-            waitUntil("the list", () -> screen.rowCount() > 0);
-            waitUntil("the message to go", () -> !message.isShowing());
-            waitUntil("the button", () -> screen.checkInButton().isEnabled());
+            waitUntilWithTheClockStill("the list", () -> screen.rowCount() > 0 && !message.isShowing());
+            waitUntilWithTheClockStill("the button", () -> screen.checkInButton().isEnabled());
+
+            // The tap was for the message's OK
+            screen.checkInButton().click();
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1));
         }
         assertEquals(74, CheckInContentProvider.getInstance(context).getAllSaved().size());
     }

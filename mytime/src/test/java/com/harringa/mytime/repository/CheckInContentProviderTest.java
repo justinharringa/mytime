@@ -689,6 +689,7 @@ public class CheckInContentProviderTest {
         assertEquals(1, provider.saveCheckIns(List.of(new CheckIn(in.toInstant(), "Asia/Tokyo"))));
 
         assertEquals("Asia/Tokyo", zoneOfOneAdded(in.plusMinutes(510).withZoneSameInstant(ZoneId.systemDefault()), ZonedDateTime.now()));
+        assertEquals("Asia/Tokyo", zoneOfOneAdded(in.plusHours(16).withZoneSameInstant(ZoneId.systemDefault()), ZonedDateTime.now()));
         // Too long for one shift
         assertEquals("Europe/Amsterdam", zoneOfOneAdded(in.plusHours(17).withZoneSameInstant(ZoneId.systemDefault()), ZonedDateTime.now()));
     }

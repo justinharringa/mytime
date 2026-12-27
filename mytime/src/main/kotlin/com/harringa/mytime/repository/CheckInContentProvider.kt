@@ -64,7 +64,8 @@ class CheckInContentProvider private constructor(context: Context) {
     /**
      * The check-in whose zone one at [moment] has, or null if there is none:
      *
-     * - The one before it, if that is still open: this one checks out of it, also after midnight.
+     * - The one before it, if that is still open: this one checks out of it, also after midnight. It is
+     *   open as the list has it, which counts each day by itself.
      * - Or else the next one of the day: this one checks in to it.
      * - Or else, for a day that is over here, the last one of that day.
      *

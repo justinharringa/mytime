@@ -202,6 +202,21 @@ public class DatabaseUpgradeTest {
         assertEquals(75, open().getAllSaved().size());
     }
 
+    // The same for a later version and this one, which would leave out what it does not know
+    @Test
+    public void thisVersionLeavesTheDatabaseOfALaterOneAsItIs() throws IOException {
+        assertEquals(74, open().getAllSaved().size());
+        restart();
+        try (SQLiteDatabase opened = SQLiteDatabase.openDatabase(database.getPath(), null, SQLiteDatabase.OPEN_READWRITE)) {
+            opened.setVersion(DatabaseHelper.VERSION + 1);
+        }
+        final byte[] before = Files.readAllBytes(database.toPath());
+
+        assertThrows(SQLiteException.class, () -> open().getAllSaved());
+
+        assertArrayEquals(before, Files.readAllBytes(database.toPath()));
+    }
+
     private CheckInContentProvider open() {
         return CheckInContentProvider.getInstance(context);
     }
