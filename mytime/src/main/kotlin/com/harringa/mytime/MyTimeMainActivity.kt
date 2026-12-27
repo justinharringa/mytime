@@ -120,8 +120,9 @@ class MyTimeMainActivity : ComponentActivity() {
 
     // What the screen shows (com.harringa.mytime.ui.MainScreen), which follows these as they
     // change: the list, null until it has been read (the tests look at it, to wait for it to
-    // be read again); the target for a day's total, and the side of the screen that Check In is on; whether Check In can be tapped; the outcome its message is about; and
-    // what it asks about a delete.
+    // be read again); the target for a day's total, and the side of the screen that Check In is
+    // on; whether Check In can be tapped; the outcome its message is about; and what it asks about
+    // a delete.
     internal var checkIns by mutableStateOf<CheckInList?>(null)
         private set
     private var dailyTarget by mutableStateOf(Preferences.DEFAULT_DAILY_TARGET)

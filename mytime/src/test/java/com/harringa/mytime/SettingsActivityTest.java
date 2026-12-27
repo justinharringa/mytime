@@ -195,6 +195,7 @@ public class SettingsActivityTest {
     @Test
     public void aSecondTapNeitherAnswersTheDialogNorOpensItAgain() {
         try (ActivityScenario<SettingsActivity> scenario = ActivityScenario.launch(SettingsActivity.class)) {
+            readTheDialog();
             final long second = SystemClock.uptimeMillis() + ViewConfiguration.getDoubleTapTimeout() / 2;
             setting().click();
             final TimePickerDialog dialog = timePicker(screen);
@@ -260,6 +261,7 @@ public class SettingsActivityTest {
         assertFalse(new Preferences(application).getLeftHanded());
         try (ActivityScenario<SettingsActivity> scenario = ActivityScenario.launch(SettingsActivity.class)) {
             assertFalse(leftHanded().forTalkBack().isChecked());
+            readTheDialog();
             // Its text, not only the switch at the end of the row
             leftHanded().texts().get(0).click();
             assertTrue(leftHanded().forTalkBack().isChecked());
@@ -269,6 +271,7 @@ public class SettingsActivityTest {
         }
         try (ActivityScenario<SettingsActivity> scenario = ActivityScenario.launch(SettingsActivity.class)) {
             assertTrue(leftHanded().forTalkBack().isChecked());
+            readTheDialog();
             leftHanded().click();
             assertFalse(leftHanded().forTalkBack().isChecked());
             assertFalse(new Preferences(application).getLeftHanded());
@@ -315,6 +318,22 @@ public class SettingsActivityTest {
             dialog.okButton().click();
             leftHanded().getsATapMadeAt(second, second);
             assertFalse(new Preferences(application).getLeftHanded());
+        }
+    }
+
+    // This opens where "Settings" was in the menu, and nothing asks before it is switched
+    @Test
+    public void aSecondTapOnTheMenuDoesNotSwitch() {
+        final long second = SystemClock.uptimeMillis() + ViewConfiguration.getDoubleTapTimeout() / 2;
+        try (ActivityScenario<SettingsActivity> scenario = ActivityScenario.launch(SettingsActivity.class)) {
+            leftHanded().getsATapMadeAt(second, second);
+            assertFalse(new Preferences(application).getLeftHanded());
+            setting().getsATapMadeAt(second, second);
+            assertNull(timePicker(screen));
+
+            readTheDialog();
+            leftHanded().click();
+            assertTrue(new Preferences(application).getLeftHanded());
         }
     }
 
@@ -412,6 +431,7 @@ public class SettingsActivityTest {
     }
 
     private TimePickerDialog openTheTarget() {
+        readTheDialog();
         setting().click();
         readTheDialog();
         final TimePickerDialog dialog = timePicker(screen);
