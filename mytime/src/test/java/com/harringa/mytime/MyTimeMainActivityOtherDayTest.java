@@ -285,6 +285,25 @@ public class MyTimeMainActivityOtherDayTest {
         }
     }
 
+    // On its side the calendar does not fit, and it is the same field all the same
+    @Test
+    public void whatIsTypedOfADateIsThereAfterARotation() {
+        try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
+            final DatePickerDialog upright = openDatePicker(screen);
+            upright.switchToTyping();
+            upright.field().type("1215");
+            final String typed = upright.field().typed();
+            for (String size : List.of(PickerScreens.LOW, PickerScreens.PHONE)) {
+                RuntimeEnvironment.setQualifiers(size);
+                scenario.recreate();
+                final DatePickerDialog picker = datePicker(screen);
+                assertNotNull("the date picker is gone", picker);
+                assertEquals(size, size.equals(PickerScreens.PHONE), picker.canSwitch());
+                assertEquals(size, typed, picker.field().typed());
+            }
+        }
+    }
+
     // And the time picker that it opens for the day is that of the day
     @Test
     public void aRotationKeepsTheDayThatTheTimeIsAskedFor() {

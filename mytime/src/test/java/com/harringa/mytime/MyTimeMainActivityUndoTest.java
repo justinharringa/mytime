@@ -670,6 +670,24 @@ public class MyTimeMainActivityUndoTest {
         }
     }
 
+    // The button is there for the time that is set at once, and a second Enter would save that too
+    @Test
+    public void aSecondEnterOnStillCheckedInDoesNotCheckOut() {
+        screen.isUsedWithAKeyboard();
+        clock.moveToWhereItIs(LocalTime.of(6, 20));
+        assertTrue(CheckIns.save(provider, LocalDate.now().minusDays(1).atTime(22, 0)));
+        try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
+            pickTime(screen, 6, 0);
+            screen.button("Still checked in").focus();
+            screen.button("Still checked in").press("Enter");
+            waitUntilWithTheClockStill("the button", () -> screen.checkInAction().equals("Check Out"));
+            assertTrue(screen.checkInButton().hasFocus());
+            screen.checkInButton().press("Enter");
+            settle();
+            assertEquals(4, provider.getAll().size());
+        }
+    }
+
     // They cannot be used until the next minute, and who has just used them keeps their place
     @Test
     public void nowKeepsTheFocusWhileItsMinuteIsTaken() {

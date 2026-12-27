@@ -581,6 +581,9 @@ class MyTimeMainActivity : ComponentActivity() {
             if (checkInTime == saved.pick) {
                 checkInTime = CheckInTime.NOW
                 buttonChangedAt = changedAt
+            } else if (saved.checkIns.size > 1) {
+                // Still checked in: the time that is set stays, and is one to check out at now
+                buttonChangedAt = changedAt
             }
         }
     }

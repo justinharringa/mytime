@@ -8,15 +8,15 @@ import com.harringa.mytime.transfer.TransferOutcome
 import com.harringa.mytime.transfer.TransferOutcomes
 import com.harringa.mytime.view.ListedCheckIn
 import com.harringa.mytime.view.earliestFirst
-import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Deferred
-import kotlinx.coroutines.async
-import kotlinx.coroutines.withContext
 import java.time.Duration
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZonedDateTime
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private const val TAG = "CheckInDays"
 
@@ -45,19 +45,18 @@ class CheckInDays(
      * either with these or without them.
      *
      * Returns at once. A [load] that is called after this reads the check-ins after the delete,
-     * with no need to wait for the returned job first. That ends with whether they are gone.
+     * with no need to wait for the returned job first.
      */
-    fun delete(vararg these: ListedCheckIn): Deferred<Boolean> = scope.async(databaseDispatcher) {
+    // Not with async: what it throws is only for who waits for its result, and nobody does
+    fun delete(vararg these: ListedCheckIn): Job = scope.launch(databaseDispatcher) {
         try {
             // If one was gone already, that is what the user asked for
             checkIns.deleteCheckIns(these.map { it.id })
-            true
         } catch (e: SQLiteException) {
             // A full disk, say. The check-ins are still there, and the user must hear of it:
             // also when the screen that asked is gone by now, so through the outcomes.
             Log.e(TAG, "Could not delete the check-in", e.withoutMessages())
             these.forEach { outcomes.add(TransferOutcome.CheckInNotDeleted(it.dateTime)) }
-            false
         }
     }
 

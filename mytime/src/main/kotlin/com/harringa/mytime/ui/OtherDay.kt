@@ -4,6 +4,7 @@ import android.os.Bundle
 import android.os.SystemClock
 import android.view.ViewConfiguration
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
@@ -162,12 +163,26 @@ internal fun OtherDayDialog(other: OtherDay, onPick: (LocalDate) -> Unit, onClos
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.widthIn(max = Calendar.width), horizontalAlignment = Alignment.End) {
-                    if (calendarFits) {
-                        DatePicker(state)
-                    } else {
-                        // Only the field, for what the keyboard leaves of a small screen
-                        DatePicker(state, Modifier.padding(top = 16.dp), title = null, headline = null, showModeToggle = false)
+                    // One call for both: each would have what is typed of its own, and a date that is
+                    // half typed would be gone after a rotation. Where the calendar does not fit, it is
+                    // only the field, for what the keyboard leaves of a small screen.
+                    val title = @Composable {
+                        DatePickerDefaults.DatePickerTitle(state.displayMode, Modifier.padding(TitlePadding))
                     }
+                    val formatter = remember { DatePickerDefaults.dateFormatter() }
+                    val headline = @Composable {
+                        DatePickerDefaults.DatePickerHeadline(
+                            state.selectedDateMillis, state.displayMode, formatter, Modifier.padding(HeadlinePadding),
+                        )
+                    }
+                    DatePicker(
+                        state,
+                        if (calendarFits) Modifier else Modifier.padding(top = 16.dp),
+                        formatter,
+                        title = title.takeIf { calendarFits },
+                        headline = headline.takeIf { calendarFits },
+                        showModeToggle = calendarFits,
+                    )
                     if (!buttonsBesideTheField) {
                         Row(Modifier.padding(end = 6.dp, bottom = 8.dp)) {
                             cancel()
@@ -188,6 +203,10 @@ internal fun OtherDayDialog(other: OtherDay, onPick: (LocalDate) -> Unit, onClos
 
 // What Material's calendar takes, with the month that has the most weeks and the buttons under it
 private val Calendar = DpSize(360.dp, 568.dp)
+
+// Those that Material's picker has
+private val TitlePadding = PaddingValues(start = 24.dp, top = 16.dp, end = 12.dp)
+private val HeadlinePadding = PaddingValues(start = 24.dp, end = 12.dp, bottom = 12.dp)
 
 private class TypedOnly(state: DatePickerState) : DatePickerState by state {
     override var displayMode: DisplayMode
