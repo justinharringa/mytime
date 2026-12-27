@@ -235,15 +235,19 @@ public class MyTimeMainActivityDeleteTest {
                 readTheDialog();
                 timePicker(screen).cancel();
             });
+            // Before the hint, which goes with the picker too
+            screen.row("01/06/26").click();
+            readTheDialog();
+            timePicker(screen).set(9, 0);
+            timePicker(screen).ok();
             assertTheHintGoesWith(() -> {
-                screen.row("01/06/26").click();
-                readTheDialog();
-                timePicker(screen).set(9, 0);
-                timePicker(screen).ok();
-                readTheDialog();
                 screen.button("Check In").click();
                 waitUntil("the message", () -> String.valueOf(ShadowToast.getTextOfLatestToast())
                         .startsWith("Already checked in"));
+            });
+            assertTheHintGoesWith(() -> {
+                outcomes().add(TransferOutcome.ExportFailed.INSTANCE);
+                waitUntil("the message", () -> screen.latestMessage() != null);
             });
         }
     }
