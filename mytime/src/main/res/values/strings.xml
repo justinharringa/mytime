@@ -224,13 +224,14 @@
     <!-- The Help screen, and the menu entry that opens it. It names buttons and menu entries by
          their labels above: checkInButton, checkOutButton, dayButton, timeButton,
          minuteBefore, minuteAfter, now, stillCheckedInButton,
-         undoButton, missingCheckInText, deleteCheckInTitle, exportTitle, importTitle and settingsTitle.
+         undoButton, missingCheckInText, deleteCheckInTitle, exportTitle, importTitle, settingsTitle
+         and leftHandedTitle.
          &#160; keeps a label on one line. -->
     <string name="helpTitle">Help</string>
     <string name="helpCheckingInTitle">Checking in and out</string>
     <string name="helpCheckingIn">Tap Check In when you start, and Check Out when you stop, as often as you like in a day. My Time adds up the time between. While you are checked in, today\'s total goes up to now.</string>
     <!-- %1$s is the daily target: 8 hours -->
-    <string name="helpTotals">A day\'s total is green with a check mark once it reaches your daily target. A day that has ended below it is red. The target is %1$s. To change it, go to Settings in the menu.</string>
+    <string name="helpTotals">A day\'s total is green with a check mark once it reaches your daily target. A day that has ended below it is red. The target is %1$s. To change it, go to Settings in the menu. Left-handed, also there, puts the minute buttons and Undo closer to your left thumb.</string>
     <string name="helpAnotherTimeTitle">Another time</string>
     <string name="helpAnotherTime">Time sets any time, and Day any day up to tomorrow. −1&#160;min and +1&#160;min go back or on by a minute with each tap, and Now goes back to now. The big button says what it saves, and nothing is saved before you tap it.</string>
     <string name="helpAnotherDay">After a check-in, it is for now again. Undo takes back what you have just saved, until you save another time or leave the app. While another time is picked, tap Now to see it.</string>

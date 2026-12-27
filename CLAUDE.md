@@ -33,6 +33,15 @@ The `release-note` check's job summary shows how the PR will appear. It only
 fails when the note is empty or too long, so a green check does not mean the
 label is right. Renovate PRs (`renovate/*`) are always behind-the-scenes.
 
+## Help and README say what the app does now
+
+A PR that changes what a user sees or can do also changes the Help screen
+(`help…` in `strings.xml`) and README where they describe it. Read them for each
+such change: `HelpActivityTest` notices a button that was renamed, not a feature
+that Help leaves out or has wrong. Help is for a person using the app and stays
+at about one screen, so rather change a sentence than add one, and leave out what
+the screen itself makes clear.
+
 ## The open-source licence list is generated
 
 The About screen's library list comes from Gradle's runtime classpath at build

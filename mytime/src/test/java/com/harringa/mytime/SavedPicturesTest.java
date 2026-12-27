@@ -93,6 +93,7 @@ public class SavedPicturesTest {
 
             assertEquals(2, pictures.size());
             assertShows(picker.texts(), read(pictures.get(1)));
+            assertSomethingIsDrawnOn(read(pictures.get(0)));
         }
     }
 
@@ -106,6 +107,7 @@ public class SavedPicturesTest {
 
             assertEquals(2, pictures.size());
             assertShows(menu, read(pictures.get(1)));
+            assertShows(List.of(screen.checkInButton()), read(pictures.get(0)));
         }
     }
 
