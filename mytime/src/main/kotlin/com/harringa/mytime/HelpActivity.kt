@@ -14,10 +14,11 @@ class HelpActivity : ComponentActivity() {
         // As on the main screen
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        val dailyTarget = Preferences(this).dailyTarget
         setContent {
             MyTimeTheme {
                 // Up goes back to the main screen as it was, like Back
-                HelpScreen(onUp = ::finish)
+                HelpScreen(dailyTarget = dailyTarget, onUp = ::finish)
             }
         }
     }

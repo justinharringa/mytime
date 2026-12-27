@@ -5,8 +5,8 @@ A simple Android time tracking application built with Kotlin.
 ## Features
 
 - Check in with one tap, for now. Or pick another time first: one minute after or before now, or **Custom**, which opens a time picker. See [The time of a check-in](#the-time-of-a-check-in)
-- List view of check-ins grouped by date
-- A day's total in red while it is under 8 hours, and in green with a check mark from 8 hours on
+- List view of check-ins grouped by date, which is written in the order of the phone's language: 01/05/26, 05/01/26 or 05.01.26
+- A day's total in red until it reaches your daily target, and in green with a check mark from there on. The target is 8 hours, or what you set in **Settings** (in the menu), to the minute
 - Material 3 design, light or dark with the system setting, in the wallpaper's colours on Android 12+. See [Theme and colours](#theme-and-colours)
 - Add the check-in that an earlier day is missing: tap the day in the list. See [Adding a missing check-in](#adding-a-missing-check-in)
 - Delete a check-in that is wrong: press and hold its day in the list. See [Deleting a check-in](#deleting-a-check-in)
@@ -27,7 +27,7 @@ A time that is not today's is shown with its day.
 
 When the clocks go back, they show an hour twice. A check-in is saved at the moment it is for, so the two are an hour apart and a day's total is the time that passed. A **Custom** time in that hour is the one of the two that is nearest to now. The question before a delete says which of the two it is about: 01:30 EDT or 01:30 EST.
 
-What you pick stays for as long as you stay in the app, also through a check-in, a rotation, and a visit to Help, About or a file picker.
+What you pick stays for as long as you stay in the app, also through a check-in, a rotation, and a visit to Settings, Help, About or a file picker.
 
 ## Adding a missing check-in
 
@@ -302,8 +302,8 @@ mytime/
 `MyTimeTheme` (`ui/Theme.kt`) is the app's one theme: Material 3 Expressive, light or dark with the system setting, in colours the system makes from the wallpaper on Android 12+ and in the Material library's own scheme below that. Android 8 and 9 have no system dark setting and stay light, unless battery saver or a developer option turns night mode on.
 
 - **No colour is written into a screen.** The screens ask the theme (`MaterialTheme.colorScheme.onSurfaceVariant`), so each has a day and a night version without knowing it. `ThemeTest` fails on a `Color(…)`, a `#rrggbb` or an `@color/` anywhere but `Theme.kt`. The screens' vector drawables are drawn in white, a placeholder that the screen showing them replaces. The exception is the launcher icon's two vectors, `ic_launcher_foreground` and `ic_launcher_background`: a launcher draws them, so they name their own colours.
-- **The two colours with a meaning** are `LocalTotalColors` in the theme: one for a day's total under 8 hours and for a missing check-in, one for 8 hours or more, each with a day and a night value. Each has a contrast of at least 4.5:1 (WCAG AA) on the screen's background, for any wallpaper: dynamic colour changes a background's hue but not its lightness. `ThemeTest` checks that against what is drawn, and against the whole range of lightness a background can have.
-- **Colour is never the only signal.** The two colours are about equally light, so someone who cannot tell red from green sees no difference between them. A total of 8 hours or more also gets a check mark, and TalkBack is told every total in words.
+- **The two colours with a meaning** are `LocalTotalColors` in the theme: one for a day's total under the daily target and for a missing check-in, one for a total that has reached it, each with a day and a night value. Each has a contrast of at least 4.5:1 (WCAG AA) on the screen's background, for any wallpaper: dynamic colour changes a background's hue but not its lightness. `ThemeTest` checks that against what is drawn, and against the whole range of lightness a background can have.
+- **Colour is never the only signal.** The two colours are about equally light, so someone who cannot tell red from green sees no difference between them. A total that has reached the target also gets a check mark, and TalkBack is told every total in words.
 - **Edge to edge.** Every screen calls `enableEdgeToEdge()`, which makes the system bars see-through on every Android version and gives them dark icons by day and light ones by night. Material's `Scaffold` and top bar keep what they place clear of the system bars and of a display cutout; the bar with the time and the button does the same for itself.
 - **The window behind Compose** has a theme of its own, `AppTheme` in `res/values/styles.xml` and `res/values-night/`: Android's plain Material theme, light and dark. It is what shows before the first frame.
 

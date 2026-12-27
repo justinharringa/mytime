@@ -5,7 +5,9 @@ import android.text.format.DateFormat
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZonedDateTime
+import java.time.chrono.IsoChronology
 import java.time.format.DateTimeFormatter
+import java.time.format.DateTimeFormatterBuilder
 import java.time.format.FormatStyle
 
 /**
@@ -45,6 +47,24 @@ private val TIME_AND_ZONE: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:m
 
 /** The time of a check-in as the list shows it, 09:00: by the minute, whatever its seconds. */
 fun LocalDateTime.listedTime(): String = format(LISTED_TIME)
+
+private val ANY_YEAR = Regex("[yu]+")
+private val ANY_MONTH = Regex("[ML]+")
+private val ANY_DAY = Regex("d+")
+
+/**
+ * A day as the list shows it: in digits, two for each part, in the order that the phone's language
+ * has them. 01/05/26 in the US, 05/01/26 in the UK and 05.01.26 in Germany.
+ */
+fun LocalDate.listedDate(resources: Resources): String {
+    val locale = resources.configuration.locales[0]
+    val pattern = DateTimeFormatterBuilder.getLocalizedDateTimePattern(
+        FormatStyle.SHORT, null, IsoChronology.INSTANCE, locale,
+    )
+    // That is M/d/yy in the US, and has all four digits of the year elsewhere
+    val inTwoDigits = pattern.replace(ANY_YEAR, "yy").replace(ANY_MONTH, "MM").replace(ANY_DAY, "dd")
+    return format(DateTimeFormatter.ofPattern(inTwoDigits, locale))
+}
 
 /** A day in full, in the phone's language: Monday, January 5, 2026. */
 fun LocalDate.fullDate(resources: Resources): String = format(

@@ -207,7 +207,7 @@ internal fun CustomTimeDialog(custom: CustomTime, onPick: () -> Unit, onClose: (
     // By the size of the screen and not by whether the keyboard is there: a field that moves to
     // another place in the dialog loses the focus, and the keyboard with it
     val buttonsBesideTheFields = mode == TimePickerDisplayMode.Input &&
-        room.height < RoomForTheFieldsAndAKeyboard.height && room.width >= RoomForTheFieldsAndAKeyboard.width
+        room.isLowButWide()
     val cancel = @Composable {
         TextButton(onClick = onClose) { Text(stringResource(android.R.string.cancel)) }
     }
@@ -225,13 +225,7 @@ internal fun CustomTimeDialog(custom: CustomTime, onPick: () -> Unit, onClose: (
         modifier = Modifier
             .ignoringTouchesThatBeginWhile(custom::tooSoonToAnswer)
             .inTheRoomAboveTheKeyboard(scrolls = mode == TimePickerDisplayMode.Input),
-        properties = DialogProperties(
-            // A tap beside the dial must not throw away the time that has been set so far
-            dismissOnClickOutside = false,
-            usePlatformDefaultWidth = false,
-            // The window is the whole screen, and is told of the keyboard
-            decorFitsSystemWindows = false,
-        ),
+        properties = FullScreenWindow,
         title = {
             if (custom.isFor == null) TimePickerDialogDefaults.Title(mode) else TitleWithTheDay(custom.isFor)
         },
@@ -275,6 +269,15 @@ internal fun CustomTimeDialog(custom: CustomTime, onPick: () -> Unit, onClose: (
     }
 }
 
+/** For a dialog that is placed with [inTheRoomAboveTheKeyboard]. */
+internal val FullScreenWindow = DialogProperties(
+    // A tap beside the dialog must not throw away what has been set so far
+    dismissOnClickOutside = false,
+    usePlatformDefaultWidth = false,
+    // The window is the whole screen, and is told of the keyboard
+    decorFitsSystemWindows = false,
+)
+
 // For a day that the user has tapped in the list, which the dialog may cover. Only the day, to
 // fit on one line with large text too: the dial takes nearly all the room there is. Otherwise as
 // Material's own title is.
@@ -297,7 +300,7 @@ private fun TitleWithTheDay(day: LocalDate) {
  * there is room for it, and needs no keyboard.
  */
 @Composable
-private fun Modifier.inTheRoomAboveTheKeyboard(scrolls: Boolean): Modifier {
+internal fun Modifier.inTheRoomAboveTheKeyboard(scrolls: Boolean): Modifier {
     val room = fillMaxSize()
         // As the dialog's window is told of them. WindowInsets.ime, read here, would be those of the
         // screen under it.
@@ -306,9 +309,9 @@ private fun Modifier.inTheRoomAboveTheKeyboard(scrolls: Boolean): Modifier {
     return if (scrolls) room.verticalScroll(rememberScrollState()) else room
 }
 
-// The window, less the system bars and a display cutout: what a dialog has to itself
+/** The window, less the system bars and a display cutout: what a dialog has to itself. */
 @Composable
-private fun roomForADialog(): DpSize {
+internal fun roomForADialog(): DpSize {
     val direction = LocalLayoutDirection.current
     val bars = ScaffoldDefaults.contentWindowInsets.asPaddingValues()
     val size = LocalWindowInfo.current.containerSize
@@ -322,6 +325,10 @@ private fun roomForADialog(): DpSize {
 // With less height than this, and a keyboard, OK has no room under the fields. It goes beside them
 // where the width allows it, with large text too: on a phone on its side.
 private val RoomForTheFieldsAndAKeyboard = DpSize(500.dp, 480.dp)
+
+/** Whether the buttons of a dialog with two fields to type in go beside them: see above. */
+internal fun DpSize.isLowButWide(): Boolean =
+    height < RoomForTheFieldsAndAKeyboard.height && width >= RoomForTheFieldsAndAKeyboard.width
 
 // What Material's picker and the dialog around it take: the dial under the time, or beside it
 private val DialUnderTheTime = DpSize(304.dp, 560.dp)

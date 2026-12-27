@@ -117,10 +117,11 @@ class MyTimeMainActivity : ComponentActivity() {
 
     // What the screen shows (com.harringa.mytime.ui.MainScreen), which follows these as they
     // change: the list, null until it has been read (the tests look at it, to wait for it to
-    // be read again); whether Check In can be tapped; the outcome its message is about; and
+    // be read again); the target for a day's total; whether Check In can be tapped; the outcome its message is about; and
     // what it asks about a delete.
     internal var checkIns by mutableStateOf<CheckInList?>(null)
         private set
+    private var dailyTarget by mutableStateOf(Preferences.DEFAULT_DAILY_TARGET)
     private var checkInEnabled by mutableStateOf(true)
     private var shownOutcome by mutableStateOf<TransferOutcomes.Unseen?>(null)
     private var deleteQuestion by mutableStateOf<DeleteQuestion?>(null)
@@ -196,6 +197,7 @@ class MyTimeMainActivity : ComponentActivity() {
             MyTimeTheme {
                 MainScreen(
                     checkIns = checkIns,
+                    dailyTarget = dailyTarget,
                     checkInTime = checkInTime,
                     now = now,
                     onPickTime = ::pick,
@@ -212,6 +214,7 @@ class MyTimeMainActivity : ComponentActivity() {
                     ignoresTaps = { messagesWaitFor != null || aMessageWasJustRead() },
                     onExport = ::export,
                     onImport = ::import,
+                    onSettings = { startActivity(Intent(this, SettingsActivity::class.java)) },
                     onHelp = { startActivity(Intent(this, HelpActivity::class.java)) },
                     onAbout = { startActivity(Intent(this, AboutActivity::class.java)) },
                     message = shownOutcome,
@@ -271,10 +274,12 @@ class MyTimeMainActivity : ComponentActivity() {
 
     // A check-in is for now whenever the user comes back to the app, so it is one tap. While the
     // app stays in front, what the user picked stays, and the time picker if it is open: through
-    // a visit to Help or About, or to the file picker of an export or import, a rotation, and the system
+    // a visit to Settings, Help or About, or to the file picker of an export or import, a rotation, and the system
     // resuming the activity more than once in a row.
     override fun onResume() {
         super.onResume()
+        // The user may be back from the Settings screen
+        dailyTarget = Preferences(this).dailyTarget
         updateCheckInList()
         if (pickedInSession != foregroundSessions.current) {
             pickedInSession = foregroundSessions.current

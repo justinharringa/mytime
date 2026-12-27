@@ -24,6 +24,7 @@ import org.robolectric.RobolectricTestRunner;
 import org.robolectric.annotation.Config;
 import org.robolectric.annotation.GraphicsMode;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -73,10 +74,20 @@ public class HelpActivityTest {
             for (int label : new int[] {
                     R.string.checkInButton, R.string.minuteAfter, R.string.minuteBefore, R.string.customTime,
                     R.string.missingCheckInText, R.string.deleteCheckInTitle, R.string.exportTitle,
-                    R.string.importTitle, android.R.string.ok}) {
+                    R.string.importTitle, R.string.settingsTitle, android.R.string.ok}) {
                 final String text = resources.getString(label);
                 assertTrue(text + " in " + help, help.toString().contains(text));
             }
+        }
+    }
+
+    // Not the 8 hours that it is at first
+    @Test
+    public void saysWhatTheDailyTargetIsNow() {
+        new Preferences(application).setDailyTarget(Duration.ofMinutes(7 * 60 + 30));
+        try (ActivityScenario<HelpActivity> scenario = ActivityScenario.launch(HelpActivity.class)) {
+            assertTrue(screen.allTagged(TestTags.HELP_PARAGRAPH).get(1).text()
+                    .contains("The target is 7 hours 30 minutes."));
         }
     }
 

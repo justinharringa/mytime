@@ -391,7 +391,7 @@ public class ThemeTest {
 
             // The menu, which opens on a surface of its own
             final List<Node> menu = screen.openMenu();
-            assertEquals(4, menu.size());
+            assertEquals(5, menu.size());
             for (Node item : menu) {
                 final Node label = item.texts().get(0);
                 assertReadable(label.text(), label.textColor(), label.backgroundColor());
@@ -408,6 +408,27 @@ public class ThemeTest {
     @Config(qualifiers = "night")
     public void everyTextOnTheAboutScreenCanBeReadByNight() {
         assertEveryTextOnTheAboutScreenCanBeRead();
+    }
+
+    @Test
+    public void everyTextOnTheSettingsScreenCanBeRead() {
+        assertEveryTextOnTheSettingsScreenCanBeRead();
+    }
+
+    @Test
+    @Config(qualifiers = "night")
+    public void everyTextOnTheSettingsScreenCanBeReadByNight() {
+        assertEveryTextOnTheSettingsScreenCanBeRead();
+    }
+
+    private void assertEveryTextOnTheSettingsScreenCanBeRead() {
+        try (ActivityScenario<SettingsActivity> scenario = ActivityScenario.launch(SettingsActivity.class)) {
+            final List<Node> texts = screen.texts();
+            assertEquals(1 + 3, texts.size());
+            for (Node text : texts) {
+                assertReadable(text.text(), text.textColor(), text.backgroundColor());
+            }
+        }
     }
 
     private void assertEveryTextOnTheAboutScreenCanBeRead() {

@@ -9,11 +9,15 @@ import android.os.Parcel;
 
 import androidx.test.core.app.ApplicationProvider;
 
+import com.harringa.mytime.Preferences;
+
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
+import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
 
+import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
@@ -173,9 +177,37 @@ public class DayTest {
         return spoken.substring(spoken.indexOf("Total"), spoken.indexOf(" Times:"));
     }
 
+    // The target is the user's, to the minute
+    @Test
+    public void theTargetIsTheOneGiven() {
+        final LocalDateTime[] day = {PAST_DAY.atTime(9, 0), PAST_DAY.atTime(16, 36)};
+
+        assertTrue(dayOf(Duration.ofMinutes(7 * 60 + 36), day).getReachedTarget());
+        assertFalse(dayOf(Duration.ofMinutes(7 * 60 + 37), day).getReachedTarget());
+        // A day that is missing a check-in has no total to reach any target with
+        assertFalse(dayOf(Duration.ZERO, PAST_DAY.atTime(9, 0)).getReachedTarget());
+    }
+
+    // In the order of the phone's language, always with two digits each
+    @Test
+    @Config(sdk = {26, 36})
+    public void theDateIsWrittenAsThePhonesLanguageHasIt() {
+        for (String[] expected : new String[][] {
+                {"en-rUS", "01/05/26"}, {"en-rGB", "05/01/26"}, {"de-rDE", "05.01.26"}, {"fr-rFR", "05/01/26"},
+                {"ja-rJP", "26/01/05"}}) {
+            RuntimeEnvironment.setQualifiers(expected[0]);
+            assertEquals(expected[0], expected[1], dayOf(PAST_DAY.atTime(9, 0)).getDateText());
+        }
+    }
+
     private Day dayOf(LocalDateTime... checkIns) {
+        return dayOf(Preferences.DEFAULT_DAILY_TARGET, checkIns);
+    }
+
+    private Day dayOf(Duration target, LocalDateTime... checkIns) {
         return Day.of(
                 Arrays.stream(checkIns).map(checkIn -> checkIn.atZone(ZoneId.systemDefault())).collect(Collectors.toList()),
+                target,
                 context.getResources());
     }
 }

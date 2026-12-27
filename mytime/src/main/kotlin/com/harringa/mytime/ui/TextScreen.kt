@@ -2,6 +2,7 @@ package com.harringa.mytime.ui
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
@@ -32,17 +33,18 @@ import androidx.compose.ui.unit.dp
 import com.harringa.mytime.R
 
 /**
- * A screen of text that scrolls, opened from the main screen's menu: About and Help. An arrow in
- * the bar at the top goes back.
+ * A screen of text that scrolls, opened from the main screen's menu: Settings, Help and About. An
+ * arrow in the bar at the top goes back.
  *
  * All of the text is there at once rather than row by row as it scrolls into view: it is a
  * hundred or two short texts at most, and the place the user had scrolled to survives a rotation.
  *
  * @param onUp called for the arrow
  * @param contentTag what the tests find the text by
- * @param canTakeTheFocus whether something in the text can: a link. A keyboard scrolls the text
+ * @param canTakeTheFocus whether something in the text can: a link, or a setting. A keyboard scrolls the text
  * once that has the focus. Otherwise the arrow is all there is to have it, and the keys scroll
  * the text from there.
+ * @param margins around the text
  */
 @Composable
 internal fun TextScreen(
@@ -50,6 +52,10 @@ internal fun TextScreen(
     onUp: () -> Unit,
     contentTag: String,
     canTakeTheFocus: Boolean,
+    margins: PaddingValues = PaddingValues(
+        horizontal = dimensionResource(R.dimen.activity_horizontal_margin),
+        vertical = dimensionResource(R.dimen.activity_vertical_margin),
+    ),
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val scrollState = rememberScrollState()
@@ -97,10 +103,7 @@ internal fun TextScreen(
                     end = padding.calculateEndPadding(layoutDirection),
                     bottom = padding.calculateBottomPadding(),
                 )
-                .padding(
-                    horizontal = dimensionResource(R.dimen.activity_horizontal_margin),
-                    vertical = dimensionResource(R.dimen.activity_vertical_margin),
-                ),
+                .padding(margins),
             content = content,
         )
     }

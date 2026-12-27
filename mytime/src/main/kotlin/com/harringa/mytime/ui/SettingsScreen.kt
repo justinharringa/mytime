@@ -1,0 +1,166 @@
+package com.harringa.mytime.ui
+
+import android.os.SystemClock
+import android.view.ViewConfiguration
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TimeInput
+import androidx.compose.material3.TimePickerDialog
+import androidx.compose.material3.isInputValid
+import androidx.compose.material3.rememberTimePickerState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.dimensionResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
+import com.harringa.mytime.R
+import com.harringa.mytime.view.inWords
+import java.time.Duration
+
+/**
+ * What the user can set. Few things on purpose: one that somebody does want to change.
+ *
+ * @param dailyTarget the total at which a day has reached its target
+ * @param onDailyTarget called when the user has set another one
+ * @param onUp called for the arrow in the top bar
+ */
+@Composable
+fun SettingsScreen(dailyTarget: Duration, onDailyTarget: (Duration) -> Unit, onUp: () -> Unit) {
+    var settingTheTarget by rememberSaveable { mutableStateOf(false) }
+    // The second tap of a double tap on a button of the dialog lands on what was under it
+    var closedAt by remember { mutableLongStateOf(Long.MIN_VALUE / 2) }
+    val close = {
+        settingTheTarget = false
+        closedAt = SystemClock.uptimeMillis()
+    }
+    TextScreen(
+        title = stringResource(R.string.settingsTitle),
+        onUp = onUp,
+        contentTag = TestTags.SETTINGS_CONTENT,
+        canTakeTheFocus = true,
+        // Each setting is a row from edge to edge, to tap anywhere
+        margins = PaddingValues(),
+    ) {
+        Setting(
+            title = stringResource(R.string.dailyTargetTitle),
+            value = dailyTarget.inWords(LocalResources.current),
+            explanation = stringResource(R.string.dailyTargetExplanation),
+            onChange = { settingTheTarget = true },
+            modifier = Modifier
+                .testTag(TestTags.DAILY_TARGET)
+                .ignoringTouchesThatBeginWhile { it - closedAt < ViewConfiguration.getDoubleTapTimeout() },
+        )
+    }
+    if (settingTheTarget) {
+        DailyTargetDialog(
+            dailyTarget,
+            onSet = {
+                onDailyTarget(it)
+                close()
+            },
+            onClose = close,
+        )
+    }
+}
+
+// TalkBack reads the three texts as one, and that a double tap changes it
+@Composable
+private fun Setting(title: String, value: String, explanation: String, onChange: () -> Unit, modifier: Modifier) {
+    Column(
+        modifier
+            .fillMaxWidth()
+            .clickable(
+                onClickLabel = stringResource(R.string.changeSettingAction),
+                role = Role.Button,
+                onClick = onChange,
+            )
+            .padding(
+                horizontal = dimensionResource(R.dimen.activity_horizontal_margin),
+                vertical = 12.dp,
+            ),
+    ) {
+        Text(title, style = MaterialTheme.typography.bodyLarge)
+        Text(
+            value,
+            Modifier.testTag(TestTags.SETTING_VALUE),
+            color = MaterialTheme.colorScheme.primary,
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        Text(
+            explanation,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodyMedium,
+        )
+    }
+}
+
+// Hours and minutes, which many a working day has: 7 hours 36 minutes. The two fields that a time is
+// typed in with Custom, without the dial: this is a length of time, and a dial would show a time of day.
+@Composable
+private fun DailyTargetDialog(target: Duration, onSet: (Duration) -> Unit, onClose: () -> Unit) {
+    val state = rememberTimePickerState(
+        initialHour = target.toHours().toInt(),
+        initialMinute = (target.toMinutes() % 60).toInt(),
+        is24Hour = true,
+    )
+    val openedAt = remember { SystemClock.uptimeMillis() }
+    val buttonsBesideTheFields = roomForADialog().isLowButWide()
+    val cancel = @Composable {
+        TextButton(onClick = onClose) { Text(stringResource(android.R.string.cancel)) }
+    }
+    val ok = @Composable {
+        TextButton(
+            onClick = { onSet(Duration.ofMinutes(state.hour * 60L + state.minute)) },
+            // As for Custom: while "75" is typed, the time is still the last one there was
+            enabled = state.isInputValid,
+        ) {
+            Text(stringResource(android.R.string.ok))
+        }
+    }
+    TimePickerDialog(
+        onDismissRequest = onClose,
+        modifier = Modifier
+            // It opens under the finger that tapped the setting
+            .ignoringTouchesThatBeginWhile { it - openedAt < ViewConfiguration.getDoubleTapTimeout() }
+            .ignoringClickKeysHeldFromBefore()
+            .inTheRoomAboveTheKeyboard(scrolls = true),
+        properties = FullScreenWindow,
+        title = {
+            Text(
+                stringResource(R.string.dailyTargetTitle),
+                Modifier.padding(bottom = 20.dp),
+                style = MaterialTheme.typography.labelMedium,
+            )
+        },
+        dismissButton = if (buttonsBesideTheFields) null else cancel,
+        confirmButton = if (buttonsBesideTheFields) ({}) else ok,
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            TimeInput(state)
+            if (buttonsBesideTheFields) {
+                Column(horizontalAlignment = Alignment.End) {
+                    ok()
+                    cancel()
+                }
+            }
+        }
+    }
+}

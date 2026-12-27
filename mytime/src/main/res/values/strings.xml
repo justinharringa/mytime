@@ -156,18 +156,29 @@
     <string name="noFilePicker">This device has no app for choosing a file.</string>
 
     <!-- What TalkBack reads for the two buttons of the top bars that are icons: the three dots
-         that open the menu, and the arrow that goes back from Help and About -->
+         that open the menu, and the arrow that goes back from
+         Settings, Help and About -->
     <string name="moreOptions">More options</string>
     <string name="navigateUp">Navigate up</string>
 
+    <!-- The Settings screen, and the menu entry that opens it -->
+    <string name="settingsTitle">Settings</string>
+    <!-- The one setting: what a day's total is measured by. Also the title of the dialog that sets
+         it. Its value is shown as durationHours, durationMinutes or both. -->
+    <string name="dailyTargetTitle">Daily target</string>
+    <string name="dailyTargetExplanation">A day\'s total is green with a check mark once it gets there, and red until then.</string>
+    <!-- What TalkBack reads after "Double-tap to" -->
+    <string name="changeSettingAction">change</string>
+
     <!-- The Help screen, and the menu entry that opens it. It names buttons and menu entries by
          their labels above: checkInButton, minuteAfter, minuteBefore, customTime,
-         missingCheckInText, deleteCheckInTitle, exportTitle and importTitle.
+         missingCheckInText, deleteCheckInTitle, exportTitle, importTitle and settingsTitle.
          &#160; keeps a label on one line. -->
     <string name="helpTitle">Help</string>
     <string name="helpCheckingInTitle">Checking in and out</string>
     <string name="helpCheckingIn">Tap Check In when you start, and again when you stop, as often as you like in a day. My Time adds up the time between. While you are checked in, today\'s total goes up to now.</string>
-    <string name="helpTotals">A day\'s total is green with a check mark from 8 hours on, and red until then.</string>
+    <!-- %1$s is the daily target: 8 hours -->
+    <string name="helpTotals">A day\'s total is green with a check mark once it reaches your daily target, and red until then. The target is %1$s. To change it, go to Settings in the menu.</string>
     <string name="helpAnotherTimeTitle">Another time</string>
     <string name="helpAnotherTime">Pick the time first, then tap Check In to save it. +1&#160;min and −1&#160;min are one minute after and before now. Custom is for any other time.</string>
     <string name="helpAnotherDay">A custom time also shows its day. Tap the day to switch between today, yesterday and tomorrow.</string>
