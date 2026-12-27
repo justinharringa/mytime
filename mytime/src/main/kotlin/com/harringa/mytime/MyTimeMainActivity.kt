@@ -130,6 +130,9 @@ class MyTimeMainActivity : ComponentActivity() {
     // it (see letMessagesThroughAfter())
     private var messagesWaitFor: Any? = null
 
+    // What a tap on a day of the list last said
+    private var hint: Toast? = null
+
     // When the user dismissed the last message
     private var messageReadAt: Long? = null
 
@@ -209,6 +212,7 @@ class MyTimeMainActivity : ComponentActivity() {
                     ignoresTaps = { messagesWaitFor != null || aMessageWasJustRead() },
                     onExport = ::export,
                     onImport = ::import,
+                    onHelp = { startActivity(Intent(this, HelpActivity::class.java)) },
                     onAbout = { startActivity(Intent(this, AboutActivity::class.java)) },
                     message = shownOutcome,
                     // Its collector below then shows the next in line, or none
@@ -217,6 +221,7 @@ class MyTimeMainActivity : ComponentActivity() {
                         transferOutcomes.seen(it)
                     },
                     onAddTo = ::openCustomTimeFor,
+                    onNothingToAdd = ::sayHowToDelete,
                     onDeleteFrom = ::askWhichToDelete,
                     deleteQuestion = deleteQuestion,
                     onDeletePicked = ::askWhetherToDelete,
@@ -266,7 +271,7 @@ class MyTimeMainActivity : ComponentActivity() {
 
     // A check-in is for now whenever the user comes back to the app, so it is one tap. While the
     // app stays in front, what the user picked stays, and the time picker if it is open: through
-    // a visit to About or to the file picker of an export or import, a rotation, and the system
+    // a visit to Help or About, or to the file picker of an export or import, a rotation, and the system
     // resuming the activity more than once in a row.
     override fun onResume() {
         super.onResume()
@@ -329,6 +334,9 @@ class MyTimeMainActivity : ComponentActivity() {
     // having read it. The message shows when the question has been answered.
     private fun show(unseen: TransferOutcomes.Unseen?) {
         shownOutcome = unseen.takeUnless { isFinishing || messagesWaitFor != null }
+        if (shownOutcome != null) {
+            takeTheHintAway()
+        }
     }
 
     private fun aMessageWasJustRead(): Boolean = messageReadAt.let {
@@ -351,6 +359,24 @@ class MyTimeMainActivity : ComponentActivity() {
         }
     }
 
+    // A tap on a day that has all its check-ins is most likely a try to change one. Nothing on
+    // the screen says how: a long press.
+    private fun sayHowToDelete() {
+        // Not under what has opened since the tap
+        if (shownOutcome != null || deleteQuestion != null || customTime != null) {
+            return
+        }
+        takeTheHintAway()
+        hint = Toast.makeText(this, R.string.howToDeleteHint, Toast.LENGTH_SHORT).also(Toast::show)
+    }
+
+    // Android shows toasts one after the other, for as long as that takes: what comes next must
+    // not wait for the hint, nor have it on top
+    private fun takeTheHintAway() {
+        hint?.cancel()
+        hint = null
+    }
+
     private fun askWhetherToDelete(checkIn: ListedCheckIn) {
         val askedAt = SystemClock.uptimeMillis()
         ask(
@@ -365,6 +391,7 @@ class MyTimeMainActivity : ComponentActivity() {
     // and the new activity does not ask again: it is one the user repeats if they still mean
     // it.
     private fun ask(question: DeleteQuestion) {
+        takeTheHintAway()
         deleteQuestion = question
         messagesWaitFor = question
     }
@@ -389,6 +416,7 @@ class MyTimeMainActivity : ComponentActivity() {
         if (shownOutcome != null || deleteQuestion != null || customTime != null) {
             return
         }
+        takeTheHintAway()
         customTime = picker(ZonedDateTime.now(), DateFormat.is24HourFormat(this))
         messagesWaitFor = customTime
     }
@@ -478,6 +506,7 @@ class MyTimeMainActivity : ComponentActivity() {
         // Cancelled with the activity, so nothing below touches a destroyed activity
         lifecycleScope.launch {
             if (saved.await() == false) {
+                takeTheHintAway()
                 Toast.makeText(
                     this@MyTimeMainActivity,
                     duplicateMessage(newTime.toLocalDateTime()),

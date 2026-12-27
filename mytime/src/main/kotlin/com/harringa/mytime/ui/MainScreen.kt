@@ -179,6 +179,7 @@ class CheckInList @JvmOverloads constructor(
  * @param onMessageRead called when the user has dismissed the message about an outcome
  * @param onAddTo called with a day that is missing a check-in when the user taps it, or presses
  * Enter on the row that the keys have chosen
+ * @param onNothingToAdd called instead for a day that is not missing one
  * @param onDeleteFrom called with a day's check-ins, as its row shows them, when the user asks
  * to delete one of them: by a long press on the row, by the action the row offers TalkBack, or
  * by holding Enter down on the row that the keys have chosen
@@ -200,10 +201,12 @@ fun MainScreen(
     ignoresTaps: () -> Boolean,
     onExport: () -> Unit,
     onImport: () -> Unit,
+    onHelp: () -> Unit,
     onAbout: () -> Unit,
     message: TransferOutcomes.Unseen?,
     onMessageRead: (TransferOutcomes.Unseen) -> Unit,
     onAddTo: (LocalDate) -> Unit,
+    onNothingToAdd: () -> Unit,
     onDeleteFrom: (List<ListedCheckIn>) -> Unit,
     deleteQuestion: DeleteQuestion?,
     onDeletePicked: (ListedCheckIn) -> Unit,
@@ -214,7 +217,7 @@ fun MainScreen(
         topBar = {
             TopAppBar(
                 title = { Text(stringResource(R.string.app_name), Modifier.testTag(TestTags.SCREEN_TITLE)) },
-                actions = { MainMenu(onExport = onExport, onImport = onImport, onAbout = onAbout) },
+                actions = { MainMenu(onExport, onImport, onHelp, onAbout) },
             )
         },
         bottomBar = {
@@ -230,7 +233,10 @@ fun MainScreen(
         },
     ) { padding ->
         if (checkIns != null) {
-            DayList(checkIns, now.toLocalDate(), padding, ignoresTaps, onAddTo, onDeleteFrom)
+            DayList(checkIns, now, padding, ignoresTaps, onAddTo, onNothingToAdd, onDeleteFrom)
+            if (checkIns.days.isEmpty()) {
+                NoCheckInsYet(Modifier.padding(padding))
+            }
         }
     }
     if (customTime != null) {
@@ -258,7 +264,7 @@ fun MainScreen(
 // The overflow menu. To add an entry: an item here, and what it does in MyTimeMainActivity.
 // About stays last.
 @Composable
-private fun MainMenu(onExport: () -> Unit, onImport: () -> Unit, onAbout: () -> Unit) {
+private fun MainMenu(onExport: () -> Unit, onImport: () -> Unit, onHelp: () -> Unit, onAbout: () -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
         IconButton(onClick = { open = true }) {
@@ -272,6 +278,7 @@ private fun MainMenu(onExport: () -> Unit, onImport: () -> Unit, onAbout: () -> 
             for ((title, action) in listOf(
                 R.string.exportTitle to onExport,
                 R.string.importTitle to onImport,
+                R.string.helpTitle to onHelp,
                 R.string.aboutTitle to onAbout,
             )) {
                 DropdownMenuItem(
@@ -290,13 +297,30 @@ private fun MainMenu(onExport: () -> Unit, onImport: () -> Unit, onAbout: () -> 
     }
 }
 
+// Who has just installed the app sees what to do, and not an empty screen
+@Composable
+private fun NoCheckInsYet(modifier: Modifier) {
+    Text(
+        stringResource(R.string.noCheckInsYet),
+        modifier
+            .fillMaxSize()
+            // Large text on a low screen
+            .verticalScroll(rememberScrollState())
+            .padding(dimensionResource(R.dimen.activity_horizontal_margin))
+            .testTag(TestTags.NO_CHECK_INS),
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        style = MaterialTheme.typography.bodyLarge,
+    )
+}
+
 @Composable
 private fun DayList(
     checkIns: CheckInList,
-    today: LocalDate,
+    now: ZonedDateTime,
     padding: PaddingValues,
     ignoresTaps: () -> Boolean,
     onAddTo: (LocalDate) -> Unit,
+    onNothingToAdd: () -> Unit,
     onDeleteFrom: (List<ListedCheckIn>) -> Unit,
 ) {
     val state = rememberLazyListState()
@@ -343,8 +367,8 @@ private fun DayList(
                 choose = { chosen = it },
                 press = press,
                 onClick = { row ->
-                    if (row in checkIns.days.indices && dayOf(row, resources).isMissingACheckIn) {
-                        onAddTo(checkIns.dates[row])
+                    if (row in checkIns.days.indices) {
+                        if (dayOf(row, resources).isMissingACheckIn) onAddTo(checkIns.dates[row]) else onNothingToAdd()
                     }
                 },
                 onLongPress = { row -> checkIns.days.getOrNull(row)?.let(onDeleteFrom) },
@@ -357,14 +381,17 @@ private fun DayList(
         // deleted around it. So TalkBack stays on the day it was reading, and a finger that
         // is held on a row while the list changes is still on that day, or on none.
         itemsIndexed(checkIns.days, key = { row, _ -> checkIns.dates[row].toEpochDay() }) { row, checkInsOfTheDay ->
-            // Again when the list has been read again: today's total counts up to now. And when
-            // midnight has passed: what was open yesterday is missing then.
-            val day = remember(checkIns, checkInsOfTheDay, resources, today) { dayOf(row, resources) }
+            // Again when the list has been read again. And today's with every minute, as its total
+            // counts up to now, and all when midnight has passed: what was open yesterday is
+            // missing then.
+            val today = now.toLocalDate()
+            val minute = now.takeIf { checkIns.dates[row] == today }
+            val day = remember(checkIns, checkInsOfTheDay, resources, today, minute) { dayOf(row, resources) }
             DayRow(
                 day,
                 chosenByKeys = showsItsRow && row == rowForKeys,
                 ignoresTaps = ignoresTaps,
-                onAdd = if (day.isMissingACheckIn) ({ onAddTo(day.date) }) else null,
+                onTap = { if (day.isMissingACheckIn) onAddTo(day.date) else onNothingToAdd() },
                 onDelete = { onDeleteFrom(checkInsOfTheDay) },
             )
         }
@@ -384,7 +411,8 @@ private fun LazyListState.showsAllOf(key: Any): Boolean = layoutInfo.visibleItem
  * @param chosenByKeys whether to show that the keys of a keyboard act on this row
  * @param ignoresTaps whether a tap that begins now is dropped. Not a long press, which is
  * nobody's second tap.
- * @param onAdd called when the user taps the row, or null if a tap does nothing
+ * @param onTap called when the user taps the row. Accessibility services are told of it only
+ * where it adds a check-in: what it says otherwise, they have as an action.
  * @param onDelete called when the user asks to delete one of the day's check-ins: with a long
  * press, or with the action that the row offers accessibility services for those who cannot
  * press and hold, or do not think to
@@ -394,14 +422,14 @@ private fun DayRow(
     day: Day,
     chosenByKeys: Boolean,
     ignoresTaps: () -> Boolean,
-    onAdd: (() -> Unit)?,
+    onTap: () -> Unit,
     onDelete: () -> Unit,
 ) {
     val focusColor = MaterialTheme.colorScheme.primary
     val addLabel = stringResource(R.string.addMissingCheckInAction)
     val deleteLabel = stringResource(R.string.deleteCheckInTitle)
     // The row as it is now, for a press that began on an earlier one
-    val add by rememberUpdatedState(onAdd)
+    val tap by rememberUpdatedState(onTap)
     val delete by rememberUpdatedState(onDelete)
     val dropsTaps by rememberUpdatedState(ignoresTaps)
     val interactions = remember { MutableInteractionSource() }
@@ -423,7 +451,7 @@ private fun DayRow(
                     )
                 }
             }
-            // The row shows a finger that stays on it, or a tap that does something
+            // The row shows a finger that stays on it, and a tap
             .indication(interactions, LocalIndication.current)
             .pointerInput(Unit) {
                 var dropped = false
@@ -442,7 +470,7 @@ private fun DayRow(
                             interactions.emit(
                                 if (lifted) PressInteraction.Release(press) else PressInteraction.Cancel(press),
                             )
-                        } else if (gone && add != null && !dropped) {
+                        } else if (gone && !dropped) {
                             val press = PressInteraction.Press(where)
                             interactions.emit(press)
                             interactions.emit(PressInteraction.Release(press))
@@ -450,7 +478,7 @@ private fun DayRow(
                     },
                     onTap = {
                         if (!dropped) {
-                            add?.invoke()
+                            tap()
                         }
                     },
                     onLongPress = {
@@ -464,9 +492,9 @@ private fun DayRow(
                 if (chosenByKeys) {
                     selected = true
                 }
-                if (onAdd != null) {
+                if (day.isMissingACheckIn) {
                     onClick(addLabel) {
-                        onAdd()
+                        onTap()
                         true
                     }
                 }

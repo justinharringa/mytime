@@ -21,6 +21,7 @@ import androidx.lifecycle.Lifecycle;
 import androidx.test.core.app.ActivityScenario;
 import androidx.test.core.app.ApplicationProvider;
 
+import com.harringa.mytime.math.TimeCalculator;
 import com.harringa.mytime.repository.CheckInContentProvider;
 import com.harringa.mytime.testing.CheckIns;
 import com.harringa.mytime.testing.Node;
@@ -41,6 +42,7 @@ import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
 import org.robolectric.annotation.GraphicsMode;
 
+import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -471,6 +473,26 @@ public class MyTimeMainActivityMissingCheckInTest {
             waitUntil("the day to be over", () -> "Missing Check In".equals(total(today)));
             tap(today).ok();
             assertEquals(inShort(today), shownDay());
+        }
+    }
+
+    // While the user is checked in, today's total goes on with the clock, also with the app open
+    @Test
+    public void todaysTotalGoesUpWithTheClock() {
+        clock.moveToWhereItIs(LocalTime.of(17, 5));
+        final LocalDate today = LocalDate.now();
+        save(today.atTime(9, 0));
+        try (ActivityScenario<MyTimeMainActivity> scenario = launch(2)) {
+            assertEquals("08h 05m", total(today));
+
+            // One is the clock of the screen, the other that of the total
+            clock.letPassOnTheClock(Duration.ofMinutes(10));
+            TimeCalculator.setClock(Clock.offset(Clock.systemDefaultZone(), Duration.ofMinutes(10)));
+            letPass(Duration.ofMinutes(1).toMillis());
+
+            waitUntil("ten minutes more", () -> "08h 15m".equals(total(today)));
+        } finally {
+            TimeCalculator.setClock(Clock.systemDefaultZone());
         }
     }
 

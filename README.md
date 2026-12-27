@@ -11,6 +11,7 @@ A simple Android time tracking application built with Kotlin.
 - Add the check-in that an earlier day is missing: tap the day in the list. See [Adding a missing check-in](#adding-a-missing-check-in)
 - Delete a check-in that is wrong: press and hold its day in the list. See [Deleting a check-in](#deleting-a-check-in)
 - Export and import (in the menu): every check-in to a CSV file you choose, and back. See [Export and import](#export-and-import)
+- Help screen (in the menu): what the app can do, in about one screen. Before the first check-in, the main screen says how to begin
 - About screen (in the menu): version, licence, a link to this repository, and the open-source licences of the libraries in the app
 - Runs on Android 8.0+ (API 26)
 
@@ -26,7 +27,7 @@ A time that is not today's is shown with its day.
 
 When the clocks go back, they show an hour twice. A check-in is saved at the moment it is for, so the two are an hour apart and a day's total is the time that passed. A **Custom** time in that hour is the one of the two that is nearest to now. The question before a delete says which of the two it is about: 01:30 EDT or 01:30 EST.
 
-What you pick stays for as long as you stay in the app, also through a check-in, a rotation, and a visit to About or to a file picker.
+What you pick stays for as long as you stay in the app, also through a check-in, a rotation, and a visit to Help, About or a file picker.
 
 ## Adding a missing check-in
 
@@ -36,7 +37,7 @@ Only a day that is missing a check-in takes one this way. There is no way to add
 
 ## Deleting a check-in
 
-Press and hold a day in the list. A day with more than one check-in asks which one. The app then asks again, naming the check-in's time and day ("Delete the 09:00 check-in on Monday, January 5, 2026?"), and deletes nothing before **Delete** is tapped there. With TalkBack, each day also offers this as an action of its own, **Delete a check-in**, in the actions menu, so nobody needs the long press. With a keyboard or a D-pad, go to the day with the arrow keys and hold **Enter**, or the middle of the D-pad, down.
+Press and hold a day in the list. (A tap on a day that is not missing a check-in shows a hint that says this, as nothing else on the screen does.) A day with more than one check-in asks which one. The app then asks again, naming the check-in's time and day ("Delete the 09:00 check-in on Monday, January 5, 2026?"), and deletes nothing before **Delete** is tapped there. With TalkBack, each day also offers this as an action of its own, **Delete a check-in**, in the actions menu, so nobody needs the long press. With a keyboard or a D-pad, go to the day with the arrow keys and hold **Enter**, or the middle of the D-pad, down.
 
 - A delete cannot be undone in the app. If it leaves the day with a check-in missing, that one can be [added by hand](#adding-a-missing-check-in). Otherwise a deleted check-in of a day before yesterday can only come back from an exported file (below).
 - Exactly one check-in is deleted, the one that was named. Two check-ins can be saved at the very same time (an old version of the app allowed it); the day then lists both, and deleting one leaves the other.
@@ -303,7 +304,7 @@ mytime/
 - **No colour is written into a screen.** The screens ask the theme (`MaterialTheme.colorScheme.onSurfaceVariant`), so each has a day and a night version without knowing it. `ThemeTest` fails on a `Color(…)`, a `#rrggbb` or an `@color/` anywhere but `Theme.kt`. The screens' vector drawables are drawn in white, a placeholder that the screen showing them replaces. The exception is the launcher icon's two vectors, `ic_launcher_foreground` and `ic_launcher_background`: a launcher draws them, so they name their own colours.
 - **The two colours with a meaning** are `LocalTotalColors` in the theme: one for a day's total under 8 hours and for a missing check-in, one for 8 hours or more, each with a day and a night value. Each has a contrast of at least 4.5:1 (WCAG AA) on the screen's background, for any wallpaper: dynamic colour changes a background's hue but not its lightness. `ThemeTest` checks that against what is drawn, and against the whole range of lightness a background can have.
 - **Colour is never the only signal.** The two colours are about equally light, so someone who cannot tell red from green sees no difference between them. A total of 8 hours or more also gets a check mark, and TalkBack is told every total in words.
-- **Edge to edge.** Both screens call `enableEdgeToEdge()`, which makes the system bars see-through on every Android version and gives them dark icons by day and light ones by night. Material's `Scaffold` and top bar keep what they place clear of the system bars and of a display cutout; the bar with the time and the button does the same for itself.
+- **Edge to edge.** Every screen calls `enableEdgeToEdge()`, which makes the system bars see-through on every Android version and gives them dark icons by day and light ones by night. Material's `Scaffold` and top bar keep what they place clear of the system bars and of a display cutout; the bar with the time and the button does the same for itself.
 - **The window behind Compose** has a theme of its own, `AppTheme` in `res/values/styles.xml` and `res/values-night/`: Android's plain Material theme, light and dark. It is what shows before the first frame.
 
 `ThemeTest` runs by day and by night (`qualifiers = "night"`), on API 26 and API 36, with Robolectric's native graphics: it looks at the pixels that are drawn.
@@ -355,9 +356,9 @@ This eliminates the need for manual parsing of build.gradle files and reduces th
 ## Technical Decisions
 
 ### Current Architecture
-- **Jetpack Compose, not Views**: Material Components for Android, the Material library for Views, went into maintenance mode in 2026, and Material 3 Expressive is developed in Compose. The screens are composable functions in `ui/` (`MainScreen`, `AboutScreen`), which the two activities give their state to. The activities keep everything else: the database, the file pickers, the exports and imports that outlive a rotation.
+- **Jetpack Compose, not Views**: Material Components for Android, the Material library for Views, went into maintenance mode in 2026, and Material 3 Expressive is developed in Compose. The screens are composable functions in `ui/` (`MainScreen`, `HelpScreen`, `AboutScreen`; the last two are a `TextScreen`), each with an activity that gives it its state. The activities keep everything else: the database, the file pickers, the exports and imports that outlive a rotation.
 - **The list** is a `LazyColumn`, which composes the rows that are on the screen. A row is read by TalkBack as one sentence (`Day.spoken`).
-- **Keyboard and D-pad**: Compose scrolls only for Page Up and Page Down, and only while something inside has the focus. So the list takes the focus itself, as one stop for Tab, and `ui/KeyboardScroll.kt` does the rest. In the list the arrow keys go from day to day, as in a `ListView`: the day they are on has a border, Page Up and Page Down go by what is in view, **Enter** there is the tap that adds a missing check-in, and held down it is the long press that asks to delete one. The About text is scrolled by the arrow keys and the Page keys.
+- **Keyboard and D-pad**: Compose scrolls only for Page Up and Page Down, and only while something inside has the focus. So the list takes the focus itself, as one stop for Tab, and `ui/KeyboardScroll.kt` does the rest. In the list the arrow keys go from day to day, as in a `ListView`: the day they are on has a border, Page Up and Page Down go by what is in view, **Enter** there is a tap, which adds a missing check-in or shows the hint about deleting, and held down it is the long press that asks to delete one. The texts of Help and About are scrolled by the arrow keys and the Page keys: in About once its link has the focus, in Help, which has nothing else to focus, from the arrow in the top bar.
 - **The time picker** is Material's, in a dialog (`ui/CustomTime.kt`). Its state belongs to the activity and is not made with `rememberTimePickerState`, which would bring a time back by itself after the user has left the app. The dial has one size, so `dialFor` decides whether there is room for it. Its window is the whole screen (`decorFitsSystemWindows = false`), for the dialog to make room for the keyboard: Material's does not by itself. On a low, wide screen, a phone on its side, OK and Cancel are beside the fields, where the keyboard does not cover them, and what still has no room scrolls. The dialog can only be closed with a button or Back, and touches are dropped for the length of a double tap after it opens and after it closes.
 - **Tests stay in Java**, on Robolectric. Compose's test functions can only be called from Kotlin, so `src/test/kotlin/…/testing/Screen.kt` wraps what the tests need: finding a text or a button, tapping it, and what TalkBack is given for it.
 - **What Compose costs**: the release APK went from about 0.2 MB to about 1.6 MB. R8 removes most of the libraries, and what is left is the Compose runtime and the Material components the screens use.

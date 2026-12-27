@@ -327,6 +327,19 @@ public class AboutActivityTest {
         }
     }
 
+    // Down from the arrow goes to the link, and does not scroll past it
+    @Test
+    public void theArrowKeysGetToTheLink() {
+        screen.isUsedWithAKeyboard();
+        try (ActivityScenario<AboutActivity> scenario = ActivityScenario.launch(AboutActivity.class)) {
+            final Node up = screen.icon("Navigate up");
+            assertTrue(up.hasFocus());
+            up.press("Down");
+            assertTrue(screen.tagged(TestTags.ABOUT_SOURCE_LINK).link().getNode().hasFocus());
+            assertEquals(0, screen.tagged(TestTags.ABOUT_CONTENT).scrolledBy());
+        }
+    }
+
     // Tab stops at the link once, and the link shows that it has the focus
     @Test
     public void theLinkIsOneStopForAKeyboardAndShowsItsFocus() {
