@@ -94,7 +94,7 @@ public class MyTimeMainActivityOtherDayTest {
             assertEquals("change the day", clickLabel(dayButton(screen)));
             assertTrue(dayButton(screen).insideForTalkBack().stream()
                     .anyMatch(part -> "android.widget.Button".contentEquals(part.getClassName())));
-            
+
             pickTime(screen, 17, 0);
             pickDay(screen, yesterday);
 

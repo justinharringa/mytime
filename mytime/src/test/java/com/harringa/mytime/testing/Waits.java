@@ -38,4 +38,24 @@ public final class Waits {
             }
         }
     }
+
+    /**
+     * As {@link #waitUntil}, with next to no time passing on the clock of the main looper: only the
+     * frames that the screen draws, one in each round at most. So the rounds are far apart.
+     */
+    public static void waitUntilWithTheClockStill(String description, BooleanSupplier condition) {
+        final long deadline = System.currentTimeMillis() + TIMEOUT_MS;
+        while (!condition.getAsBoolean()) {
+            if (System.currentTimeMillis() > deadline) {
+                throw new AssertionError("Timed out waiting for " + description);
+            }
+            try {
+                Thread.sleep(30);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new AssertionError(e);
+            }
+            shadowOf(Looper.getMainLooper()).idle();
+        }
+    }
 }

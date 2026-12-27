@@ -3,6 +3,7 @@ package com.harringa.mytime;
 import static com.harringa.mytime.testing.TimePickerDialogKt.openTimePicker;
 import static com.harringa.mytime.testing.TimePickerDialogKt.timePicker;
 import static com.harringa.mytime.testing.Waits.waitUntil;
+import static com.harringa.mytime.testing.Waits.waitUntilWithTheClockStill;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
@@ -1068,11 +1069,7 @@ public class MyTimeMainActivityDeleteTest {
             question.button("Delete").click();
             // The delete fails and the activity hears of it, with next to no time passing on
             // the main thread's clock
-            final long giveUpAt = System.currentTimeMillis() + 10_000;
-            while (outcomes().getUnseen().getValue().isEmpty()) {
-                assertTrue("the delete was never refused", System.currentTimeMillis() < giveUpAt);
-                shadowOf(Looper.getMainLooper()).idle();
-            }
+            waitUntilWithTheClockStill("the refusal", () -> !outcomes().getUnseen().getValue().isEmpty());
             shadowOf(Looper.getMainLooper()).idle();
             assertFalse(question.isShowing());
             assertNoDialog();

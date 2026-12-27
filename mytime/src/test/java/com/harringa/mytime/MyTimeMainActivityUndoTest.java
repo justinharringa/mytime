@@ -6,6 +6,7 @@ import static com.harringa.mytime.testing.TimePickerDialogKt.checkInTime;
 import static com.harringa.mytime.testing.TimePickerDialogKt.isForNow;
 import static com.harringa.mytime.testing.TimePickerDialogKt.pickTime;
 import static com.harringa.mytime.testing.Waits.waitUntil;
+import static com.harringa.mytime.testing.Waits.waitUntilWithTheClockStill;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
@@ -266,12 +267,7 @@ public class MyTimeMainActivityUndoTest {
             final Node button = screen.checkInButton();
             final long tapped = SystemClock.uptimeMillis();
             button.click();
-            // With no time passing on the clock of the screen
-            final long deadline = System.currentTimeMillis() + 5_000;
-            while (provider.getAll().size() < 2 || !button.isEnabled()) {
-                assertTrue("not saved", System.currentTimeMillis() < deadline);
-                shadowOf(Looper.getMainLooper()).idle();
-            }
+            waitUntilWithTheClockStill("the check-in", () -> provider.getAll().size() == 2 && button.isEnabled());
             assertTrue(SystemClock.uptimeMillis() - tapped < ViewConfiguration.getDoubleTapTimeout());
             button.click();
             settle();
