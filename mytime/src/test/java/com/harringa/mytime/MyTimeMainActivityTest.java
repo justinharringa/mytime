@@ -42,8 +42,10 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
+import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.GraphicsMode;
 import org.robolectric.android.controller.ActivityController;
+import org.robolectric.annotation.Config;
 import org.robolectric.shadows.ShadowActivity;
 import org.robolectric.shadows.ShadowSystemClock;
 import org.robolectric.shadows.ShadowToast;
@@ -153,6 +155,32 @@ public class MyTimeMainActivityTest {
 
             waitUntil("the check-in", () -> screen.rowCount() == 1);
             assertEquals(List.of(), screen.allTagged(TestTags.NO_CHECK_INS));
+        }
+    }
+
+    // Not while the list is still being read, to someone who has check-ins
+    @Test
+    public void saysNothingBeforeTheListIsRead() {
+        try (ActivityController<MyTimeMainActivity> controller =
+                     Robolectric.buildActivity(MyTimeMainActivity.class).setup()) {
+            // No list yet, not even one without rows
+            assertEquals(-1, screen.rowCount());
+            assertEquals(List.of(), screen.allTagged(TestTags.NO_CHECK_INS));
+            waitUntil("the list", () -> screen.rowCount() == 1);
+        }
+    }
+
+    // Large text on a phone on its side: the rest is there to scroll to
+    @Test
+    @Config(qualifiers = "w320dp-h240dp-land")
+    public void whatToDoCanBeScrolledWhereItDoesNotFit() {
+        RuntimeEnvironment.setFontScale(2f);
+        assertTrue(provider.deleteCheckIn(provider.getAllSaved().get(0).getId()));
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            waitUntil("the empty list", () -> screen.allTagged(TestTags.NO_CHECK_INS).size() == 1);
+            final Node text = screen.tagged(TestTags.NO_CHECK_INS);
+            text.scrollDownBy(10_000);
+            assertTrue(text.scrolledBy() > 0);
         }
     }
 
