@@ -510,9 +510,13 @@ public class MyTimeMainActivityUndoTest {
         try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
             pickTime(screen, 6, 0);
             assertEquals("Check In", screen.checkInAction());
+            screen.advanceBy(1100);
+            assertEquals(ViewCompat.ACCESSIBILITY_LIVE_REGION_NONE, liveRegion());
             screen.button("Still checked in").click();
             waitUntil("both", () -> provider.getAll().size() == 4);
             waitUntil("the button", () -> screen.checkInAction().equals("Check Out"));
+            // The button that was tapped is gone, and this is how TalkBack hears of what became of it
+            assertEquals(ViewCompat.ACCESSIBILITY_LIVE_REGION_POLITE, liveRegion());
             assertEquals(LocalTime.of(6, 0), checkInTime(screen));
             assertEquals("Not saved yet. Today would be 6h 00m.", screen.status());
             letPass(1000);

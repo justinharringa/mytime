@@ -289,7 +289,11 @@ private fun StatusLines(
         leftHanded,
         most,
         // The total of a day that is still open goes up every minute, and nobody wants to hear that
-        news = if (saved == null && line is NextCheckIn.Line.WouldBe) line.moment.toLocalDateTime() to line.needsALook else text,
+        news = if (saved == null && line is NextCheckIn.Line.WouldBe) {
+            Triple(line.moment.toLocalDateTime(), line.needsALook, next.stillOpen != null)
+        } else {
+            text
+        },
         action = when {
             saved != null -> {
                 { UndoButton(buttonFocus) { onUndo(saved.justSaved) } }
