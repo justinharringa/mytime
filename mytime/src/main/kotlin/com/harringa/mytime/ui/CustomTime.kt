@@ -220,7 +220,7 @@ internal fun CustomTimeDialog(custom: CustomTime, onPick: () -> Unit, onClose: (
     }
     TimePickerDialog(
         onDismissRequest = onClose,
-        // The picker opens under the finger that tapped Custom, and the second tap of a double
+        // The picker opens under the finger that tapped Time, and the second tap of a double
         // tap there is on what the picker has in that place
         modifier = Modifier
             .ignoringTouchesThatBeginWhile(custom::tooSoonToAnswer)

@@ -94,7 +94,22 @@ public class DayTest {
         final LocalDate today = LocalDate.now();
 
         assertEquals("12:00 AM – now", timesOf(today.atStartOfDay()));
-        assertEquals("11:59 PM", timesOf(today.atTime(23, 59)));
+        final String spoken = dayOf(today.atStartOfDay()).getSpoken();
+        assertTrue(spoken, spoken.endsWith("Times: 12:00 AM until now"));
+        final LocalDateTime later = LocalDateTime.now().plusMinutes(2);
+        assertFalse(timesOf(later), timesOf(later).contains("now"));
+        assertFalse(dayOf(later).getSpoken(), dayOf(later).getSpoken().contains("now"));
+    }
+
+    // Welsh has nothing but a space between the two, in what the system makes of them
+    @Test
+    @Config(qualifiers = "cy-rGB", sdk = {26, 36})
+    public void thereIsADashBetweenTheTwoInEveryLanguage() {
+        for (int from = 0; from < 24; from += 3) {
+            final String times = timesOf(PAST_DAY.atTime(from, 15), PAST_DAY.atTime(from + 2, 48));
+            // By itself between the two in some versions of Android
+            assertTrue(times, times.contains("–"));
+        }
     }
 
     // Red is for a day that did not get there. Today still can.

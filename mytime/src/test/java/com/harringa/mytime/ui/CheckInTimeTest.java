@@ -318,6 +318,13 @@ public class CheckInTimeTest {
 
     // Saved with the screen, and the same again in the next one
     @Test
+    public void whatAnOlderVersionSavedIsNow() {
+        for (String saved : List.of("now", "now-1", "now+1", "now-15")) {
+            assertEquals(saved, NOW, CheckInTime.fromSaved(saved));
+        }
+    }
+
+    @Test
     public void isTheSameAgainAfterItWasSaved() {
         final List<CheckInTime> times =
                 List.of(NOW, custom("2026-01-05T00:00"), custom("2026-01-05T23:59"),

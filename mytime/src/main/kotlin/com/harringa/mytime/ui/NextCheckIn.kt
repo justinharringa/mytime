@@ -62,27 +62,29 @@ class NextCheckIn private constructor(
          *
          * @param total the day's total, or null if there is none
          * @param isMissingATime whether the day is over and would have a check-in without a pair
-         * @param totalNow the day's total without it, if the day has one and has later check-ins.
-         * Each of those that was in would be out, and the other way round, so the total can be far
-         * from the one it was.
-         * @param isOpenAgain whether the user has checked out today, and would be checked in: the
-         * later time that was out would be in, and today would go on from there
+         * @param totalNow the day's total without it, if the day has one and either would lose it or
+         * has later check-ins. Each of those that was in would be out, and the other way round, so
+         * the total can be far from the one it was.
+         * @param leaves how things would be, if it turns that around: today has later check-ins that
+         * have been, and who is checked in by the last of them would be checked out, or the other
+         * way round. The total can go up all the same: 8:30 AM, for someone who only checked in at
+         * 9:00 AM, makes that one a check-out.
          */
         data class WouldBe(
             val moment: ZonedDateTime,
             val total: Duration?,
             val isMissingATime: Boolean,
             val totalNow: Duration?,
-            val isOpenAgain: Boolean,
+            val leaves: Line?,
         ) : Line {
 
             /**
-             * Whether the day is the worse for it. The user may have meant to put it in the place of
-             * another time, and not to add it. One more is what mends a day as well: one that was
-             * missing a time, and has a longer total with it.
+             * Whether it does more than to add a time, and is one to look at before it is saved. The
+             * user may have meant to put it in the place of another one. It can be what mends a day
+             * as well.
              */
-            val isWorse: Boolean
-                get() = isOpenAgain || totalNow != null && (isMissingATime || (total ?: Duration.ZERO) < totalNow)
+            val needsALook: Boolean
+                get() = leaves != null || totalNow != null && (isMissingATime || (total ?: Duration.ZERO) < totalNow)
         }
 
         data class CheckedInSince(val moment: ZonedDateTime) : Line
@@ -97,6 +99,9 @@ class NextCheckIn private constructor(
             val moment: ZonedDateTime,
             val aroundMidnight: List<ZonedDateTime>,
         ) : Line
+
+        /** The time that the user has set has a check-in. */
+        data class AlreadySaved(val moment: ZonedDateTime) : Line
 
         /** Today has a check-in at [moment], which is yet to come. */
         data class LaterToday(val moment: ZonedDateTime) : Line
@@ -125,6 +130,11 @@ class NextCheckIn private constructor(
                 else -> Action.CHECK_OUT
             }
             val isForNow = pick == CheckInTime.NOW
+            val line = when {
+                isForNow -> checkIns.lineFor(minute)
+                isTaken -> Line.AlreadySaved(moment)
+                else -> checkIns.with(moment, minute)
+            }
             return NextCheckIn(
                 pick,
                 moment,
@@ -134,13 +144,14 @@ class NextCheckIn private constructor(
                 } else {
                     null
                 },
-                // With another time picked, it is about that one
-                saved = if (isForNow) justSaved?.let { checkIns.find(it, minute) } else null,
-                line = if (isForNow || isTaken) {
-                    checkIns.lineFor(minute, offersStillCheckedIn = isForNow)
+                // With another time picked, it is about that one. And after midnight the question of
+                // whether the user still is checked in is the one that cannot wait.
+                saved = if (isForNow && line !is Line.OpenSinceYesterday) {
+                    justSaved?.let { checkIns.find(it, minute) }
                 } else {
-                    checkIns.with(moment, minute)
+                    null
                 },
+                line,
             )
         }
 
@@ -158,31 +169,34 @@ class NextCheckIn private constructor(
         private fun Int.isEven() = this % 2 == 0
 
         private fun CheckInList.find(justSaved: JustSaved, minute: ZonedDateTime): Saved? {
-            val last = justSaved.checkIns.last()
-            val moment = last.moment.truncatedTo(ChronoUnit.MINUTES)
-            val day = ofDay(moment.toLocalDate())
-            val place = day.indexOfFirst { it.id == last.id }
+            val id = justSaved.checkIns.last().id
+            // None if the list is from before it was saved, or it is gone since
+            val day = days.firstOrNull { day -> day.any { it.id == id } } ?: return null
+            val place = day.indexOfFirst { it.id == id }
+            // As the list has it: the phone may be in another time zone since
+            val moment = day[place].moment.truncatedTo(ChronoUnit.MINUTES)
             return when {
-                // The list is from before it was saved, or it is gone since
-                place < 0 -> null
-                moment.toLocalDate() != minute.toLocalDate() || place != day.lastIndex ->
-                    Saved(justSaved, moment, what = null)
+                moment.toLocalDate() != minute.toLocalDate() || place != day.lastIndex ||
+                    // Nobody has checked in at a time that is still to come
+                    moment > minute.plusMinutes(1) -> Saved(justSaved, moment, what = null)
                 else -> Saved(justSaved, moment, if (place.isEven()) Action.CHECK_IN else Action.CHECK_OUT)
             }
         }
 
-        private fun CheckInList.lineFor(minute: ZonedDateTime, offersStillCheckedIn: Boolean): Line {
+        private fun CheckInList.lineFor(minute: ZonedDateTime): Line {
             val today = on(minute.toLocalDate())
             val later = today.firstOrNull { it > minute.plusMinutes(1) }
             val last = today.lastOrNull { it <= minute }
             return when {
                 later != null -> Line.LaterToday(later)
-                last != null ->
-                    if (today.count { it <= minute }.isEven()) Line.CheckedOutAt(last) else Line.CheckedInSince(last)
+                last != null -> last.asTheLastOf(today.count { it <= minute })
                 today.isNotEmpty() -> Line.LaterToday(today.first())
-                else -> openSinceYesterday(minute).takeIf { offersStillCheckedIn } ?: Line.NotCheckedInToday
+                else -> openSinceYesterday(minute) ?: Line.NotCheckedInToday
             }
         }
+
+        private fun ZonedDateTime.asTheLastOf(checkIns: Int): Line =
+            if (checkIns.isEven()) Line.CheckedOutAt(this) else Line.CheckedInSince(this)
 
         private fun CheckInList.openSinceYesterday(minute: ZonedDateTime): Line? {
             // Not always 0:00: there are places where the clocks skip that in spring
@@ -211,13 +225,14 @@ class NextCheckIn private constructor(
             } else {
                 TimeCalculator.totalTime(before, minute.toInstant())
             }
+            val isToday = moment.toLocalDate() == minute.toLocalDate()
+            val untilNow = day.filter { it <= minute }
             return Line.WouldBe(
                 moment,
                 total = total.takeUnless { isMissingATime || it.isZero },
                 isMissingATime,
-                totalNow = totalNow?.takeIf { day.last() > moment },
-                isOpenAgain = day.last() > moment && before.size.isEven() &&
-                    moment.toLocalDate() == minute.toLocalDate() && day.last() <= minute,
+                totalNow = totalNow?.takeIf { day.last() > moment || isMissingATime },
+                leaves = untilNow.lastOrNull()?.takeIf { isToday && it > moment }?.asTheLastOf(untilNow.size),
             )
         }
     }

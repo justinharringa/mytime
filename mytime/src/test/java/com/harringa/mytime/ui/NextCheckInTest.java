@@ -117,7 +117,7 @@ public class NextCheckInTest {
 
         // With another time picked it is about that one
         save(TODAY.minusDays(3), "09:00");
-        assertEquals("NotCheckedInToday", say(set(TODAY.minusDays(3), "00:40", "09:00").getLine()));
+        assertEquals("AlreadySaved 09:00", say(set(TODAY.minusDays(3), "00:40", "09:00").getLine()));
     }
 
     @Test
@@ -161,23 +161,37 @@ public class NextCheckInTest {
     @Test
     public void aTimeBeforeOthersOfTodayThatTakesFromItsTotalSaysSo() {
         save(TODAY, "08:58", "12:04", "12:41");
-        assertSet("17:22", TODAY, "10:30", Action.CHECK_OUT, "WouldBe 2h 09m from 7h 47m worse");
+        assertSet("17:22", TODAY, "10:30", Action.CHECK_OUT, "WouldBe 2h 09m from 7h 47m look out 12:41");
         // Also the way back from a missing one
-        assertSet("17:22", TODAY, "08:00", Action.CHECK_IN, "WouldBe 1h 35m from 7h 47m worse");
+        assertSet("17:22", TODAY, "08:00", Action.CHECK_IN, "WouldBe 1h 35m from 7h 47m look out 12:41");
     }
 
     // The way back from lunch, set after checking out for the day: the later time was in, and is out
     @Test
-    public void aTimeBeforeOthersThatMendsTodayIsNothingToWarnOf() {
+    public void aTimeBeforeOthersThatMendsTodaySaysHowItLeavesTheUser() {
         save(TODAY, "08:58", "12:04", "17:21");
-        assertSet("17:22", TODAY, "12:41", Action.CHECK_IN, "WouldBe 7h 46m from 3h 07m");
+        assertSet("17:22", TODAY, "12:41", Action.CHECK_IN, "WouldBe 7h 46m from 3h 07m look out 17:21");
+    }
+
+    // Began earlier than they checked in. The total goes up, as they want it to, and they are checked
+    // out all the same.
+    @Test
+    public void aTimeThatWouldCheckTheUserOutSaysSoAlsoWhereTheTotalGoesUp() {
+        save(TODAY, "09:00");
+        assertSet("09:10", TODAY, "08:30", Action.CHECK_IN, "WouldBe 0h 30m from 0h 10m look out 09:00");
+        save(TODAY, "12:00", "13:00");
+        assertSet("13:05", TODAY, "12:30", Action.CHECK_IN, "WouldBe 3h 30m from 3h 05m look out 13:00");
+        // Those that are yet to come do not say how things are
+        save(TODAY, "18:00");
+        assertSet("13:05", TODAY, "12:30", Action.CHECK_IN, "WouldBe 3h 30m from 8h 00m look out 13:00");
+        assertSet("13:05", TODAY, "13:04", Action.CHECK_OUT, "WouldBe 3h 04m from 8h 00m look");
     }
 
     // Meant to be in the place of the last one. The total goes up, as it goes on to now.
     @Test
     public void aTimeThatWouldCheckTheUserInAgainSaysSo() {
         save(TODAY, "08:58", "12:04", "12:41", "17:22");
-        assertSet("17:40", TODAY, "17:16", Action.CHECK_OUT, "WouldBe 7h 59m from 7h 47m worse open");
+        assertSet("17:40", TODAY, "17:16", Action.CHECK_OUT, "WouldBe 7h 59m from 7h 47m look in 17:22");
         // One that comes last is only the next check-in
         assertSet("17:40", TODAY, "17:30", Action.CHECK_IN, "WouldBe 7h 57m");
     }
@@ -189,8 +203,9 @@ public class NextCheckInTest {
         save(YESTERDAY, "09:00", "13:00", "17:00");
         assertSet("17:22", YESTERDAY, "12:00", Action.CHECK_OUT, "WouldBe 7h 00m");
         save(YESTERDAY, "12:00");
-        assertSet("17:22", YESTERDAY, "10:00", Action.CHECK_OUT, "WouldBe missing from 7h 00m worse");
-        assertSet("17:22", YESTERDAY, "18:00", Action.CHECK_IN, "WouldBe missing");
+        assertSet("17:22", YESTERDAY, "10:00", Action.CHECK_OUT, "WouldBe missing from 7h 00m look");
+        // Also after all the others: a day that was whole has no total any more
+        assertSet("17:22", YESTERDAY, "18:00", Action.CHECK_IN, "WouldBe missing from 7h 00m look");
     }
 
     // Now is not the minute that it is for, and so nothing of now is in the way
@@ -200,7 +215,8 @@ public class NextCheckInTest {
         final NextCheckIn next = set(TODAY, "17:22", "17:00");
         assertEquals(Action.NONE_AS_IT_IS_SAVED, next.getAction());
         assertNull(next.getFreeFrom());
-        assertEquals("CheckedOutAt 17:21", say(next.getLine()));
+        // Not how things are: that is what it says after a check-in
+        assertEquals("AlreadySaved 17:00", say(next.getLine()));
         assertEquals(Action.CHECK_OUT, set(TODAY, "17:22", "17:20").getAction());
     }
 
@@ -231,6 +247,32 @@ public class NextCheckInTest {
         // Not the last one of today, and so it says little of how things are now
         assertEquals("null 09:00", said(NOW, "17:22", in));
         assertEquals("null 09:00", said(NOW, "17:22", save(YESTERDAY, "09:00")));
+    }
+
+    @Test
+    public void aTimeThatIsStillToComeIsSavedAndNobodyHasCheckedInThen() {
+        final ListedCheckIn soon = save(TODAY, "17:23");
+        assertEquals("CHECK_IN 17:23", said(NOW, "17:22", soon));
+        assertEquals("null 17:23", said(NOW, "17:21", soon));
+    }
+
+    // It would be in the way of the question that is asked then
+    @Test
+    public void whatWasSavedGivesWayAfterMidnight() {
+        final ListedCheckIn evening = save(YESTERDAY, "23:50");
+        assertEquals("nothing", said(NOW, "00:05", evening));
+        assertNow("00:05", Action.CHECK_IN, "OpenSinceYesterday 23:50");
+        // Who is not asked can still take it back
+        assertEquals("null 23:55", said(NOW, "00:05", save(YESTERDAY, "23:55")));
+    }
+
+    // The phone is in another time zone than when it was saved: as the list has it
+    @Test
+    public void whatWasSavedIsSaidInTheTimeZoneOfTheList() {
+        final ListedCheckIn saved = save(TODAY, "09:00");
+        final ListedCheckIn before = new ListedCheckIn(
+                saved.getId(), saved.getMoment().withZoneSameInstant(ZoneId.of("Asia/Tokyo")));
+        assertEquals("CHECK_IN 09:00", said(NOW, "17:22", before));
     }
 
     // It would be next to a time that is not saved. And one that is not in the list is not there.
@@ -333,6 +375,8 @@ public class NextCheckInTest {
             return name + " " + since.getMoment().toLocalTime();
         } else if (line instanceof Line.CheckedOutAt at) {
             return name + " " + at.getMoment().toLocalTime();
+        } else if (line instanceof Line.AlreadySaved already) {
+            return name + " " + already.getMoment().toLocalTime();
         } else if (line instanceof Line.LaterToday later) {
             return name + " " + later.getMoment().toLocalTime();
         } else if (line instanceof Line.OpenSinceYesterday open) {
@@ -342,7 +386,8 @@ public class NextCheckInTest {
             return name + " " + (day.isMissingATime() ? "missing"
                     : total == null ? "-" : String.format("%dh %02dm", total.toHours(), total.toMinutes() % 60))
                     + (day.getTotalNow() == null ? "" : " from " + DurationsKt.inShort(day.getTotalNow()))
-                    + (day.isWorse() ? " worse" : "") + (day.isOpenAgain() ? " open" : "");
+                    + (day.getNeedsALook() ? " look" : "")
+                    + (day.getLeaves() == null ? "" : " " + say(day.getLeaves()).replace("CheckedInSince", "in").replace("CheckedOutAt", "out"));
         }
         return name;
     }

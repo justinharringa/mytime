@@ -161,9 +161,11 @@ sealed interface CheckInTime {
             )
         }
 
+        // Older versions of the app have "now-1" and others that begin with it. They are of a moment
+        // that is long over.
         @JvmStatic
         fun fromSaved(saved: String): CheckInTime =
-            if (saved == SAVED_NOW) {
+            if (saved.startsWith(SAVED_NOW)) {
                 NOW
             } else {
                 val parts = saved.split(" ")

@@ -52,8 +52,12 @@
          way round. -->
     <string name="notSavedYetChanges">Not saved yet. %1$s would go from %2$s to %3$s.</string>
     <string name="notSavedYetChangesMissing">Not saved yet. %1$s has %2$s now, and would be missing a time.</string>
-    <!-- The same for someone who has checked out today. %2$s is the total, which would go on -->
-    <string name="notSavedYetOpenAgain">Not saved yet. You would be checked in again. %1$s: %2$s.</string>
+    <!-- The same where that turns around whether the user is checked in: 9:00 AM was in, and with
+         8:30 AM before it is out. %1$s is the time of that later one, and %2$s today's total. -->
+    <string name="notSavedYetCheckedIn">Not saved yet. You would be checked in since %1$s. Today: %2$s.</string>
+    <string name="notSavedYetCheckedOut">Not saved yet. You would be checked out at %1$s. Today: %2$s.</string>
+    <!-- In place of that total, where it is less than the one now, %2$s -->
+    <string name="lessThanNow">%1$s, not %2$s</string>
     <!-- After it is saved, with a button that takes it back. %1$s is the time, and %2$s the day if
          that is not today: Mon, Jan 5 -->
     <string name="checkedInAt">Checked in at %1$s</string>
@@ -67,6 +71,7 @@
     <!-- What TalkBack reads for the title of the time picker for that day, which is the day alone.
          %1$s is the day in full: Monday, January 5, 2026 -->
     <string name="checkInOnDay">Check-in on %1$s</string>
+    <!-- Also the line above the buttons while the user has set such a time -->
     <string name="duplicateCheckInMessage">%1$s is already saved</string>
     <!-- The title of the two below it -->
     <string name="checkInNotSavedTitle">Not saved</string>
@@ -83,6 +88,8 @@
 
     <!-- In a day's row: %1$s is the time of the check-in that is still open -->
     <string name="untilNow">%1$s – now</string>
+    <!-- The same for TalkBack, after all the times of the day: %1$s is 8:58 AM, 12:04 PM, 12:41 PM -->
+    <string name="untilNowDescription">%1$s until now</string>
 
     <!-- Deleting a check-in, which a long press on its day in the list starts. The title of
          the dialogs, and what TalkBack calls the action it offers for a day. -->
@@ -208,9 +215,9 @@
          it. Its value is shown as durationHours, durationMinutes or both. -->
     <string name="dailyTargetTitle">Daily target</string>
     <string name="dailyTargetExplanation">A day\'s total is green with a check mark once it gets there. A day that has ended below it is red.</string>
-    <!-- A switch, off at first: Check In is on the right then -->
+    <!-- A switch, off at first: they are on the right then, or as wide as the screen -->
     <string name="leftHandedTitle">Left-handed</string>
-    <string name="leftHandedExplanation">Puts the minute buttons and Undo on the left of the screen.</string>
+    <string name="leftHandedExplanation">Puts the minute buttons and Undo closer to your left thumb.</string>
     <!-- What TalkBack reads after "Double-tap to" -->
     <string name="changeSettingAction">change</string>
 
@@ -225,11 +232,11 @@
     <!-- %1$s is the daily target: 8 hours -->
     <string name="helpTotals">A day\'s total is green with a check mark once it reaches your daily target. A day that has ended below it is red. The target is %1$s. To change it, go to Settings in the menu.</string>
     <string name="helpAnotherTimeTitle">Another time</string>
-    <string name="helpAnotherTime">Time sets any time, and Day any day. −1&#160;min and +1&#160;min go back or on by a minute with each tap, and Now goes back to now. The big button says what it saves, and nothing is saved before you tap it.</string>
-    <string name="helpAnotherDay">After a check-in, it is for now again. Undo takes back what you have just saved, until you save another time or leave the app.</string>
+    <string name="helpAnotherTime">Time sets any time, and Day any day up to tomorrow. −1&#160;min and +1&#160;min go back or on by a minute with each tap, and Now goes back to now. The big button says what it saves, and nothing is saved before you tap it.</string>
+    <string name="helpAnotherDay">After a check-in, it is for now again. Undo takes back what you have just saved, until you save another time or leave the app. While another time is picked, tap Now to see it.</string>
     <string name="helpMissingTitle">A day that is missing a time</string>
     <string name="helpMissing">A day that has ended while you were still checked in says Missing a time. Tap the day, set the time, and tap OK. Then tap the big button to save it.</string>
-    <string name="helpInAndOut">In and out take turns, by the clock. So a time that you add before others changes what those are. The line above the buttons says what the day would come to.</string>
+    <string name="helpInAndOut">In and out take turns, by the clock. So a time that you add before others changes what those are: a Check In after it becomes a Check Out. The line above the buttons says what would come of it, before you save.</string>
     <string name="helpMidnight">Each day is added up by itself. If you go on past midnight, tap Still checked in on the next day. That saves a time at the end of the first day and one at the start of the next.</string>
     <string name="helpDeleting">Press and hold the day in the list. My Time asks before it deletes anything, and a delete cannot be undone. With TalkBack, Delete a check-in is also one of the day\'s actions.</string>
     <string name="helpFilesTitle">A backup, or a new phone</string>

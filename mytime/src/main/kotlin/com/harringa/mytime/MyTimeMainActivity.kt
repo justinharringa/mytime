@@ -1,8 +1,10 @@
 package com.harringa.mytime
 
 import android.content.ActivityNotFoundException
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.database.sqlite.SQLiteException
 import android.net.Uri
 import android.os.Bundle
@@ -45,8 +47,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 private const val TAG = "MyTimeMainActivity"
 
@@ -126,7 +130,7 @@ class MyTimeMainActivity : ComponentActivity() {
 
     // What the screen shows (com.harringa.mytime.ui.MainScreen), which follows these as they
     // change: the list, null until it has been read (the tests look at it, to wait for it to
-    // be read again); the target for a day's total, and the side of the screen that Check In is
+    // be read again); the target for a day's total, and the side of the screen that its buttons are
     // on; whether Check In can be tapped; the outcome its message is about; and what it asks about
     // a delete.
     internal var checkIns by mutableStateOf<CheckInList?>(null)
@@ -272,17 +276,30 @@ class MyTimeMainActivity : ComponentActivity() {
 
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
-                while (true) {
-                    // One look at the clock for both. With a second one, which can be in the
-                    // next minute already, the time would stay a minute behind until the one
-                    // after that.
-                    val clock = ZonedDateTime.now()
-                    if (clock.zone != now.zone) {
-                        // Another day may begin and end elsewhere, for every check-in
-                        updateCheckInList()
+                // The button saves the time that it shows, so that has to be right at once
+                val clockIsSet = Channel<Unit>(Channel.CONFLATED)
+                val receiver = object : BroadcastReceiver() {
+                    override fun onReceive(context: Context, intent: Intent) {
+                        clockIsSet.trySend(Unit)
                     }
-                    now = clock
-                    delay(CheckInTime.millisToTheNextMinute(clock))
+                }
+                val changes = IntentFilter(Intent.ACTION_TIME_CHANGED).apply { addAction(Intent.ACTION_TIMEZONE_CHANGED) }
+                registerReceiver(receiver, changes)
+                try {
+                    while (true) {
+                        // One look at the clock for both. With a second one, which can be in the
+                        // next minute already, the time would stay a minute behind until the one
+                        // after that.
+                        val clock = ZonedDateTime.now()
+                        if (clock.zone != now.zone) {
+                            // Another day may begin and end elsewhere, for every check-in
+                            updateCheckInList(isBehind = true)
+                        }
+                        now = clock
+                        withTimeoutOrNull(CheckInTime.millisToTheNextMinute(clock)) { clockIsSet.receive() }
+                    }
+                } finally {
+                    unregisterReceiver(receiver)
                 }
             }
         }
@@ -511,8 +528,8 @@ class MyTimeMainActivity : ComponentActivity() {
         }
     }
 
-    // The user has confirmed [day] in [other]. A time that they have set goes to that day. "Now" and
-    // the minutes around it cannot: the time that it happens to be is not one that anybody chose for
+    // The user has confirmed [day] in [other]. A time that they have set goes to that day. "Now"
+    // cannot: the time that it happens to be is not one that anybody chose for
     // another day, so the time picker asks for it. What was picked before stays if that is closed.
     private fun pick(other: OtherDay, day: LocalDate) {
         if (otherDay === other) {
@@ -561,11 +578,9 @@ class MyTimeMainActivity : ComponentActivity() {
         if (!saved.isPickDropped) {
             saved.isPickDropped = true
             changedAt = SystemClock.uptimeMillis()
-            if (saved.pick != CheckInTime.NOW) {
-                backToNowAt = changedAt
-                if (checkInTime == saved.pick) {
-                    checkInTime = CheckInTime.NOW
-                }
+            backToNowAt = changedAt
+            if (checkInTime == saved.pick) {
+                checkInTime = CheckInTime.NOW
             }
         }
     }
@@ -573,12 +588,13 @@ class MyTimeMainActivity : ComponentActivity() {
     // Takes away what was just saved, and no other, and brings back what was picked for it: most
     // likely that is nearly right. The line under the list then says how things are again.
     private fun undo(saved: JustSaved) {
-        if (!lastSaved.end(saved)) {
+        // Not while the next one is on its way: that is in or out by this one
+        if (isSaving || !lastSaved.end(saved)) {
             return
         }
         changedAt = SystemClock.uptimeMillis()
         if (checkInTime == CheckInTime.NOW) {
-            pick(saved.pick)
+            pick(saved.toCorrect(ZonedDateTime.now()))
         }
         // If that fails, a message says so
         checkInDays.delete(*saved.checkIns.toTypedArray())
@@ -594,11 +610,12 @@ class MyTimeMainActivity : ComponentActivity() {
     }
 
     // Saves the minute that the button names, also if the clock has gone on since
-    private fun checkIn(next: NextCheckIn) {
+    private fun checkIn(next: NextCheckIn, byTouch: Boolean) {
         // A second click may come late, with a keyboard or Switch Access. By then the button is for
-        // now, which the user has not asked for.
+        // now, or for the minute after, which the user has not asked for. A second touch is dropped
+        // before it gets here.
         val sinceBackToNow = SystemClock.uptimeMillis() - (backToNowAt ?: Long.MIN_VALUE / 2)
-        if (next.pick != CheckInTime.NOW || sinceBackToNow >= NOT_A_SECOND_CLICK_MILLIS) {
+        if (byTouch || next.pick != CheckInTime.NOW || sinceBackToNow >= NOT_A_SECOND_CLICK_MILLIS) {
             save(listOf(next.moment), next.pick)
         }
     }

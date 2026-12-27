@@ -2,6 +2,7 @@ package com.harringa.mytime
 
 import com.harringa.mytime.ui.CheckInTime
 import com.harringa.mytime.view.ListedCheckIn
+import java.time.ZonedDateTime
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -17,6 +18,21 @@ class JustSaved(val checkIns: List<ListedCheckIn>, val pick: CheckInTime) {
 
     /** Whether the screen has gone back to now since, which it does once for each. */
     var isPickDropped = false
+
+    /**
+     * What to pick when it is undone at [now], for the user to put it right: what they had picked. If
+     * that was now, it was for a minute that is over, and its time would be lost with the check-in.
+     */
+    fun toCorrect(now: ZonedDateTime): CheckInTime {
+        val moment = checkIns.last().moment.withZoneSameInstant(now.zone)
+        return when {
+            pick != CheckInTime.NOW -> pick
+            // Of someone who is still checked in, who has not picked midnight
+            checkIns.size > 1 -> pick
+            moment.isEqual(CheckInTime.NOW.at(now)) -> pick
+            else -> CheckInTime.custom(pick, moment)
+        }
+    }
 }
 
 /**

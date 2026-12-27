@@ -14,9 +14,11 @@ import static org.junit.Assert.assertTrue;
 import static org.robolectric.Shadows.shadowOf;
 
 import android.app.Application;
+import android.content.Intent;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.view.ViewConfiguration;
+import androidx.core.view.ViewCompat;
 
 import androidx.lifecycle.Lifecycle;
 import androidx.test.core.app.ActivityScenario;
@@ -29,13 +31,16 @@ import com.harringa.mytime.testing.Node;
 import com.harringa.mytime.testing.ResetCheckInContentProviderRule;
 import com.harringa.mytime.testing.Screen;
 import com.harringa.mytime.testing.TimeZoneRule;
+import com.harringa.mytime.ui.CheckInTime;
 import com.harringa.mytime.ui.TestTags;
+import com.harringa.mytime.view.ListedCheckIn;
 
 import org.junit.Before;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
+import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
 import org.robolectric.shadows.ShadowToast;
 
@@ -43,6 +48,8 @@ import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
+import java.time.ZoneId;
+import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Locale;
@@ -170,6 +177,106 @@ public class MyTimeMainActivityUndoTest {
             letPass(1000);
             checkIn();
             assertEquals(yesterday.atTime(17, 0), provider.getAll().get(0));
+        }
+    }
+
+    @Test
+    public void undoOfACheckInForNowIsForNowInTheSameMinute() {
+        try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
+            checkIn();
+            letPass(1000);
+            undo();
+            waitUntil("the undo", () -> provider.getAll().size() == 1);
+            assertTrue(isForNow(screen));
+        }
+    }
+
+    // The time is what has to be put right, and the clock has gone on since
+    @Test
+    public void undoOfACheckInForNowBringsBackItsMinute() {
+        final ZonedDateTime moment = LocalDate.now().atTime(18, 0).atZone(ZoneId.of("Europe/Berlin"));
+        final ListedCheckIn checkIn = new ListedCheckIn(7, moment);
+        final JustSaved saved = new JustSaved(List.of(checkIn), CheckInTime.Now.INSTANCE);
+
+        assertEquals(CheckInTime.Now.INSTANCE, saved.toCorrect(moment.plusSeconds(59)));
+        assertEquals(moment, saved.toCorrect(moment.plusSeconds(60)).at(moment.plusSeconds(60)));
+        // In another time zone by then
+        final ZonedDateTime elsewhere = moment.plusHours(5).withZoneSameInstant(ZoneId.of("Asia/Tokyo"));
+        assertTrue(saved.toCorrect(elsewhere).at(elsewhere).isEqual(moment));
+        // What was picked is, and nobody has picked the two around midnight
+        final CheckInTime picked = CheckInTime.Now.INSTANCE.movedBy(-5, moment);
+        assertEquals(picked, new JustSaved(List.of(checkIn), picked).toCorrect(moment.plusHours(1)));
+        assertEquals(CheckInTime.Now.INSTANCE,
+                new JustSaved(List.of(checkIn, checkIn), CheckInTime.Now.INSTANCE).toCorrect(moment.plusHours(1)));
+    }
+
+    // Whether the next one is in or out has been shown by then, and it would be the wrong way round
+    @Test
+    public void thereIsNoUndoWhileTheNextOneIsBeingSaved() throws Exception {
+        try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
+            checkIn();
+            setTheClockForward(Duration.ofMinutes(5));
+            letPass(1000);
+            try (Databases.Hold hold = Databases.holdUpSaves(context)) {
+                screen.checkInButton().click();
+                undo();
+            }
+            waitUntil("the next one", () -> said() != null && said().equals("Checked out at 6:05 PM"));
+            assertEquals(3, provider.getAll().size());
+        }
+    }
+
+    // It is still what the user did last with the button
+    @Test
+    public void staysWhenAnotherCheckInIsDeleted() {
+        try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
+            pickTime(screen, 17, 0);
+            checkIn();
+            letPass(1000);
+            screen.row(EARLIER_CHECK_IN.toLocalDate().format(DateTimeFormatter.ofPattern("MM/dd/yy"))).longPress();
+            letPass(ViewConfiguration.getDoubleTapTimeout());
+            screen.latestMessage().button("Delete").click();
+            waitUntil("the delete", () -> provider.getAll().size() == 1);
+            assertEquals("Checked in at 5:00 PM", said());
+
+            letPass(1000);
+            undo();
+            waitUntil("the undo", () -> provider.getAll().isEmpty());
+        }
+    }
+
+    @Test
+    public void undoIsAtTheSideOfTheThumb() {
+        for (boolean leftHanded : List.of(false, true)) {
+            new Preferences(context).setLeftHanded(leftHanded);
+            try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
+                pickTime(screen, leftHanded ? 16 : 17, 0);
+                checkIn();
+                final int undo = screen.button("Undo").bounds()[0];
+                assertEquals(leftHanded, undo < screen.tagged(TestTags.STATUS).bounds()[0]);
+                assertEquals(leftHanded, screen.button("−1 min").bounds()[0] < screen.button("Day").bounds()[0]);
+            }
+        }
+    }
+
+    // It would take the time of another one, that the user has not asked for
+    @Test
+    public void aSecondEnterIsNotTheNextCheckIn() {
+        screen.isUsedWithAKeyboard();
+        try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
+            screen.checkInButton().focus();
+            screen.checkInButton().press("Enter");
+            waitUntil("the check-in", () -> provider.getAll().size() == 2);
+            // The clock goes to the next minute between the two
+            setTheClockForward(Duration.ofMinutes(1));
+            assertEquals("Check Out", screen.checkInAction());
+            screen.checkInButton().press("Enter");
+            settle();
+            assertEquals(2, provider.getAll().size());
+
+            letPass(1000);
+            screen.checkInButton().press("Enter");
+            waitUntil("the next one", () -> provider.getAll().size() == 3);
         }
     }
 
@@ -340,6 +447,99 @@ public class MyTimeMainActivityUndoTest {
         }
     }
 
+    // Undo would be in the way of it. What was saved before midnight was a while ago.
+    @Test
+    public void theQuestionAfterMidnightTakesThePlaceOfUndo() {
+        clock.moveToWhereItIs(LocalTime.of(23, 50));
+        try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
+            checkIn();
+            assertEquals("Checked in at 11:50 PM", said());
+            letPass(1000);
+            setTheClockForward(Duration.ofMinutes(20));
+            waitUntil("the question", () -> screen.status().equals("Open since 11:50 PM yesterday"));
+            assertNull(said());
+            screen.button("Still checked in").click();
+            waitUntil("both", () -> provider.getAll().size() == 4);
+        }
+    }
+
+    // ---- The clock ----
+
+    // The button saves the time that it shows
+    @Test
+    public void theButtonIsRightAsSoonAsTheClockIsSet() {
+        try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
+            assertEquals(LocalTime.of(18, 0), checkInTime(screen));
+            clock.letPassOnTheClock(Duration.ofMinutes(25));
+            tellOfTheClock();
+            assertEquals(LocalTime.of(18, 25), checkInTime(screen));
+        }
+    }
+
+    // ---- TalkBack ----
+
+    // It hears of what is new, and not of a total that goes up by a minute with nobody doing anything
+    @Test
+    public void talkBackIsToldOnlyOfWhatIsNew() {
+        assertTrue(CheckIns.save(provider, LocalDate.now().atTime(9, 0)));
+        try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
+            screen.advanceBy(1100);
+            assertEquals(ViewCompat.ACCESSIBILITY_LIVE_REGION_NONE, liveRegion());
+            pickTime(screen, 8, 0);
+            assertEquals("Not saved yet. You would be checked out at 9:00 AM. Today: 1h 00m, not 9h 00m.", screen.status());
+            assertEquals(ViewCompat.ACCESSIBILITY_LIVE_REGION_POLITE, liveRegion());
+            screen.advanceBy(1100);
+            assertEquals(ViewCompat.ACCESSIBILITY_LIVE_REGION_NONE, liveRegion());
+
+            setTheClockForward(Duration.ofMinutes(1));
+            assertEquals("Not saved yet. You would be checked out at 9:00 AM. Today: 1h 00m, not 9h 01m.", screen.status());
+            assertEquals(ViewCompat.ACCESSIBILITY_LIVE_REGION_NONE, liveRegion());
+
+            pickTime(screen, 9, 0);
+            assertEquals("9:00 AM is already saved", screen.status());
+            assertEquals(ViewCompat.ACCESSIBILITY_LIVE_REGION_POLITE, liveRegion());
+        }
+    }
+
+    // The warning is what cannot wait for the end of a sentence
+    @Test
+    public void talkBackHearsTheWarningFirst() {
+        assertTrue(CheckIns.save(provider, LocalDate.now().atTime(9, 0)));
+        try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
+            pickTime(screen, 8, 0);
+            final String warning = screen.tagged(TestTags.STATUS).contentDescription();
+            assertTrue(warning, warning.startsWith("Not saved yet. You would be checked out at 9:00 AM."));
+            assertTrue(warning, warning.contains("8:00 AM"));
+
+            pickTime(screen, 17, 0);
+            final String usual = screen.tagged(TestTags.STATUS).contentDescription();
+            assertTrue(usual, usual.contains("5:00 PM") && usual.indexOf("5:00 PM") < usual.indexOf("Not saved yet"));
+        }
+    }
+
+    // With no room for the line, what it would say is still there for who listens
+    @Test
+    public void talkBackHearsWhatWasSavedAlsoWhereThereIsNoRoomForTheLine() {
+        RuntimeEnvironment.setQualifiers("w569dp-h320dp-land-mdpi");
+        RuntimeEnvironment.setFontScale(2f);
+        assertTrue(CheckIns.save(provider, LocalDate.now().atTime(9, 0)));
+        try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
+            assertEquals("", screen.status());
+            final int id = screen.tagged(TestTags.STATUS).id();
+            assertTrue(screen.tagged(TestTags.STATUS).height() > 0);
+            screen.advanceBy(1100);
+            checkIn();
+            assertEquals("Checked out at 6:00 PM", said());
+            assertEquals(id, screen.tagged(TestTags.STATUS).id());
+            assertEquals(ViewCompat.ACCESSIBILITY_LIVE_REGION_POLITE, liveRegion());
+
+            // And a warning is seen as well
+            pickTime(screen, 8, 0);
+            assertTrue(screen.status(), screen.status().startsWith("Not saved yet. You would be checked "));
+            assertEquals(id, screen.tagged(TestTags.STATUS).id());
+        }
+    }
+
     // ---- A warning ----
 
     // What the day has and what it would have, and nobody has to tell colours apart or see the sign
@@ -351,7 +551,7 @@ public class MyTimeMainActivityUndoTest {
         }
         try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
             pickTime(screen, 10, 0);
-            assertEquals("Not saved yet. Today would go from 8h 00m to 2h 00m.", screen.status());
+            assertEquals("Not saved yet. You would be checked out at 1:00 PM. Today: 2h 00m, not 8h 00m.", screen.status());
             assertEquals("Check Out", screen.checkInButton().texts().get(0).text());
 
             screen.button("Now").click();
@@ -375,10 +575,51 @@ public class MyTimeMainActivityUndoTest {
             }
             screen.button("Undo").press("Enter");
             waitUntil("the undo", () -> provider.getAll().size() == 1);
+            // Undo is gone, and the keys go on from the button that the line is about
+            waitUntil("the focus", () -> screen.checkInButton().hasFocus());
+        }
+    }
+
+    // They cannot be used until the next minute, and who has just used them keeps their place
+    @Test
+    public void nowKeepsTheFocusWhileItsMinuteIsTaken() {
+        screen.isUsedWithAKeyboard();
+        try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
+            checkIn();
+            screen.button("+1 min").focus();
+            screen.button("+1 min").press("Enter");
+            screen.button("Now").focus();
+            screen.button("Now").press("Enter");
+            assertEquals("Saved", screen.checkInAction());
+            assertFalse(screen.button("Now").isEnabled());
+            assertFalse(screen.button("Now").forTalkBack().isEnabled());
+            assertTrue(screen.button("Now").hasFocus());
+            assertFalse(screen.button("−1 min").isEnabled());
+            screen.button("−1 min").click();
+            screen.button("−1 min").focus();
+            screen.button("−1 min").press("Enter");
+            assertTrue(isForNow(screen));
         }
     }
 
     // ---- Helpers ----
+
+    private void setTheClockForward(Duration time) {
+        Databases.makeOlder(context, time);
+        clock.letPassOnTheClock(time);
+        tellOfTheClock();
+    }
+
+    // As the system does when the clock is set
+    private void tellOfTheClock() {
+        context.sendBroadcast(new Intent(Intent.ACTION_TIME_CHANGED));
+        shadowOf(Looper.getMainLooper()).idle();
+        screen.settle();
+    }
+
+    private int liveRegion() {
+        return screen.tagged(TestTags.STATUS).forTalkBack().getLiveRegion();
+    }
 
     private ActivityScenario<MyTimeMainActivity> launch() {
         final ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class);

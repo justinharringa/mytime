@@ -1,6 +1,7 @@
 package com.harringa.mytime.ui
 
 import androidx.annotation.DrawableRes
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.horizontalScroll
@@ -31,6 +32,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -38,6 +40,14 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
@@ -81,6 +91,7 @@ import com.harringa.mytime.view.toSpeak
 import java.time.Duration
 import java.time.LocalDate
 import java.time.ZonedDateTime
+import kotlinx.coroutines.delay
 
 /**
  * The bar under the list: a line that says how things are, what changes the day and the time that
@@ -100,7 +111,7 @@ internal fun CheckInBar(
     onTime: () -> Unit,
     onDay: () -> Unit,
     enabled: Boolean,
-    onCheckIn: (NextCheckIn) -> Unit,
+    onCheckIn: (next: NextCheckIn, byTouch: Boolean) -> Unit,
     onStillCheckedIn: (NextCheckIn.Line.OpenSinceYesterday) -> Unit,
     onUndo: (JustSaved) -> Unit,
     ignoresTouch: (wentDownAt: Long) -> Boolean,
@@ -114,6 +125,7 @@ internal fun CheckInBar(
         val window = with(density) { LocalWindowInfo.current.containerSize.toSize().toDpSize() }
         val isTight = window.height < LowScreen * density.fontScale
         val isTiny = window.height < TinyScreen * density.fontScale
+        val buttonFocus = remember { FocusRequester() }
         Column(
             Modifier
                 // What the screen keeps its content clear of: the system bars and a display cutout
@@ -132,12 +144,13 @@ internal fun CheckInBar(
             verticalArrangement = Arrangement.spacedBy(if (isTight) 4.dp else Gap),
         ) {
             if (isTiny) {
-                CheckInButton(next, today, enabled, onCheckIn, isTight = true)
+                CheckInButton(next, today, enabled, onCheckIn, buttonFocus, isTight = true)
                 return@Column
             }
             Column(
                 if (isTight) {
-                    val most = minOf(window.height - WithoutTheLine, window.height * (if (next.lineMatters) 0.3f else 0.2f)).coerceAtLeast(StatusHeight)
+                    val most = minOf(window.height - WithoutTheLine, window.height * if (next.lineMatters) 0.3f else 0.2f)
+                        .coerceAtLeast(StatusHeight)
                     Modifier.heightIn(max = most).verticalScroll(rememberScrollState())
                 } else {
                     Modifier
@@ -149,10 +162,10 @@ internal fun CheckInBar(
                     isTight -> RoomForTheLine.IF_IT_IS_NEW
                     else -> RoomForTheLine.ALWAYS
                 }
-                StatusLines(next, today, leftHanded, room, enabled, onStillCheckedIn, onUndo)
+                StatusLines(next, today, leftHanded, room, enabled, onStillCheckedIn, onUndo, buttonFocus)
             }
             val controls = controls(next, today, onNow, onMoveBy, onTime, onDay)
-            val button = @Composable { CheckInButton(next, today, enabled, onCheckIn, isTight) }
+            val button = @Composable { CheckInButton(next, today, enabled, onCheckIn, buttonFocus, isTight) }
             if (isTight) {
                 TightControls(controls, button, leftHanded)
             } else {
@@ -186,9 +199,9 @@ private val SegmentGap = 2.dp
 // It has a button of its own, or is one to look at before the next tap
 private val NextCheckIn.lineMatters: Boolean
     get() = saved != null || when (line) {
-        is NextCheckIn.Line.WouldBe -> line.isWorse
+        is NextCheckIn.Line.WouldBe -> line.needsALook
         is NextCheckIn.Line.OpenSinceYesterday, is NextCheckIn.Line.LaterToday -> true
-        is NextCheckIn.Line.CheckedInSince, is NextCheckIn.Line.CheckedOutAt,
+        is NextCheckIn.Line.CheckedInSince, is NextCheckIn.Line.CheckedOutAt, is NextCheckIn.Line.AlreadySaved,
         NextCheckIn.Line.NotCheckedInToday, null,
         -> false
     }
@@ -216,24 +229,25 @@ private fun StatusLines(
     enabled: Boolean,
     onStillCheckedIn: (NextCheckIn.Line.OpenSinceYesterday) -> Unit,
     onUndo: (JustSaved) -> Unit,
+    buttonFocus: FocusRequester,
 ) {
     val saved = next.saved
     val line = next.line
     val isTight = room != RoomForTheLine.ALWAYS
     if (saved != null && line is NextCheckIn.Line.LaterToday) {
-        Status(line.text(today), line.text(today).toSpeak(), Look.WARNING, leftHanded, isTight, tagged = false)
+        Status(line.text(today), line.text(today).toSpeak(), Look.WARNING, leftHanded, isTight, news = null)
     }
-    if (isTight && !next.lineMatters && (room == RoomForTheLine.IF_IT_MATTERS || line !is NextCheckIn.Line.WouldBe)) {
-        return
-    }
-    val text = saved?.text(today) ?: line?.text(today).orEmpty()
-    val spoken = if (saved == null && line is NextCheckIn.Line.WouldBe) {
+    val isNew = line is NextCheckIn.Line.WouldBe || line is NextCheckIn.Line.AlreadySaved
+    val isShown = !isTight || next.lineMatters || room == RoomForTheLine.IF_IT_IS_NEW && isNew
+    val text = if (isShown) saved?.text(today) ?: line?.text(today).orEmpty() else ""
+    val wouldBeRead = isShown && saved == null
+    val spoken = if (wouldBeRead && line is NextCheckIn.Line.WouldBe) {
         val resources = LocalResources.current
         val wouldBe = line.text(today) { it.inWords(resources) }
         // The button has the time as well, but nothing reads that to who has just moved it. After
         // what the user has to hear, who goes on with the next tap before all of it is read.
         val time = stringResource(R.string.dayAndTime, line.moment.day(today), line.moment.time())
-        if (line.isWorse) "$wouldBe $time" else "$time. $wouldBe"
+        if (line.needsALook) "$wouldBe $time" else "$time. $wouldBe"
     } else {
         text
     }.toSpeak()
@@ -241,21 +255,32 @@ private fun StatusLines(
         text,
         spoken,
         look = when {
+            !isShown -> Look.NOTHING
             saved != null -> Look.SAVED
             line is NextCheckIn.Line.LaterToday -> Look.WARNING
-            line is NextCheckIn.Line.WouldBe && line.isWorse -> Look.WARNING
+            line is NextCheckIn.Line.WouldBe && line.needsALook -> Look.WARNING
             else -> Look.PLAIN
         },
         leftHanded,
         isTight,
-        tagged = true,
+        // The total of a day that is still open goes up every minute, and nobody wants to hear that
+        news = if (wouldBeRead && line is NextCheckIn.Line.WouldBe) line.moment.toLocalDateTime() to line.needsALook else text,
         action = when {
             saved != null -> {
-                { UndoButton { onUndo(saved.justSaved) } }
+                { UndoButton(buttonFocus) { onUndo(saved.justSaved) } }
             }
             line is NextCheckIn.Line.OpenSinceYesterday -> {
                 {
-                    FilledTonalButton(onClick = { if (enabled) onStillCheckedIn(line) }) {
+                    val focus = remember { FocusToPassOn(buttonFocus) }
+                    FilledTonalButton(
+                        onClick = {
+                            if (enabled) {
+                                focus.pass()
+                                onStillCheckedIn(line)
+                            }
+                        },
+                        Modifier.onFocusChanged { focus.isHere = it.isFocused },
+                    ) {
                         Text(stringResource(R.string.stillCheckedInButton))
                     }
                 }
@@ -265,17 +290,43 @@ private fun StatusLines(
     )
 }
 
+/** For a button that goes away with its click: with a keyboard, the focus would be lost with it. */
+private class FocusToPassOn(private val to: FocusRequester) {
+    var isHere = false
+
+    fun pass() {
+        if (isHere) {
+            to.requestFocus()
+        }
+    }
+}
+
 @Composable
-private fun UndoButton(onClick: () -> Unit) {
+private fun UndoButton(buttonFocus: FocusRequester, onClick: () -> Unit) {
+    val focus = remember { FocusToPassOn(buttonFocus) }
     TextButton(
-        onClick,
+        onClick = {
+            focus.pass()
+            onClick()
+        },
+        Modifier.onFocusChanged { focus.isHere = it.isFocused },
         colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onPrimaryContainer),
     ) { Text(stringResource(R.string.undoButton)) }
 }
 
-private enum class Look { PLAIN, WARNING, SAVED }
+private enum class Look {
+    PLAIN,
+    WARNING,
+    SAVED,
 
-/** @param tagged whether it is the one that TalkBack reads by itself when it changes */
+    /** Next to no room, but there: TalkBack hears of a change only from what was there before it. */
+    NOTHING,
+}
+
+/**
+ * @param news what TalkBack reads this for by itself, when it changes, or null for the one that it
+ * does not. Any other change of the text is only there for who comes back to it.
+ */
 @Composable
 private fun Status(
     text: String,
@@ -283,10 +334,15 @@ private fun Status(
     look: Look,
     leftHanded: Boolean,
     isTight: Boolean,
-    tagged: Boolean,
+    news: Any?,
     action: (@Composable () -> Unit)? = null,
 ) {
     val isSaved = look == Look.SAVED
+    var isNews by remember(news) { mutableStateOf(true) }
+    LaunchedEffect(news) {
+        delay(NEWS_MILLIS)
+        isNews = false
+    }
     Surface(
         Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
@@ -296,7 +352,7 @@ private fun Status(
         Layout(
             content = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (look != Look.PLAIN) {
+                    if (isSaved || look == Look.WARNING) {
                         Icon(
                             painterResource(if (isSaved) R.drawable.ic_check else R.drawable.ic_warning),
                             contentDescription = null,
@@ -307,10 +363,12 @@ private fun Status(
                     }
                     Text(
                         text,
-                        if (tagged) {
+                        if (news != null) {
                             Modifier.testTag(TestTags.STATUS).semantics {
                                 contentDescription = spoken
-                                liveRegion = LiveRegionMode.Polite
+                                if (isNews) {
+                                    liveRegion = LiveRegionMode.Polite
+                                }
                             }
                         } else {
                             Modifier
@@ -329,8 +387,12 @@ private fun Status(
             // Not under each other just because the text goes on in a second line
             val isUnder = parts[0].maxIntrinsicWidth(Constraints.Infinity) > beside &&
                 (beside < width / 2 || parts[0].minIntrinsicWidth(Constraints.Infinity) > beside)
-            val said = parts[0].measure(Constraints(maxWidth = if (isUnder) width else beside))
-            val least = StatusHeight.roundToPx()
+            val least = (if (look == Look.NOTHING) 1.dp else StatusHeight).roundToPx()
+            val said = if (look == Look.NOTHING) {
+                parts[0].measure(Constraints.fixed(width, least))
+            } else {
+                parts[0].measure(Constraints(maxWidth = if (isUnder) width else beside))
+            }
             val row = maxOf(least, said.height, if (isUnder) 0 else action?.height ?: 0)
             layout(width, if (isUnder) row + (action?.height ?: 0) else row) {
                 val actionAtTheLeft = leftHanded && action != null && !isUnder
@@ -345,6 +407,9 @@ private fun Status(
 }
 
 private val StatusHeight = 48.dp
+
+// Time for TalkBack to be told
+private const val NEWS_MILLIS = 1_000L
 
 @Composable
 private fun NextCheckIn.Saved.text(today: LocalDate): String {
@@ -361,6 +426,11 @@ private fun NextCheckIn.Saved.text(today: LocalDate): String {
 private fun NextCheckIn.Line.text(today: LocalDate): String = when (this) {
     is NextCheckIn.Line.CheckedInSince -> stringResource(R.string.checkedInSince, moment.time().inOnePiece())
     is NextCheckIn.Line.CheckedOutAt -> stringResource(R.string.checkedOutAt, moment.time().inOnePiece())
+    is NextCheckIn.Line.AlreadySaved -> if (moment.toLocalDate() == today) {
+        stringResource(R.string.duplicateCheckInMessage, moment.time().inOnePiece())
+    } else {
+        stringResource(R.string.duplicateCheckInOnDayMessage, moment.time().inOnePiece(), moment.day(today))
+    }
     is NextCheckIn.Line.LaterToday -> stringResource(R.string.laterToday, moment.time().inOnePiece())
     is NextCheckIn.Line.OpenSinceYesterday -> stringResource(R.string.openSinceYesterday, moment.time().inOnePiece())
     NextCheckIn.Line.NotCheckedInToday -> stringResource(R.string.notCheckedInToday)
@@ -371,10 +441,17 @@ private fun NextCheckIn.Line.text(today: LocalDate): String = when (this) {
 @Composable
 private fun NextCheckIn.Line.WouldBe.text(today: LocalDate, write: (Duration) -> String): String {
     val day = moment.day(today)
+    val less = total ?: Duration.ZERO
+    val totalToday = write(less).let {
+        if (totalNow != null && less < totalNow) stringResource(R.string.lessThanNow, it, write(totalNow)) else it
+    }
     return when {
+        leaves is NextCheckIn.Line.CheckedInSince ->
+            stringResource(R.string.notSavedYetCheckedIn, leaves.moment.time().inOnePiece(), totalToday)
+        leaves is NextCheckIn.Line.CheckedOutAt ->
+            stringResource(R.string.notSavedYetCheckedOut, leaves.moment.time().inOnePiece(), totalToday)
         isMissingATime && totalNow != null -> stringResource(R.string.notSavedYetChangesMissing, day, write(totalNow))
         isMissingATime -> stringResource(R.string.notSavedYetMissing, day)
-        isOpenAgain -> stringResource(R.string.notSavedYetOpenAgain, day, write(total ?: Duration.ZERO))
         totalNow != null ->
             stringResource(R.string.notSavedYetChanges, day, write(totalNow), write(total ?: Duration.ZERO))
         total != null -> stringResource(R.string.notSavedYetTotal, day, write(total))
@@ -499,8 +576,13 @@ private fun textWidths(controls: List<Control>): List<Int> {
     return controls.map { measurer.measure(it.text, style, maxLines = 1, softWrap = false).size.width + 1 }
 }
 
-private fun Density.widthOf(control: Control, text: Int, fit: Fit): Int =
-    text + (fit.padding * 2 + if (control.icon != null) fit.icon + fit.iconGap else 0.dp).roundToPx()
+private fun Density.widthOf(control: Control, text: Int, fit: Fit): Int {
+    val beside = fit.padding * 2 + if (control.icon != null) fit.icon + fit.iconGap else 0.dp
+    return maxOf(text + beside.roundToPx(), LeastTarget.roundToPx())
+}
+
+// What a finger needs
+private val LeastTarget = 48.dp
 
 /**
  * Where the controls and the button go. In this order, whichever fits first:
@@ -508,7 +590,7 @@ private fun Density.widthOf(control: Control, text: Int, fit: Fit): Int =
  * - the controls in one row, and the button under them
  * - the day and the time above the minutes, and the button under those
  *
- * The keys and TalkBack go through them in the same order everywhere.
+ * The keys and TalkBack go through them in the same order in each.
  */
 @Composable
 private fun Controls(
@@ -610,24 +692,33 @@ private fun Controls(
 private val LeastButton = 168.dp
 private val WideButton = 280.dp
 
-/** For a low screen with large text: the controls in one row that scrolls, for the list to be seen. */
+/**
+ * For a low screen with large text: the controls in one row that scrolls, for the list to be seen. It
+ * fades where it goes on. The minutes are at the side of the thumb.
+ */
 @Composable
 private fun TightControls(controls: List<Control>, button: @Composable () -> Unit, leftHanded: Boolean) {
     val texts = textWidths(controls)
+    val scroll = rememberScrollState()
+    val (dayAndTime, minutes) = controls.indices.partition { it < DAY_AND_TIME }
     Layout(
         content = {
             Row(
                 Modifier
                     .semantics { isTraversalGroup = true; traversalIndex = 0f }
-                    .horizontalScroll(rememberScrollState()),
+                    .fadesWhereItGoesOn(scroll, MaterialTheme.colorScheme.surfaceContainer)
+                    .horizontalScroll(scroll),
                 Arrangement.spacedBy(SegmentGap),
             ) {
-                controls.forEachIndexed { index, control ->
-                    if (index == DAY_AND_TIME) {
+                val groups = if (leftHanded) listOf(minutes, dayAndTime) else listOf(dayAndTime, minutes)
+                groups.forEachIndexed { place, group ->
+                    if (place > 0) {
                         Spacer(Modifier.width(Gap - SegmentGap * 2))
                     }
-                    val width = with(LocalDensity.current) { widthOf(control, texts[index], CloseFit).toDp() }
-                    Segment(control, texts[index], Modifier.width(maxOf(width, 48.dp)))
+                    for (index in group) {
+                        val width = with(LocalDensity.current) { widthOf(controls[index], texts[index], CloseFit).toDp() }
+                        Segment(controls[index], texts[index], Modifier.width(width))
+                    }
                 }
             }
             Column(Modifier.semantics { isTraversalGroup = true; traversalIndex = 1f }) { button() }
@@ -649,7 +740,7 @@ private fun TightControls(controls: List<Control>, button: @Composable () -> Uni
             val rowAt = row.measure(Constraints(maxWidth = width))
             val buttonAt = buttonPart.measure(Constraints(minWidth = width, maxWidth = width))
             layout(width, rowAt.height + SegmentGap.roundToPx() + buttonAt.height) {
-                rowAt.placeRelative(if (leftHanded) width - rowAt.width else 0, 0)
+                rowAt.placeRelative(0, 0)
                 buttonAt.placeRelative(0, rowAt.height + SegmentGap.roundToPx())
             }
         }
@@ -657,8 +748,27 @@ private fun TightControls(controls: List<Control>, button: @Composable () -> Uni
 }
 
 private val LeastScroller = 144.dp
+private val FadeWidth = 16.dp
 
-/** @param textWidth of its text at its full size, in pixels */
+private fun Modifier.fadesWhereItGoesOn(scroll: ScrollState, into: Color): Modifier = drawWithContent {
+    drawContent()
+    val width = FadeWidth.toPx()
+    val size = Size(width, size.height)
+    if (scroll.canScrollForward) {
+        val x = this.size.width - width
+        drawRect(Brush.horizontalGradient(listOf(into.copy(alpha = 0f), into), x, x + width), Offset(x, 0f), size)
+    }
+    if (scroll.canScrollBackward) {
+        drawRect(Brush.horizontalGradient(listOf(into, into.copy(alpha = 0f)), 0f, width), Offset.Zero, size)
+    }
+}
+
+/**
+ * One that is not enabled is not so for the keys, as with the big button: whoever has just pressed it
+ * would lose their place.
+ *
+ * @param textWidth of its text at its full size, in pixels
+ */
 @Composable
 private fun Segment(control: Control, textWidth: Int, modifier: Modifier) {
     val colors = MaterialTheme.colorScheme
@@ -669,13 +779,22 @@ private fun Segment(control: Control, textWidth: Int, modifier: Modifier) {
     // The one that is picked is dark where the others are light, or the other way round, and has
     // another shape: that can be told without seeing colours
     val content = if (control.isPicked) colors.onSecondary else colors.onSurface
+    val isEnabled by rememberUpdatedState(control.enabled)
     Surface(
-        onClick = control.onClick,
+        onClick = {
+            if (isEnabled) {
+                control.onClick()
+            }
+        },
         modifier = modifier
+            .ignoringTouchesThatBeginWhile { !isEnabled }
             .then(if (control.tag == null) Modifier else Modifier.testTag(control.tag))
             .heightIn(min = 48.dp)
             .semantics {
                 role = Role.Button
+                if (!control.enabled) {
+                    disabled()
+                }
                 control.isSelected?.let { selected = it }
                 control.action?.let { label ->
                     onClick(label) {
@@ -684,7 +803,6 @@ private fun Segment(control: Control, textWidth: Int, modifier: Modifier) {
                     }
                 }
             },
-        enabled = control.enabled,
         shape = RoundedCornerShape(topStart = start, bottomStart = start, topEnd = end, bottomEnd = end),
         color = if (control.isPicked) colors.secondary else colors.surfaceContainerHighest,
         contentColor = if (control.enabled) content else content.copy(alpha = DISABLED_ALPHA),
@@ -768,7 +886,8 @@ private fun CheckInButton(
     next: NextCheckIn,
     today: LocalDate,
     enabled: Boolean,
-    onCheckIn: (NextCheckIn) -> Unit,
+    onCheckIn: (next: NextCheckIn, byTouch: Boolean) -> Unit,
+    focus: FocusRequester,
     isTight: Boolean,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -787,11 +906,12 @@ private fun CheckInButton(
     Surface(
         onClick = {
             if (worksNow) {
-                onCheckIn(shownAtTouch ?: shown)
+                onCheckIn(shownAtTouch ?: shown, shownAtTouch != null)
             }
         },
         modifier = Modifier
             .fillMaxWidth()
+            .focusRequester(focus)
             .testTag(TestTags.CHECK_IN_BUTTON)
             .heightIn(min = if (isTight) 48.dp else 64.dp)
             .ignoringTouchesThatBeginWhile { !worksNow }

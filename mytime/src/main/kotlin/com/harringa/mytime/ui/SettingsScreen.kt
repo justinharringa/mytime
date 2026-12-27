@@ -44,7 +44,7 @@ import java.time.Duration
  *
  * @param dailyTarget the total at which a day has reached its target
  * @param onDailyTarget called when the user has set another one
- * @param leftHanded whether Check In is on the left of the main screen
+ * @param leftHanded whether the minute buttons and Undo are near the left thumb
  * @param onLeftHanded called when the user has switched it on or off
  * @param onUp called for the arrow in the top bar
  */
@@ -187,7 +187,7 @@ private val LengthSaver = listSaver<TimePickerState, Int>(
 )
 
 // Hours and minutes, which many a working day has: 7 hours 36 minutes. The two fields that a time is
-// typed in with Custom, without the dial: this is a length of time, and a dial would show a time of day.
+// typed in with Time, without the dial: this is a length of time, and a dial would show a time of day.
 @Composable
 private fun DailyTargetDialog(target: Duration, onSet: (Duration) -> Unit, onClose: () -> Unit) {
     val state = rememberSaveable(saver = LengthSaver) {
@@ -201,7 +201,7 @@ private fun DailyTargetDialog(target: Duration, onSet: (Duration) -> Unit, onClo
     val ok = @Composable {
         TextButton(
             onClick = { onSet(Duration.ofMinutes(state.hour * 60L + state.minute)) },
-            // As for Custom: while "75" is typed, the time is still the last one there was
+            // As in the time picker: while "75" is typed, the time is still the last one there was
             enabled = state.isInputValid,
         ) {
             Text(stringResource(android.R.string.ok))

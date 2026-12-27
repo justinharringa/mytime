@@ -34,6 +34,7 @@ import com.harringa.mytime.testing.Documents;
 import com.harringa.mytime.testing.Node;
 import com.harringa.mytime.testing.ResetCheckInContentProviderRule;
 import com.harringa.mytime.testing.Screen;
+import com.harringa.mytime.testing.TimeZoneRule;
 import com.harringa.mytime.ui.TestTags;
 
 import org.junit.Before;
@@ -79,10 +80,15 @@ public class MyTimeMainActivityTest {
     @Rule
     public final Screen screen = new Screen();
 
+    // The middle of the day, for the times that are set here to be today's
+    @Rule
+    public final TimeZoneRule clock = new TimeZoneRule("UTC");
+
     private CheckInContentProvider provider;
 
     @Before
     public void saveAnEarlierCheckIn() {
+        clock.moveToWhereItIs(LocalTime.NOON);
         provider = CheckInContentProvider.getInstance(ApplicationProvider.getApplicationContext());
         assertTrue(CheckIns.save(provider, EARLIER_CHECK_IN));
     }

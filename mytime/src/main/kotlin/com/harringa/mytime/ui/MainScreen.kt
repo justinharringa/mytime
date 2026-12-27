@@ -133,7 +133,7 @@ class CheckInList @JvmOverloads constructor(
  *
  * @param checkIns the list, or null until it has been read for the first time
  * @param dailyTarget the total at which a day has reached its target
- * @param leftHanded whether Check In is on the left of the screen, with the time on its right
+ * @param leftHanded whether the minute buttons and Undo are near the left thumb
  * @param checkInTime what the user has picked the check-in to be for
  * @param now the clock, which says what time that is
  * @param onNow called when the user picks the check-in to be for now
@@ -186,7 +186,7 @@ fun MainScreen(
     onOtherDayPicked: (OtherDay, LocalDate) -> Unit,
     onOtherDayClosed: (OtherDay) -> Unit,
     checkInEnabled: Boolean,
-    onCheckIn: (NextCheckIn) -> Unit,
+    onCheckIn: (next: NextCheckIn, byTouch: Boolean) -> Unit,
     onStillCheckedIn: (NextCheckIn.Line.OpenSinceYesterday) -> Unit,
     justSaved: JustSaved?,
     onUndo: (JustSaved) -> Unit,

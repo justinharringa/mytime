@@ -31,11 +31,8 @@ class CheckInContentProvider private constructor(context: Context) {
      */
     fun saveCheckIn(checkIn: Instant): Boolean {
         Log.d(TAG, "saveCheckIn()")
-        return saveNew(checkIn) != null
+        return saveAllNew(listOf(checkIn)) != null
     }
-
-    /** As [saveCheckIn], and returns the check-in with its row, or null if it is a duplicate. */
-    fun saveNew(checkIn: Instant): SavedCheckIn? = saveAllNew(listOf(checkIn))?.single()
 
     /**
      * Saves [checkIns], or none of them if one is a duplicate of one that is saved, as

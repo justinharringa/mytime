@@ -86,10 +86,11 @@ class Day(
                 clock.span(first(), last())
             } else {
                 val time = clock.time(first())
-                // Not for one that is still to come
-                val isOpen = isToday && !first().toInstant().isAfter(Instant.now())
-                (if (isOpen) resources.getString(R.string.untilNow, time) else time).inOnePiece()
+                (if (isToday && first().hasBeen()) resources.getString(R.string.untilNow, time) else time).inOnePiece()
             }
+
+        // A check-in of today without a pair goes on to now, but not one that is still to come
+        private fun ZonedDateTime.hasBeen() = !toInstant().isAfter(Instant.now())
 
         /** @param totalTime the day's total, or null when the day is missing a check-in */
         private fun describe(
@@ -106,6 +107,9 @@ class Day(
                     it.format(BY_THE_MINUTE)
                 }
             }
+            val last = checkIns.last()
+            val isOpen = checkIns.size % 2 == 1 && last.toLocalDate() == LocalDate.now() && last.hasBeen()
+            val timesToNow = if (isOpen) resources.getString(R.string.untilNowDescription, times) else times
             val description = if (totalTime == null) {
                 TextUtils.expandTemplate(
                     resources.getText(R.string.dayMissingCheckInDescription), date, times,
@@ -115,7 +119,7 @@ class Day(
                     resources.getText(R.string.dayDescription),
                     date,
                     totalTime.inWords(resources),
-                    times,
+                    timesToNow,
                 )
             }
             return description.toString()

@@ -20,6 +20,7 @@ private const val NO_BREAK = "\u2060"
 
 // The formats of some languages, English among them, have narrower ones around a dash and before PM
 private val ANY_SPACE = Regex("[ \u00A0\u2009\u202F]")
+private val ONLY_SPACE_BETWEEN = Regex("\\p{Nd}[ \u00A0\u2009\u202F]+\\p{Nd}")
 private val ANY_DASH = Regex("[-\u2010-\u2015\u301C\uFF5E]")
 
 /**
@@ -74,14 +75,16 @@ class PhoneClock(private val context: Context) {
     fun span(from: ZonedDateTime, to: ZonedDateTime): String {
         val start = time(from)
         val end = time(to)
-        // The later one can show the earlier time, when the clocks go back
+        val plain = "$start – $end"
+        // The later one can show the earlier time, when the clocks go back. And the format has nothing
+        // between two that are the same.
         val span = if (start == end || to.toLocalDateTime().isBefore(from.toLocalDateTime())) {
-            // The format has nothing between two that are the same
-            "$start – $end"
+            plain
         } else {
             spans.format(DateInterval(from.toLocalDateTime().inUtc(), to.toLocalDateTime().inUtc()))
         }
-        return span.inOnePiece()
+        // Welsh has 1:15 4:48 PM, which looks like two times that have nothing to do with each other
+        return (if (ONLY_SPACE_BETWEEN in span) plain else span).inOnePiece()
     }
 }
 
