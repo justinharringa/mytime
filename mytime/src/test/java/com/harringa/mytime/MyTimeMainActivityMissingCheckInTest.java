@@ -520,7 +520,9 @@ public class MyTimeMainActivityMissingCheckInTest {
             try (ActivityScenario<MyTimeMainActivity> scenario = launch(2)) {
                 screen.tagged(TestTags.CHECK_IN_LIST).scrollToRow(1, 0);
                 // Not a tap, for which the middle of the row has to be in view
-                screen.row(listed(old)).accessibilityClick();
+                // The list has the date in the order of the language
+                final String inTheList = size.startsWith("pt-rBR") ? "dd/MM/yy" : "MM/dd/yy";
+                screen.row(old.format(DateTimeFormatter.ofPattern(inTheList))).accessibilityClick();
                 readTheDialog();
                 // Not timePicker(), which knows Material's picker by its English texts
                 final Node title = screen.texts().stream()

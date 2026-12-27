@@ -108,7 +108,7 @@ public class MyTimeMainActivityPickerTest {
     @Test
     public void offersTheFourOptionsAndStartsWithNow() {
         try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
-            assertEquals(List.of("Custom", "+1 min", "Now", "−1 min"), textsOf(options(screen)));
+            assertEquals(List.of("Custom", "−1 min", "Now", "+1 min"), textsOf(options(screen)));
             assertEquals("Now", optionPicked(screen));
         }
     }
@@ -1145,7 +1145,7 @@ public class MyTimeMainActivityPickerTest {
             final float density = context.getResources().getDisplayMetrics().density;
             assertTrue(target[2] - target[0] >= 48 * density);
             assertTrue(target[3] - target[1] >= 48 * density);
-            for (String other : List.of("−1 min", "Check In")) {
+            for (String other : List.of("−1 min", "+1 min", "Check In")) {
                 assertFalse(other, ThemeTest.overlap(target, screen.button(other).touchBounds()));
             }
         }
@@ -1575,13 +1575,13 @@ public class MyTimeMainActivityPickerTest {
             list.press("Tab");
             assertTrue(list.hasFocus());
 
-            for (String option : List.of("Custom", "+1 min", "Now", "−1 min")) {
+            for (String option : List.of("Custom", "−1 min", "Now", "+1 min")) {
                 list.press("Tab");
                 assertTrue(option, screen.button(option).hasFocus());
             }
-            screen.button("−1 min").press("Enter");
-            assertEquals("−1 min", optionPicked(screen));
-            assertTrue(screen.button("−1 min").hasFocus());
+            screen.button("+1 min").press("Enter");
+            assertEquals("+1 min", optionPicked(screen));
+            assertTrue(screen.button("+1 min").hasFocus());
 
             list.press("Tab");
             assertTrue(screen.button("Check In").hasFocus());

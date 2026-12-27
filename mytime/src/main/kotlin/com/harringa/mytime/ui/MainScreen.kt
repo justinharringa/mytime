@@ -612,12 +612,12 @@ private class PickableTime(
     @param:StringRes val spoken: Int? = null,
 )
 
-// What a check-in can be for, in the order of issue #9
+// What a check-in can be for. The minute before now comes before it, and the one after comes after.
 private val PickableTimes = listOf(
     PickableTime(R.string.customTime, null),
-    PickableTime(R.string.minuteAfter, CheckInTime.FromNow(1), R.string.minuteAfterDescription),
-    PickableTime(R.string.now, CheckInTime.NOW),
     PickableTime(R.string.minuteBefore, CheckInTime.FromNow(-1), R.string.minuteBeforeDescription),
+    PickableTime(R.string.now, CheckInTime.NOW),
+    PickableTime(R.string.minuteAfter, CheckInTime.FromNow(1), R.string.minuteAfterDescription),
 )
 
 // Under the list: what the check-in is for, the time that is, and the button that saves it
