@@ -501,6 +501,27 @@ public class MyTimeMainActivityUndoTest {
         }
     }
 
+    // They left at six and see the app at twenty past
+    @Test
+    public void aShiftThroughMidnightIsEndedAtATimeThatIsSet() {
+        clock.moveToWhereItIs(LocalTime.of(6, 20));
+        final LocalDate today = LocalDate.now();
+        assertTrue(CheckIns.save(provider, today.minusDays(1).atTime(22, 0)));
+        try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
+            pickTime(screen, 6, 0);
+            assertEquals("Check In", screen.checkInAction());
+            screen.button("Still checked in").click();
+            waitUntil("both", () -> provider.getAll().size() == 4);
+            waitUntil("the button", () -> screen.checkInAction().equals("Check Out"));
+            assertEquals(LocalTime.of(6, 0), checkInTime(screen));
+            assertEquals("Not saved yet. Today would be 6h 00m.", screen.status());
+            letPass(1000);
+            screen.checkInButton().click();
+            waitUntil("the check-out", () -> provider.getAll().size() == 5);
+            assertEquals(today.atTime(6, 0), provider.getAll().get(0));
+        }
+    }
+
     // ---- The clock ----
 
     // The button saves the time that it shows

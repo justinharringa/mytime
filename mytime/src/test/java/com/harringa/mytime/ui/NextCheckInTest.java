@@ -264,6 +264,18 @@ public class NextCheckInTest {
         assertNow("00:05", Action.CHECK_IN, "OpenSinceYesterday 23:50");
     }
 
+    // They set the time at which they left. With that saved, today would have begun then.
+    @Test
+    public void whetherTheUserIsStillCheckedInIsAskedAlsoWithATimeOfTodaySet() {
+        save(YESTERDAY, "22:00");
+        assertEquals("OpenSinceYesterday 22:00", say(set(TODAY, "06:20", "06:00").getStillOpen()));
+        assertEquals("OpenSinceYesterday 22:00", say(now("06:20").getStillOpen()));
+        assertNull(set(YESTERDAY, "06:20", "23:00").getStillOpen());
+        assertNull(set(TODAY, "14:01", "06:00").getStillOpen());
+        save(TODAY, "05:00");
+        assertNull(set(TODAY, "06:20", "06:00").getStillOpen());
+    }
+
     // Began earlier than they checked in, and midnight is between. On the morning after it is what the
     // day was missing, so it is said and is no warning.
     @Test

@@ -206,11 +206,11 @@ private val SegmentGap = 2.dp
 
 // It has a button of its own, or is one to look at before the next tap
 private val NextCheckIn.lineMatters: Boolean
-    get() = saved != null || when (line) {
+    get() = saved != null || stillOpen != null || when (line) {
         is NextCheckIn.Line.WouldBe -> line.needsALook
-        is NextCheckIn.Line.OpenSinceYesterday, is NextCheckIn.Line.LaterToday -> true
+        is NextCheckIn.Line.LaterToday -> true
         is NextCheckIn.Line.CheckedInSince, is NextCheckIn.Line.CheckedOutAt, is NextCheckIn.Line.AlreadySaved,
-        NextCheckIn.Line.NotCheckedInToday, null,
+        is NextCheckIn.Line.OpenSinceYesterday, NextCheckIn.Line.NotCheckedInToday, null,
         -> false
     }
 
@@ -243,20 +243,23 @@ private fun StatusLines(
     val saved = next.saved
     val line = next.line
     val isTight = room != RoomForTheLine.ALWAYS
-    val stillCheckedIn = @Composable {
-        if (line is NextCheckIn.Line.OpenSinceYesterday) {
-            StillCheckedInButton(buttonFocus, isEnabled = { enabled }) { onStillCheckedIn(line) }
+    val stillCheckedIn: @Composable () -> Unit = {
+        next.stillOpen?.let { open ->
+            StillCheckedInButton(buttonFocus, isEnabled = { enabled }) { onStillCheckedIn(open) }
         }
     }
     val asWell = @Composable {
         if (saved != null && line is NextCheckIn.Line.LaterToday) {
             Status(line.text(today), line.text(today).toSpeak(), Look.WARNING, leftHanded, most, news = null)
         }
-        if (saved != null && line is NextCheckIn.Line.OpenSinceYesterday) {
-            Status(line.text(today), line.text(today).toSpeak(), Look.PLAIN, leftHanded, most, news = null, stillCheckedIn)
+        // Also with a time of today that is set: most likely the one at which they left
+        next.stillOpen?.takeIf { saved != null || line != it }?.let {
+            Status(it.text(today), it.text(today).toSpeak(), Look.PLAIN, leftHanded, most, news = null, stillCheckedIn)
         }
     }
-    if (!isTight) {
+    // With little room, what has a button is what has to be in view, and first of all Undo
+    val isFirst = !isTight || saved == null
+    if (isFirst) {
         asWell()
     }
     val isNew = line is NextCheckIn.Line.WouldBe || line is NextCheckIn.Line.AlreadySaved
@@ -295,8 +298,7 @@ private fun StatusLines(
             else -> null
         },
     )
-    // With little room, what the user has just done, and Undo, are what has to be in view
-    if (isTight) {
+    if (!isFirst) {
         asWell()
     }
 }

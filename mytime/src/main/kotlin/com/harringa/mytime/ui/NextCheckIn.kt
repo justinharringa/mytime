@@ -24,6 +24,7 @@ private val LONGEST_SHIFT: Duration = Duration.ofHours(16)
  * @param freeFrom when the button can be used again, if it is for now and that is taken
  * @param saved what was just saved, for the user to see and to undo, or null
  * @param line what else there is to say, or null
+ * @param stillOpen what the user may still be checked in since, to be asked, or null
  */
 class NextCheckIn private constructor(
     val pick: CheckInTime,
@@ -32,6 +33,7 @@ class NextCheckIn private constructor(
     val freeFrom: ZonedDateTime?,
     val saved: Saved?,
     val line: Line?,
+    val stillOpen: Line.OpenSinceYesterday?,
 ) {
 
     enum class Action {
@@ -121,7 +123,7 @@ class NextCheckIn private constructor(
         fun of(pick: CheckInTime, now: ZonedDateTime, checkIns: CheckInList?, justSaved: JustSaved?): NextCheckIn {
             val moment = pick.at(now)
             if (checkIns == null) {
-                return NextCheckIn(pick, moment, action = null, freeFrom = null, saved = null, line = null)
+                return NextCheckIn(pick, moment, action = null, freeFrom = null, saved = null, line = null, stillOpen = null)
             }
             val minute = now.truncatedTo(ChronoUnit.MINUTES)
             val isTaken = if (pick == CheckInTime.NOW) checkIns.nowIsTaken(minute) else checkIns.has(moment)
@@ -149,6 +151,13 @@ class NextCheckIn private constructor(
                 // With another time picked, it is about that one
                 saved = if (isForNow) justSaved?.let { checkIns.find(it, minute) } else null,
                 line,
+                // Once today has a check-in, it is too late to ask
+                stillOpen = when {
+                    line is Line.OpenSinceYesterday -> line
+                    isForNow || moment.toLocalDate() != minute.toLocalDate() -> null
+                    checkIns.on(minute.toLocalDate()).isEmpty() -> checkIns.openSinceYesterday(minute)
+                    else -> null
+                },
             )
         }
 
@@ -195,7 +204,7 @@ class NextCheckIn private constructor(
         private fun ZonedDateTime.asTheLastOf(checkIns: Int): Line =
             if (checkIns.isEven()) Line.CheckedOutAt(this) else Line.CheckedInSince(this)
 
-        private fun CheckInList.openSinceYesterday(minute: ZonedDateTime): Line? {
+        private fun CheckInList.openSinceYesterday(minute: ZonedDateTime): Line.OpenSinceYesterday? {
             // Not always 0:00: there are places where the clocks skip that in spring
             val start = minute.toLocalDate().atStartOfDay(minute.zone)
             val end = start.minusMinutes(1)

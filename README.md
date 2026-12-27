@@ -30,7 +30,7 @@ With another time than now, the line says what the day would come to ("Not saved
 
 After a check-in, it is **Now** again: the next one is most likely for that. Two check-ins cannot be saved in the same minute, so the button says **Saved** and from when the next one can be: a minute later, or two after **+1 min**. **−1 min** and **Now** are off until then.
 
-Each day is added up by itself. On the day after one that ended with you checked in, **Still checked in** saves a check-in in its last minute and one in the first of today, as long as the last check-in is no more than 16 hours ago.
+Each day is added up by itself. On the day after one that ended with you checked in, **Still checked in** saves a check-in in its last minute and one in the first of today, as long as the last check-in is no more than 16 hours ago. It is there until today has a check-in, so tap it before you save the time at which you left.
 
 On a narrow screen or with large text, the five buttons take two rows. On a phone on its side, they are beside the big button where that fits. On a low screen with large text they are in one row that scrolls, and the line is only there when it has something new to say. In a strip of a split screen there may only be room for the big button.
 
