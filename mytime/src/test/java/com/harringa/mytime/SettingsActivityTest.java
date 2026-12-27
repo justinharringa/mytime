@@ -275,7 +275,9 @@ public class SettingsActivityTest {
             final AccessibilityNodeInfoCompat forTalkBack = leftHanded().forTalkBack();
             assertTrue(forTalkBack.isCheckable());
             assertTrue(forTalkBack.isClickable());
-            assertEquals("Switch", String.valueOf(forTalkBack.getRoleDescription()));
+            assertEquals("Off", String.valueOf(forTalkBack.getStateDescription()));
+            assertTrue(leftHanded().insideForTalkBack().stream()
+                    .anyMatch(inside -> "Switch".contentEquals(String.valueOf(inside.getRoleDescription()))));
             final List<String> texts = new ArrayList<>();
             for (Node text : leftHanded().texts()) {
                 texts.add(text.text());
