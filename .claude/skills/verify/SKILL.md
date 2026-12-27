@@ -118,7 +118,7 @@ test should find from now on.
 | Changed | Also do |
 |---|---|
 | The database's tables | Every user has one already, and each test starts with a new one. Make a `myTime.db` as the released version does (its `CREATE TABLE`, its version, some rows) and open it with the new code: every check-in is there, and one more can be saved |
-| Saving, deleting or counting check-ins | Try midnight and the nights the clocks change, with `TimeZoneRule`. It moves the clock by moving the **time zone, so what is already saved moves too**: set the clock first and save then. To let time pass later, do as `setTheClockForward` in `MyTimeMainActivityUndoTest`, and not after `moveToWhereTheClocksChange` |
+| Saving, deleting or counting check-ins | Try midnight and the nights the clocks change, with `TimeZoneRule`. It moves the clock by moving the **time zone, so what is already saved moves too**: set the clock first and save then. To let time pass later, do as `setTheClockForward` in `MyTimeMainActivityUndoTest`: by 6 hours at most, or it fails at some times of the day, and not after `moveToWhereTheClocksChange`. For more, start at the later time and save the check-in in the past |
 | The same | Make it fail and make it slow, with `Databases`: the user is told. What the code does not expect has to crash, not vanish in an `async` that nobody awaits |
 | Export or import | Export, import into an **empty** database, and export again, in the same time zone and in another: the same check-ins. Into the database it came from proves nothing, because an import only adds. A file from the released version still imports. `CheckInTransferTest` has the patterns |
 | A tap, a dialog or a message | Try a double tap, and leaving the app and coming back. Turn the phone with something half typed: `setQualifiers` to the other shape, **then** `recreate()`, or the layout stays the same and hides what is lost |
@@ -133,11 +133,11 @@ The release bundle, with a key that is thrown away. Give all three variables: wi
 Gradle looks for a real upload key.
 
 ```
-(set -e; dir=$(mktemp -d); trap 'rm -r "$dir"' EXIT
+dir=$(mktemp -d) &&
 keytool -genkeypair -keystore "$dir/throwaway.jks" -storetype PKCS12 -alias ci -keyalg RSA \
-  -keysize 2048 -validity 1 -dname "CN=throwaway" -storepass throwaway -keypass throwaway
+  -keysize 2048 -validity 1 -dname "CN=throwaway" -storepass throwaway -keypass throwaway &&
 UPLOAD_KEYSTORE="$dir/throwaway.jks" UPLOAD_KEY_ALIAS=ci UPLOAD_KEY_PASSWORD=throwaway \
-  ./gradlew :mytime:bundleRelease)
+  ./gradlew :mytime:bundleRelease
 ```
 
 ## 4. Before you push
