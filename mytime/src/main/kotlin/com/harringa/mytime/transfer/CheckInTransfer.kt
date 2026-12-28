@@ -6,6 +6,7 @@ import android.database.sqlite.SQLiteException
 import android.net.Uri
 import android.util.Log
 import com.harringa.mytime.withoutMessages
+import com.harringa.mytime.repository.CheckIn
 import com.harringa.mytime.repository.CheckInContentProvider
 import com.harringa.mytime.repository.CheckInLimits
 import com.harringa.mytime.repository.SaveResult
@@ -15,7 +16,6 @@ import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
-import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -60,7 +60,7 @@ class CheckInTransfer @JvmOverloads constructor(
         // Before the document is opened, which empties it: the document may be an older
         // export the user is replacing, and must not be lost to a database that cannot be read
         val oldestFirst = try {
-            withContext(databaseDispatcher) { checkIns.getAllInstants() }.asReversed()
+            withContext(databaseDispatcher) { checkIns.getAllSaved() }.asReversed().map { CheckIn(it.moment, it.zone) }
         } catch (e: SQLiteException) {
             Log.e(TAG, "Could not read the check-ins to export", e.withoutMessages())
             return TransferOutcome.ExportNotStarted
@@ -96,7 +96,7 @@ class CheckInTransfer @JvmOverloads constructor(
     // nothing, the first part, or the older file it replaces in the meantime.
     private fun readBack(
         document: Uri,
-        written: List<Instant>,
+        written: List<CheckIn>,
         writtenFile: ByteArray,
         zone: ZoneId,
     ): TransferOutcome {
@@ -294,6 +294,12 @@ sealed interface TransferOutcome {
      * [checkIn], on the phone's clock. It is still saved.
      */
     data class CheckInNotDeleted(val checkIn: LocalDateTime) : TransferOutcome
+
+    /**
+     * Not a transfer either: the list could not read the check-ins. After an update of the app, that
+     * is also how it looks when the disk is too full for the database to get its new columns.
+     */
+    data object CheckInsNotRead : TransferOutcome
 
     /** The transfer is taking long. How it ended is still to come. */
     data class StillRunning(val export: Boolean) : TransferOutcome

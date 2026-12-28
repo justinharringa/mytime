@@ -1,5 +1,6 @@
 package com.harringa.mytime.transfer
 
+import com.harringa.mytime.repository.CheckIn
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
@@ -19,37 +20,56 @@ import java.util.Locale
 import java.util.regex.Pattern
 
 /**
- * The file an export writes and an import reads: UTF-8 text, one value per line.
+ * The file an export writes and an import reads: UTF-8 text, four values per line.
  *
  * ```
- * mytime-check-ins-v1
- * 2026-01-05T09:00-05:00
- * 2026-01-05T17:30-05:00
- * mytime-check-ins-end-2
+ * mytime-check-ins-v2,zone,day,list
+ * 2026-01-05T09:00-05:00,America/New_York,,
+ * 2026-01-05T17:30-05:00,,,
+ * mytime-check-ins-end-2,,,
  * ```
  *
- * The first line is [HEADER], which names the format and its version. The last is [END] and
- * the number of check-ins: a file without it, or with another number of them, was cut short
- * on its way and is not read as if it were whole. Every line between is one check-in as an
- * ISO-8601 date-time: the local time, to the minute (or with the seconds and
- * their fraction, for a check-in that has them), then the offset from UTC that local time had.
- * Together they are one moment, which is what the database stores, so a file read back in
- * another time zone, or after the clocks changed, gives the same check-ins.
+ * The first line is [HEADER], which names the format, its version and its columns. The last is
+ * [END] and the number of check-ins: a file without it, or with another number of them, was cut
+ * short on its way and is not read as if it were whole. Every line between is one check-in:
  *
- * A line may leave the offset out (`2026-01-05T09:00`). It is then a local time on the phone
- * that reads the file. An export never writes one.
+ * 1. Its time as an ISO-8601 date-time: the local time, to the minute (or with the seconds and
+ *    their fraction, for a check-in that has them), then the offset from UTC that local time had.
+ *    Together they are one moment, so a file read back in another time zone, or after the clocks
+ *    changed, gives the same check-ins. It is the local time where the check-in was made, if that
+ *    is known, and where the export was made if not.
+ * 2. The ID of the time zone it was made in, or nothing if that is not known. The offset does not
+ *    say which one it was: several have the same.
+ * 3. For shifts through midnight: the day it counts for, or nothing where that is the date of its
+ *    local time. This version writes none.
+ * 4. For separate lists: the name of the list it is in, or nothing for the one that is open when
+ *    the file is read. This version writes none.
  *
- * A later version that adds columns or changes a value's meaning takes the next number
- * (`mytime-check-ins-v2,note`); this one then tells the user to update rather than guess.
+ * A file with a day or a list in it comes from a later version, which knows what to do with them.
+ * This one refuses it ([CsvProblem.NewerValue]) rather than read it as something else. So a later
+ * version can start to use those columns, and files without them can still be read by this one. One that
+ * adds columns or changes a value's meaning takes the next number (`mytime-check-ins-v3,note`).
+ *
+ * A line may leave the offset out (`2026-01-05T09:00`). It is then a local time in the zone on the
+ * line, or on the phone that reads the file if there is none. An export never writes one.
+ *
+ * A value may be in double quotes, as RFC 4180 has it. No value has a line end in it. Empty values
+ * at the end of a line may be missing, with their commas: Excel leaves them out further down a file.
+ *
+ * Version 1, of the app up to 1.5, has only the time on each line, and is read as well. Its
+ * check-ins have no zone.
  */
 object CheckInCsv {
 
-    const val HEADER = "mytime-check-ins-v1"
+    const val HEADER = "mytime-check-ins-v2,zone,day,list"
+
+    /** The first line of a file of version 1. */
+    const val HEADER_V1 = "mytime-check-ins-v1"
 
     /**
      * What the last line starts with. The number of check-ins in the file follows it, in the
-     * same value: a second column would make a spreadsheet that saves the file add an empty
-     * one to every other line.
+     * same value, and then as many empty values as a check-in has columns after its time: a
+     * spreadsheet that saves the file would add them.
      */
     const val END = "mytime-check-ins-end-"
 
@@ -71,7 +91,7 @@ object CheckInCsv {
      */
     const val MAX_CHECK_INS_ON_ONE_DAY = 5_000
 
-    /** The longest line [read] takes in. A check-in is at most 38 characters. */
+    /** The longest line [read] takes in. A check-in that this version writes has fewer than 200. */
     const val MAX_LINE_LENGTH = 1_000
 
     // What a spreadsheet expects of a .csv file (RFC 4180)
@@ -79,7 +99,12 @@ object CheckInCsv {
 
     private const val BYTE_ORDER_MARK = "\uFEFF"
 
-    // The header of version 2 on, which may be the first of several columns
+    private val COLUMNS = HEADER.split(',')
+
+    // What follows the count in the last line
+    private val NO_MORE_VALUES = ",".repeat(COLUMNS.size - 1)
+
+    // The header of any version, which may be the first of several columns
     private val LATER_HEADER = Regex("mytime-check-ins-v([1-9][0-9]{0,8})")
 
     private val END_LINE = Regex(Regex.escape(END) + "([0-9]{1,9})")
@@ -87,11 +112,20 @@ object CheckInCsv {
     // A check-in as an export writes it (OffsetDateTime.toString): what a cut can leave the
     // start of. A month, day and time that a clock shows; seconds, if any, with 3, 6 or 9
     // digits of their fraction; an offset of hours and minutes, and seconds if it has them.
-    private val WRITTEN_CHECK_IN: Pattern = Pattern.compile(
+    private const val WRITTEN_TIME =
         "[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]" +
             "(:[0-5][0-9](\\.[0-9]{3}|\\.[0-9]{6}|\\.[0-9]{9})?)?" +
-            "(Z|[+-][0-9]{2}:[0-9]{2}(:[0-9]{2})?)",
-    )
+            "(Z|[+-][0-9]{2}:[0-9]{2}(:[0-9]{2})?)"
+
+    // What a zone's ID can be, as ZoneId has it: also one of a fixed offset. Not a day or a time, which
+    // would be here on a line that has lost a comma. The longest has 32. Without a limit, an import
+    // could take one that makes the line too long to be read again after the next export.
+    private const val ZONE_ID = "[A-Za-z+-][A-Za-z0-9~/._+:-]{0,99}"
+
+    private val WRITTEN_CHECK_IN: Pattern = Pattern.compile("$WRITTEN_TIME,($ZONE_ID)?,,")
+    private val WRITTEN_CHECK_IN_V1: Pattern = Pattern.compile(WRITTEN_TIME)
+
+    private val ZONE_ID_ONLY = Regex(ZONE_ID)
 
     // The moments a file may hold: those any time zone writes with a four-digit year, as a
     // spreadsheet expects. A day in from year 1 and from year 9999, since an offset is up to
@@ -111,38 +145,44 @@ object CheckInCsv {
         .withChronology(IsoChronology.INSTANCE)
 
     /**
-     * Writes [checkIns] to [output], in the order given, each as its local time in [zone] and
-     * the offset [zone] had then. Does not close [output].
+     * Writes [checkIns] to [output], in the order given. [zone] is for the local time of those
+     * without a zone, or with one that this phone does not know. Does not close [output].
      */
     @JvmStatic
     @Throws(IOException::class)
-    fun write(checkIns: List<Instant>, zone: ZoneId, output: OutputStream) {
+    fun write(checkIns: List<CheckIn>, zone: ZoneId, output: OutputStream) {
         val writer = output.bufferedWriter(Charsets.UTF_8)
         writer.append(HEADER).append(LINE_END)
         for (checkIn in checkIns) {
             writer.append(format(checkIn, zone)).append(LINE_END)
         }
-        writer.append(END).append(checkIns.size.toString()).append(LINE_END)
+        writer.append(END).append(checkIns.size.toString()).append(NO_MORE_VALUES).append(LINE_END)
         writer.flush()
     }
 
-    /** One check-in as a line of the file. Seconds that are zero are left out. */
+    /** One check-in as a line of the file, see [write]. */
     @JvmStatic
-    fun format(checkIn: Instant, zone: ZoneId): String =
-        checkIn.atZone(zone).toOffsetDateTime().toString()
+    fun format(checkIn: CheckIn, zone: ZoneId): String =
+        time(checkIn.moment, checkIn.knownZone() ?: zone) + "," + checkIn.zone.orEmpty() + ",,"
+
+    /** The first value of that line. Seconds that are zero are left out. */
+    @JvmStatic
+    fun time(moment: Instant, zone: ZoneId): String = moment.atZone(zone).toOffsetDateTime().toString()
 
     /**
      * Reads the whole of [input]: either every check-in in it, in the file's order, or the
      * first thing that is wrong with it. Never some of a file. Does not close [input].
      *
-     * A line without an offset is a local time in [zone].
+     * A line with neither an offset nor a time zone is a local time in [zone], and the days of
+     * [MAX_CHECK_INS_ON_ONE_DAY] are the days there.
      *
      * An export ends every line it writes. A file that stops in a line after the first, with
      * no line end after it, is [CsvProblem.CutShort] (after the line before it) if that line
      * is not a check-in or the right count but could be the start of a line an export writes
      * there ([isStartOfWrittenLine]): that is how a cut export looks, and why it is wrong.
-     * Any other line that is wrong is named itself, line end or not. (What is left of a cut
-     * check-in may still read as a local time; then the file is CutShort after that line.)
+     * Any other line that is wrong is named itself, line end or not. (In version 1,
+     * what is left of a cut check-in may still read as a local time; then the file is CutShort after
+     * that line.)
      *
      * Reads no further than the first problem, and keeps no more than [MAX_CHECK_INS]
      * check-ins and one line of [MAX_LINE_LENGTH] characters, whatever the size of the file.
@@ -152,9 +192,9 @@ object CheckInCsv {
     fun read(input: InputStream, zone: ZoneId): CsvContents {
         // Bytes that are not UTF-8 become U+FFFD, which is in neither the header nor a time
         val lines = Lines(input.bufferedReader(Charsets.UTF_8))
-        val checkIns = ArrayList<Instant>()
+        val checkIns = ArrayList<CheckIn>()
         val onEachDay = HashMap<LocalDate, Int>()
-        var headerRead = false
+        var format: Format? = null
         var endRead = false
         var lastLineWithText = 0
         while (true) {
@@ -164,13 +204,16 @@ object CheckInCsv {
             if (text != null && text.isEmpty()) {
                 continue
             }
+            // And an empty row of a spreadsheet is a line of commas
+            if (format == Format.V2 && text != null && values(text)?.all(String::isEmpty) == true) {
+                continue
+            }
             val lineBefore = lastLineWithText
             lastLineWithText = line.number
-            if (!headerRead) {
-                when {
-                    text == null -> return CsvProblem.NotAnExport(line.number)
-                    text.unquoted() == HEADER -> headerRead = true
-                    else -> return laterFormat(text) ?: CsvProblem.NotAnExport(line.number)
+            if (format == null) {
+                format = text?.let(::formatOf)
+                if (format == null) {
+                    return text?.let(::laterFormat) ?: CsvProblem.NotAnExport(line.number)
                 }
                 continue
             }
@@ -180,10 +223,11 @@ object CheckInCsv {
             if (text == null) {
                 return CsvProblem.LineTooLong(line.number)
             }
-            val count = END_LINE.matchEntire(text.unquoted())?.groupValues?.get(1)?.toInt()
+            val values = format.valuesOf(text, line.isCut)
+            val count = values?.let(::countOf)
             if (count != null) {
                 if (count != checkIns.size) {
-                    return if (line.isCut && isStartOfWrittenLine(text, checkIns.size)) {
+                    return if (line.isCut && format.isStartOfWrittenLine(text, checkIns.size)) {
                         CsvProblem.CutShort(lineBefore)
                     } else {
                         CsvProblem.WrongCount(line.number, said = count, found = checkIns.size)
@@ -192,66 +236,153 @@ object CheckInCsv {
                 endRead = true
                 continue
             }
-            val checkIn = parse(text.unquoted(), zone)
-                ?: return if (line.isCut && isStartOfWrittenLine(text, checkIns.size)) {
+            val checkIn = values?.let { checkInOf(it, zone) }
+                ?: return if (line.isCut && format.isStartOfWrittenLine(text, checkIns.size)) {
                     CsvProblem.CutShort(lineBefore)
                 } else {
-                    CsvProblem.NotACheckIn(line.number, text)
+                    CsvProblem.NotACheckIn(line.number, text, withZone = format == Format.V2)
                 }
+            if (values.isFromALaterVersion()) {
+                return CsvProblem.NewerValue(line.number)
+            }
             if (checkIns.size == MAX_CHECK_INS) {
                 return CsvProblem.TooManyCheckIns
             }
-            val day = checkIn.atZone(zone).toLocalDate()
+            val day = checkIn.moment.atZone(zone).toLocalDate()
             if (onEachDay.merge(day, 1, Int::plus)!! > MAX_CHECK_INS_ON_ONE_DAY) {
                 return CsvProblem.TooManyOnOneDay(line.number, day)
             }
             checkIns += checkIn
         }
         return when {
-            !headerRead -> CsvProblem.Empty
+            format == null -> CsvProblem.Empty
             !endRead -> CsvProblem.CutShort(lastLineWithText)
             else -> CsvContents.CheckIns(checkIns)
         }
     }
 
-    /**
-     * Whether [text], the last of a file with no line end after it, is the start of a line,
-     * but not the whole of it, that an export writes after [checkIns] check-ins: a check-in,
-     * or the end line with that count. An export writes no quotes and no spaces, so a closing
-     * quote, or anything an export does not write, says that the line is not a cut one.
-     */
-    private fun isStartOfWrittenLine(text: String, checkIns: Int): Boolean {
-        val endLine = END + checkIns
-        if (text.length < endLine.length && endLine.startsWith(text)) {
-            return true
+    private enum class Format(private val writtenCheckIn: Pattern, private val afterTheCount: String) {
+        V1(WRITTEN_CHECK_IN_V1, ""),
+        V2(WRITTEN_CHECK_IN, NO_MORE_VALUES),
+        ;
+
+        /**
+         * The values on a line, one for each column, or null if it is not such a line. Of a line
+         * that has its line end, the last ones may be missing: they are empty. Without one
+         * ([isCut]), nobody can tell whether they were.
+         */
+        fun valuesOf(text: String, isCut: Boolean): List<String>? = when (this) {
+            V1 -> listOf(text.unquoted())
+            V2 -> values(text)
+                ?.let { if (isCut) it else it + List(maxOf(0, COLUMNS.size - it.size)) { "" } }
+                ?.takeIf { it.size == COLUMNS.size }
         }
-        // Did not match, but more text could have made it
-        val checkIn = WRITTEN_CHECK_IN.matcher(text)
-        return !checkIn.matches() && checkIn.hitEnd()
+
+        /**
+         * Whether [text], the last of a file with no line end after it, is the start of a line,
+         * but not the whole of it, that an export writes after [checkIns] check-ins: a check-in,
+         * or the end line with that count. An export writes no quotes and no spaces, so a closing
+         * quote, or anything an export does not write, says that the line is not a cut one.
+         */
+        fun isStartOfWrittenLine(text: String, checkIns: Int): Boolean {
+            val endLine = END + checkIns + afterTheCount
+            if (text.length < endLine.length && endLine.startsWith(text)) {
+                return true
+            }
+            // Did not match, but more text could have made it
+            val checkIn = writtenCheckIn.matcher(text)
+            return !checkIn.matches() && checkIn.hitEnd()
+        }
     }
+
+    private fun formatOf(firstLine: String): Format? = when {
+        firstLine.unquoted() == HEADER_V1 -> Format.V1
+        values(firstLine) == COLUMNS -> Format.V2
+        else -> null
+    }
+
+    // The number of check-ins, if these are the values of the last line
+    private fun countOf(values: List<String>): Int? =
+        END_LINE.matchEntire(values.first())?.takeIf { values.drop(1).all(String::isEmpty) }
+            ?.groupValues?.get(1)?.toInt()
+
+    // Null if these are not the values of a check-in, of this version or a later one
+    private fun checkInOf(values: List<String>, zone: ZoneId): CheckIn? {
+        val zoneId = values.getOrElse(1) { "" }
+        if (zoneId.isNotEmpty() && !ZONE_ID_ONLY.matches(zoneId)) {
+            return null
+        }
+        // Without an offset, a time in a zone that this phone does not know could be any moment
+        return parse(values.first(), if (zoneId.isEmpty()) zone else CheckIn.zoneOrNull(zoneId))
+            ?.let { CheckIn(it, zoneId.ifEmpty { null }) }
+    }
+
+    // A day, or a list
+    private fun List<String>.isFromALaterVersion() = drop(2).any(String::isNotEmpty)
 
     private fun laterFormat(firstLine: String): CsvProblem.NewerFormat? {
-        val firstColumn = firstLine.substringBefore(',').trim().unquoted()
+        // A spreadsheet may have put the whole line in quotes
+        val firstColumn = values(firstLine)?.first() ?: return null
         val version = LATER_HEADER.matchEntire(firstColumn)?.groupValues?.get(1)
-        return version?.takeIf { it != "1" }?.let(CsvProblem::NewerFormat)
+        return version?.takeIf { it.toInt() > 2 }?.let(CsvProblem::NewerFormat)
     }
 
-    private fun parse(value: String, zone: ZoneId): Instant? = try {
+    private fun parse(value: String, zone: ZoneId?): Instant? = try {
         val parsed = DATE_TIME.parse(value)
         val checkIn = if (parsed.isSupported(ChronoField.OFFSET_SECONDS)) {
             OffsetDateTime.from(parsed).toInstant()
         } else {
             // A time the clocks skip in this zone is moved on by what they skipped, as it is
             // for a check-in made in the app
-            LocalDateTime.from(parsed).atZone(zone).toInstant()
+            zone?.let { LocalDateTime.from(parsed).atZone(it).toInstant() }
         }
-        checkIn.takeIf { it in EARLIEST..LATEST }
+        checkIn?.takeIf { it in EARLIEST..LATEST }
     } catch (e: DateTimeException) {
         null
     }
 
-    // A spreadsheet may put a value in double quotes. None of this format's values needs them,
-    // so there is nothing to unescape inside.
+    /**
+     * The values of a line, or null if its quotes are not in order. A spreadsheet that has another
+     * character than a comma between its columns takes the line for one value, and may put
+     * quotes around the whole of it.
+     */
+    private fun values(line: String): List<String>? {
+        val values = valuesBetweenCommas(line)
+        return if (values?.size == 1) valuesBetweenCommas(values.single()) else values
+    }
+
+    private fun valuesBetweenCommas(line: String): List<String>? {
+        val values = ArrayList<String>()
+        var rest = line.trim()
+        while (true) {
+            val value: String
+            if (rest.startsWith('"')) {
+                val quoted = QUOTED.matchAt(rest, 0) ?: return null
+                value = quoted.groupValues[1].replace("\"\"", "\"").trim()
+                rest = rest.substring(quoted.value.length).trimStart()
+                if (rest.isNotEmpty() && !rest.startsWith(',')) {
+                    return null
+                }
+            } else {
+                value = rest.substringBefore(',').trim()
+                if ('"' in value) {
+                    return null
+                }
+                rest = rest.removePrefix(rest.substringBefore(','))
+            }
+            values += value
+            if (rest.isEmpty()) {
+                return values
+            }
+            rest = rest.substring(1).trimStart()
+        }
+    }
+
+    // In quotes, where two of them are one that belongs to the value
+    private val QUOTED = Regex("\"((?:[^\"]|\"\")*+)\"")
+
+    // In version 1. None of its values needs the quotes that a spreadsheet may put around them, so
+    // there is nothing to unescape inside.
     private fun String.unquoted(): String =
         if (length >= 2 && startsWith('"') && endsWith('"')) substring(1, length - 1) else this
 
@@ -299,7 +430,7 @@ object CheckInCsv {
 sealed interface CsvContents {
 
     /** The file is an export, with these check-ins in it (possibly none). */
-    data class CheckIns(val checkIns: List<Instant>) : CsvContents
+    data class CheckIns(val checkIns: List<CheckIn>) : CsvContents
 }
 
 /** Why a file cannot be imported. Lines are numbered from 1, as a text editor numbers them. */
@@ -308,14 +439,25 @@ sealed interface CsvProblem : CsvContents {
     /** Nothing in the file but, at most, blank lines. */
     data object Empty : CsvProblem
 
-    /** The first line with text on it, [line], is not [CheckInCsv.HEADER]. */
+    /** The first line with text on it, [line], is not [CheckInCsv.HEADER], or that of an older version. */
     data class NotAnExport(val line: Int) : CsvProblem
 
     /** The header names format version [version], which is later than this app knows. */
     data class NewerFormat(val version: String) : CsvProblem
 
-    /** [line] reads [text], which is not a check-in. */
-    data class NotACheckIn(val line: Int, val text: String) : CsvProblem
+    /**
+     * [line] reads [text], which is not a check-in.
+     *
+     * @param withZone whether the lines of this file have more on them than a time
+     */
+    data class NotACheckIn @JvmOverloads constructor(
+        val line: Int,
+        val text: String,
+        val withZone: Boolean = false,
+    ) : CsvProblem
+
+    /** [line] has a day or a list on it, which this version of the app does not know what to do with. */
+    data class NewerValue(val line: Int) : CsvProblem
 
     /** [line] is longer than [CheckInCsv.MAX_LINE_LENGTH]. */
     data class LineTooLong(val line: Int) : CsvProblem

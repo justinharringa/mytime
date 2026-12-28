@@ -5,10 +5,12 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.util.Log
 import androidx.core.database.sqlite.transaction
+import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
+import java.time.ZonedDateTime
 import java.util.TreeSet
 
 /**
@@ -24,28 +26,86 @@ class CheckInContentProvider private constructor(context: Context) {
         get() = databaseHelper.writableDatabase
 
     /**
-     * Saves [checkIn], unless its minute already has one. Returns whether it was saved.
+     * Saves a check-in for each of [moments], which are on the phone's clock, or none of them if one
+     * is a duplicate of one that is saved, as [saveCheckIns] has it: then it returns null. They
+     * belong together, and one of them without the others would turn checking in into checking out for
+     * the rest of the day.
      *
-     * The moment, not what the clock shows then: when the clocks go back, that is the same for
-     * two moments, an hour apart.
+     * What is saved is the moment, not what the clock shows then: when the clocks go back, that is
+     * the same for two moments, an hour apart. With it goes the time zone, see [zoneFor].
+     *
+     * @param now what time it is for the user, on the phone's clock: that of the check-in, if it is
+     * for now
      */
-    fun saveCheckIn(checkIn: Instant): Boolean {
-        Log.d(TAG, "saveCheckIn()")
-        return saveAllNew(listOf(checkIn)) != null
+    fun saveAllNew(moments: List<ZonedDateTime>, now: ZonedDateTime): List<SavedCheckIn>? = database.transaction {
+        val savedBefore = TreeSet(savedMillis())
+        if (moments.any { savedBefore.hasOneInTheMinuteOf(it.toInstant().toEpochMilli()) }) {
+            Log.d(TAG, "Not saving ${moments.size}: a duplicate")
+            null
+        } else {
+            moments.map { insert(CheckIn(it.toInstant(), zoneFor(it, now))) }
+        }
     }
 
     /**
-     * Saves [checkIns], or none of them if one is a duplicate of one that is saved, as
-     * [saveCheckIns] has it: then it returns null. They belong together, and one of them without the
-     * others would turn checking in into checking out for the rest of the day.
+     * The zone to save with a check-in at [moment]: the phone's, but not for a time that is added
+     * later, once its day is over. The user may have travelled since, and nothing on the screen
+     * asks where they were. So it is where the check-in that it belongs with was made, or not known
+     * if that is not: see [belongsWith].
      */
-    fun saveAllNew(checkIns: List<Instant>): List<SavedCheckIn>? = database.transaction {
-        val savedBefore = TreeSet(savedMillis())
-        if (checkIns.any { savedBefore.hasOneInTheMinuteOf(it.toEpochMilli()) }) {
-            Log.d(TAG, "Not saving ${checkIns.size}: a duplicate")
-            null
-        } else {
-            checkIns.map { insert(it.toEpochMilli()) }
+    private fun SQLiteDatabase.zoneFor(moment: ZonedDateTime, now: ZonedDateTime): String? {
+        val other = belongsWith(moment, now) ?: return moment.zone.id
+        val there = other.knownZone() ?: moment.zone
+        // Over there, or here. Until then the user may have landed since, and mean a time of here.
+        val isOver = moment.dayIn(there).isBefore(now.dayIn(there)) || moment.toLocalDate().isBefore(now.toLocalDate())
+        return if (isOver) other.zone else moment.zone.id
+    }
+
+    /**
+     * The check-in whose zone one at [moment] has, or null if there is none:
+     *
+     * - The one before it, if that is still open: this one checks out of it, also after midnight. It is
+     *   open as the list has it, which counts each day by itself.
+     * - Or else the next one of the day: this one checks in to it.
+     * - Or else, for a day that is over here, the last one of that day.
+     *
+     * A day is one on the clock where the other check-in was made. Nine to six in Tokyo is from one
+     * evening to the next morning in New York, and still one day.
+     */
+    private fun SQLiteDatabase.belongsWith(moment: ZonedDateTime, now: ZonedDateTime): CheckIn? {
+        fun CheckIn.isOnTheDayOf(other: Instant): Boolean {
+            val there = knownZone() ?: moment.zone
+            return this.moment.atZone(there).toLocalDate() == other.atZone(there).toLocalDate()
+        }
+        val (before, after) = checkInsAround(moment.toInstant()).partition { it.moment <= moment.toInstant() }
+        val last = before.lastOrNull()
+        val next = after.firstOrNull()
+        return when {
+            last != null && before.count { last.isOnTheDayOf(it.moment) } % 2 == 1 &&
+                Duration.between(last.moment, moment) <= LONGEST_SHIFT -> last
+            next != null && next.isOnTheDayOf(moment.toInstant()) -> next
+            last != null && last.isOnTheDayOf(moment.toInstant()) &&
+                moment.toLocalDate().isBefore(now.toLocalDate()) -> last
+            else -> null
+        }
+    }
+
+    private fun ZonedDateTime.dayIn(zone: ZoneId): LocalDate = withZoneSameInstant(zone).toLocalDate()
+
+    // Earliest first, and all that are on the same day as [moment] in any zone: a day has 25 hours
+    // at most
+    private fun SQLiteDatabase.checkInsAround(moment: Instant): List<CheckIn> = query(
+        DatabaseHelper.CHECKIN_TABLE,
+        arrayOf(DatabaseHelper.CHECKIN_DATETIME, DatabaseHelper.CHECKIN_ZONE),
+        "${DatabaseHelper.CHECKIN_DATETIME} BETWEEN ? AND ?",
+        arrayOf(moment.minus(A_DAY_OR_MORE), moment.plus(A_DAY_OR_MORE)).map { it.toEpochMilli().toString() }.toTypedArray(),
+        null,
+        null,
+        "${DatabaseHelper.CHECKIN_DATETIME}, ${DatabaseHelper.CHECKIN_ID}",
+    ).use { cursor ->
+        List(cursor.count) {
+            cursor.moveToNext()
+            CheckIn(Instant.ofEpochMilli(cursor.getLong(0)), cursor.getString(1))
         }
     }
 
@@ -59,26 +119,28 @@ class CheckInContentProvider private constructor(context: Context) {
      * and what was in the database it came from is to come back as it was. Before the app had
      * this rule, a second tap in the same minute was saved too, as the very same moment.
      *
+     * Each is saved with the zone that it has, or without one. A duplicate does not change the one
+     * that is saved, also if only the duplicate has a zone.
+     *
      * All in one transaction. If anything fails, this throws and none of them is saved.
      */
-    fun saveCheckIns(checkIns: List<Instant>): Int =
+    fun saveCheckIns(checkIns: List<CheckIn>): Int =
         (save(checkIns, limits = null) as SaveResult.Saved).count
 
     /**
      * As [saveCheckIns], unless that would leave more check-ins saved than [limits] allow:
      * then it saves none of them, and returns which limit it was.
      */
-    fun saveCheckIns(checkIns: List<Instant>, limits: CheckInLimits): SaveResult =
+    fun saveCheckIns(checkIns: List<CheckIn>, limits: CheckInLimits): SaveResult =
         save(checkIns, limits)
 
-    private fun save(checkIns: List<Instant>, limits: CheckInLimits?): SaveResult =
+    private fun save(checkIns: List<CheckIn>, limits: CheckInLimits?): SaveResult =
         database.transaction {
             // Read once: a query per check-in would read the whole table (it has no index) for
             // each line of an imported file
             val saved = savedMillis()
             val savedBefore = TreeSet(saved)
-            val toSave = checkIns.map { it.toEpochMilli() }
-                .filterNot { savedBefore.hasOneInTheMinuteOf(it) }
+            val toSave = checkIns.filterNot { savedBefore.hasOneInTheMinuteOf(it.moment.toEpochMilli()) }
             // Nothing to save is never too much, whatever is saved already
             if (limits != null && toSave.isNotEmpty()) {
                 // Rows, not savedBefore.size: two saved at the same moment are one there
@@ -86,7 +148,7 @@ class CheckInContentProvider private constructor(context: Context) {
                     Log.d(TAG, "Not saving ${toSave.size} on top of ${saved.size}: over ${limits.inAll}")
                     return@transaction SaveResult.TooManyInAll
                 }
-                val fullDay = firstDayOver(limits.onOneDay, saved, toSave)
+                val fullDay = firstDayOver(limits.onOneDay, saved, toSave.map { it.moment.toEpochMilli() })
                 if (fullDay != null) {
                     Log.d(TAG, "Not saving ${toSave.size}: over ${limits.onOneDay} on $fullDay")
                     return@transaction SaveResult.TooManyOnOneDay(fullDay)
@@ -97,12 +159,14 @@ class CheckInContentProvider private constructor(context: Context) {
             SaveResult.Saved(toSave.size)
         }
 
-    private fun SQLiteDatabase.insert(millis: Long): SavedCheckIn {
+    private fun SQLiteDatabase.insert(checkIn: CheckIn): SavedCheckIn {
+        val millis = checkIn.moment.toEpochMilli()
         val contentValues = ContentValues()
         contentValues.put(DatabaseHelper.CHECKIN_DATETIME, millis)
+        contentValues.put(DatabaseHelper.CHECKIN_ZONE, checkIn.zone)
         // insert() would only log a failure and carry on
         val id = insertOrThrow(DatabaseHelper.CHECKIN_TABLE, null, contentValues)
-        return SavedCheckIn(id, Instant.ofEpochMilli(millis))
+        return SavedCheckIn(id, Instant.ofEpochMilli(millis), checkIn.zone)
     }
 
     // The first day, as the phone's time zone divides the days, that would have more than
@@ -192,7 +256,7 @@ class CheckInContentProvider private constructor(context: Context) {
         Log.d(TAG, "getAllSaved()")
         return database.query(
             DatabaseHelper.CHECKIN_TABLE,
-            arrayOf(DatabaseHelper.CHECKIN_ID, DatabaseHelper.CHECKIN_DATETIME),
+            arrayOf(DatabaseHelper.CHECKIN_ID, DatabaseHelper.CHECKIN_DATETIME, DatabaseHelper.CHECKIN_ZONE),
             null,
             null,
             null,
@@ -201,9 +265,11 @@ class CheckInContentProvider private constructor(context: Context) {
         ).use { cursor ->
             val id = cursor.getColumnIndexOrThrow(DatabaseHelper.CHECKIN_ID)
             val dateTime = cursor.getColumnIndexOrThrow(DatabaseHelper.CHECKIN_DATETIME)
+            val zone = cursor.getColumnIndexOrThrow(DatabaseHelper.CHECKIN_ZONE)
             val saved = ArrayList<SavedCheckIn>(cursor.count)
             while (cursor.moveToNext()) {
-                saved.add(SavedCheckIn(cursor.getLong(id), Instant.ofEpochMilli(cursor.getLong(dateTime))))
+                val moment = Instant.ofEpochMilli(cursor.getLong(dateTime))
+                saved.add(SavedCheckIn(cursor.getLong(id), moment, cursor.getString(zone)))
             }
             saved
         }
@@ -212,6 +278,10 @@ class CheckInContentProvider private constructor(context: Context) {
     companion object {
         private const val TAG = "CheckInContentProvider"
         private const val ONE_MINUTE_IN_MILLIS = 60_000L
+        private val A_DAY_OR_MORE = Duration.ofHours(48)
+
+        // As the question whether the user is still checked in has it
+        private val LONGEST_SHIFT = Duration.ofHours(16)
 
         // ResetCheckInContentProviderRule clears this field by name between tests.
         private var instance: CheckInContentProvider? = null
@@ -227,10 +297,10 @@ class CheckInContentProvider private constructor(context: Context) {
 }
 
 /**
- * A saved check-in: the [id] of its row, which is its alone for good, and the [moment] it was
- * made. Two check-ins can have the same moment, but never the same row.
+ * A saved check-in: the [id] of its row, which is its alone for good, and the [moment] and the
+ * [zone] that a [CheckIn] has. Two check-ins can have the same moment, but never the same row.
  */
-data class SavedCheckIn(val id: Long, val moment: Instant)
+data class SavedCheckIn(val id: Long, val moment: Instant, val zone: String?)
 
 /**
  * The most check-ins an import may leave saved: [inAll], and [onOneDay] for any one day as the

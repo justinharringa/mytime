@@ -61,26 +61,43 @@ Press and hold a day in the list. (A tap on a day that is not missing a check-in
 
 **Export check-ins** in the menu writes every check-in to a file, in a place and under a name you choose in Android's file picker (it suggests `mytime-2026-01-05.csv`, with the day's date). **Import check-ins** reads such a file back. Both go through the Storage Access Framework, so the app asks for no storage permission and only ever sees the one file you pick.
 
-The file is UTF-8 text: a first line that names the format and its version, then one check-in per line, oldest first, as an ISO-8601 date-time with its offset from UTC, then a last line with the number of check-ins. Every line is one value, so a spreadsheet opens the file as one column.
+The file is UTF-8 text: a first line that names the format and its version, then one check-in per line, oldest first, then a last line with the number of check-ins. Each line has four values, with commas between them, so a spreadsheet that goes by commas opens the file as four columns.
 
 ```
-mytime-check-ins-v1
-2026-01-05T09:00-05:00
-2026-01-05T17:30-05:00
-mytime-check-ins-end-2
+mytime-check-ins-v2,zone,day,list
+2026-01-05T09:00-05:00,America/New_York,,
+2026-01-05T17:30-05:00,America/New_York,,
+mytime-check-ins-end-2,,,
 ```
 
-- Each check-in is the local time where the export was made, followed by the offset from UTC that time had there. Together they are one moment, which is what the app stores. So a file imported on a phone in another time zone, or after the clocks changed, gives the same check-ins, and the two 01:30s of the night the clocks go back stay two. A check-in saved with seconds by an old version of the app keeps them (`2026-01-05T09:00:30-05:00`).
-- A check-in without an offset (`2026-01-05T09:00`), as in a file written by hand, is read as a local time on the phone that imports it. An export never writes one.
+- First is the time, as an ISO-8601 date-time: the local time where the check-in was made, followed by the offset from UTC that time had there. Together they are one moment. So a file imported on a phone in another time zone, or after the clocks changed, gives the same check-ins, and the two 01:30s of the night the clocks go back stay two. A check-in saved with seconds by an old version of the app keeps them (`2026-01-05T09:00:30-05:00`).
+- A check-in without an offset (`2026-01-05T09:00`), as in a file written by hand, is read as a local time on the phone that imports it. An export never writes one. With a time zone beside it, it is a local time there.
+- Second is the ID of the time zone that the check-in was made in. It is empty if that is not known, as for a check-in from before the app saved it (1.5 and older): the time is then the one where the export was made. A zone that the phone does not know is kept as it is. An import never makes up a zone from the offset, which several zones share, and does not add one to a check-in that is saved already.
+- `day` and `list` are for later versions, for shifts through midnight ([#115](https://github.com/justinharringa/mytime/issues/115)) and separate lists ([#116](https://github.com/justinharringa/mytime/issues/116)). An export of this version leaves them empty, and an import refuses a file that has something in them with "update the app", rather than read it as something else. The empty values at the end of a line may be missing with their commas, as Excel leaves them out further down a file that it saves; but not on a line without a line end, which may have lost more.
+- A file of version 1, which 1.5 and older write, has only the time on each line, and is imported as before. Those versions answer a file of version 2 with "update the app".
 - The last line is how an import knows it has the whole file. A file without it, or with another number of check-ins than it says, was cut short on the way (an upload that stopped, a copy that ran out of space) and is not imported. An export ends every line it writes, so a file that stops in the middle of a line, with what is left of it the start of a check-in or of the last line as an export writes them, is reported as cut short, not as a wrong line.
 - An import only adds. It never changes or removes a check-in. It skips a check-in in a minute that already has a saved one (the same rule as for the big button), so importing a file twice adds nothing. A check-in that was deleted in the app after the export is not saved any more, so the file brings it back, unless its minute has another check-in by then: export again after deleting, if the file is to stay a true copy. The message afterwards says how many were added and how many were skipped because they were saved already, or that nothing was added when all of them were.
 - The lines of one file are not held against each other. Before the app had that rule, a second tap in the same minute was saved too, and a database from then has such pairs: they come back as they were. A file that has a line twice therefore gets it imported twice.
 - The whole file is checked before anything is saved. If any line is wrong, nothing is imported and the message names the line, or says where the file stops if it was cut short.
-- Also read: a byte order mark, Windows, Unix or old Mac line endings, blank lines, spaces around a value, a value in double quotes, and seconds that are zero. Not read: anything else on a line, such as a second column, a time zone by name, or a date written another way; and anything after the last line, such as a second export.
+- Also read: a byte order mark, Windows, Unix or old Mac line endings, blank lines (and those with commas only, below the first line of version 2), spaces around a value, a value in double quotes, and seconds that are zero. Not read: anything else on a line, such as another column or a date written another way; and anything after the last line, such as a second export.
 - An export reads its file back the way an import would, and only reports success if that gives every check-in it wrote. Otherwise it says the file is not one to rely on, and why. A cloud drive may still be uploading the file at that moment, or give back the older one it replaces; the message then says so. If the app is stopped before the user has seen how an export went, it says that the next time it opens.
 - A file may hold up to 100,000 check-ins, and an import does not take the app past that many in all, so an export of what was imported is never too large to import. It may hold up to 5,000 for one day, and an import does not leave a day with more than that either, counting what is saved for the day already: the list shows a day in one row, and check-ins are deleted from that row, one at a time.
 
-The format is `CheckInCsv` in `mytime/src/main/kotlin/com/harringa/mytime/transfer/`. A change to what a line means takes the next version number in the first line, which this version of the app answers with "update the app" rather than a guess.
+The format is `CheckInCsv` in `mytime/src/main/kotlin/com/harringa/mytime/transfer/`. A change to what a line means, or another column, takes the next version number in the first line, which this version of the app answers with "update the app" rather than a guess.
+
+## The time zone of a check-in
+
+Each check-in is saved with the time zone that the phone is in. The user may have travelled by the time they add one that they forgot. So once its day is over, that gets the zone of the first of these that there is, or none if that has none:
+
+1. The check-in before it, if that is still open and at most 16 hours earlier: this is its check-out, also after midnight. Open is as the list has it, which counts each day by itself.
+2. The next time of its day.
+3. The last time before it on its day, but only once the day is over on the phone.
+
+Without any of them it gets the phone's zone. The day is that of the clock where the other time was made, and it is over once it is over there or on the phone. From nine to six in Tokyo is one day, also when the check-out is added in New York. All this is a guess where the app cannot know: the time is saved right in any case, and only the zone can be another one.
+
+The app does not show the zone yet: all times are on the phone's clock ([#113](https://github.com/justinharringa/mytime/issues/113)). Check-ins from before the app saved it have none.
+
+The table is in `DatabaseHelper`. It also has a column each for #115 and #116, which nothing uses yet. An older version of the app does not open a newer database, and leaves it as it is. A phone without the space for the new columns shows a message instead of the list, and tries again the next time the app opens. Nothing is lost by that.
 
 ## Build Requirements
 

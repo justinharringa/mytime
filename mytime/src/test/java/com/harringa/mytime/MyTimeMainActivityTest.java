@@ -1,5 +1,6 @@
 package com.harringa.mytime;
 
+import static com.harringa.mytime.testing.CheckIns.withoutZone;
 import static com.harringa.mytime.MyTimeMainActivityTransferTest.EXPORT;
 import static com.harringa.mytime.MyTimeMainActivityTransferTest.IMPORT;
 import static com.harringa.mytime.MyTimeMainActivityTransferTest.waitForMessage;
@@ -888,7 +889,7 @@ public class MyTimeMainActivityTest {
         for (int minute = 0; minute < 600; minute++) {
             aLongDay.add(start.plusMinutes(minute).atZone(ZoneId.systemDefault()).toInstant());
         }
-        assertEquals(600, provider.saveCheckIns(aLongDay));
+        assertEquals(600, provider.saveCheckIns(withoutZone(aLongDay)));
         assertTrue(CheckIns.save(provider, EARLIER_CHECK_IN.minusDays(1)));
         assertTrue(CheckIns.save(provider, EARLIER_CHECK_IN.minusDays(3)));
         screen.isUsedWithAKeyboard();

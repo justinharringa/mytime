@@ -65,7 +65,7 @@ public class MyTimeMainActivityTransferTest {
     static final String EXPORT = "Export check-ins";
     static final String IMPORT = "Import check-ins";
 
-    private static final String HEADER = "mytime-check-ins-v1\r\n";
+    private static final String HEADER = "mytime-check-ins-v2,zone,day,list\r\n";
 
     private static final LocalDateTime NINE_AM = LocalDateTime.of(2026, 1, 5, 9, 0);
     private static final LocalDateTime FIVE_PM = LocalDateTime.of(2026, 1, 5, 17, 0);
@@ -189,7 +189,10 @@ public class MyTimeMainActivityTransferTest {
             assertEquals("Export check-ins", message.title().text());
             assertEquals("Exported 2 check-ins", message.text());
             assertEquals(
-                    export("2026-01-05T09:00-05:00", "2026-01-05T17:00-05:00"),
+                    HEADER
+                            + "2026-01-05T09:00-05:00,America/New_York,,\r\n"
+                            + "2026-01-05T17:00-05:00,America/New_York,,\r\n"
+                            + "mytime-check-ins-end-2,,,\r\n",
                     new String(document.toByteArray(), StandardCharsets.UTF_8));
             assertEquals(Arrays.asList(FIVE_PM, NINE_AM), provider.getAll());
         }
@@ -221,7 +224,7 @@ public class MyTimeMainActivityTransferTest {
         shadowOf(context.getContentResolver()).registerInputStreamSupplier(
                 DOCUMENT,
                 () -> new ByteArrayInputStream(
-                        (export("2026-01-05T09:00-05:00", "2026-01-05T17:00-05:00") + "2020-01-01T09:00-05:00\r\n")
+                        (export("2026-01-05T09:00-05:00", "2026-01-05T17:00-05:00") + lines("2020-01-01T09:00-05:00"))
                                 .getBytes(StandardCharsets.UTF_8)));
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
             returnFromPicker(scenario, choose(screen, scenario, EXPORT), DOCUMENT);
@@ -242,7 +245,7 @@ public class MyTimeMainActivityTransferTest {
         shadowOf(context.getContentResolver()).registerOutputStream(DOCUMENT, new ByteArrayOutputStream());
         shadowOf(context.getContentResolver()).registerInputStreamSupplier(
                 DOCUMENT,
-                () -> new ByteArrayInputStream((HEADER + "2026-01-05T09:00-05:00\r\n").getBytes(StandardCharsets.UTF_8)));
+                () -> new ByteArrayInputStream((HEADER + lines("2026-01-05T09:00-05:00")).getBytes(StandardCharsets.UTF_8)));
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
             returnFromPicker(scenario, choose(screen, scenario, EXPORT), DOCUMENT);
 
@@ -381,14 +384,15 @@ public class MyTimeMainActivityTransferTest {
 
     @Test
     public void aFileWithALineThatIsNotACheckInChangesNothingAndNamesTheLine() {
-        registerFile(HEADER + "2026-01-06T09:00\r\n2026-01-06T17:00\r\nlunch\r\n2026-01-07T09:00\r\n");
+        registerFile(HEADER + lines("2026-01-06T09:00", "2026-01-06T17:00") + "lunch\r\n" + lines("2026-01-07T09:00"));
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
             returnFromPicker(scenario, choose(screen, scenario, IMPORT), DOCUMENT);
 
             final Message message = waitForMessage(screen);
             assertEquals("Import check-ins", message.title().text());
             assertEquals(
-                    "Line 4 is not a check-in time: lunch. A check-in time looks like 2026-01-05T09:00-05:00."
+                    "Line 4 is not a check-in time: lunch. A check-in time looks like"
+                            + " 2026-01-05T09:00-05:00,America/New_York."
                             + " Nothing was imported, and your check-ins are unchanged.",
                     message.text());
             assertEquals(Arrays.asList(FIVE_PM, NINE_AM), provider.getAll());
@@ -402,7 +406,7 @@ public class MyTimeMainActivityTransferTest {
             returnFromPicker(scenario, choose(screen, scenario, IMPORT), DOCUMENT);
 
             assertEquals(
-                    "This is not a file exported from My Time. Line 1 should read mytime-check-ins-v1."
+                    "This is not a file exported from My Time. Line 1 should read mytime-check-ins-v2,zone,day,list."
                             + " Nothing was imported, and your check-ins are unchanged.",
                     waitForMessage(screen).text());
             assertEquals(Arrays.asList(FIVE_PM, NINE_AM), provider.getAll());
@@ -412,7 +416,7 @@ public class MyTimeMainActivityTransferTest {
     // An upload that stopped half way leaves a file that reads well, line by line
     @Test
     public void aFileThatWasCutShortChangesNothingAndSaysSo() {
-        registerFile(HEADER + "2026-01-06T09:00-05:00\r\n2026-01-06T17:00-05:00\r\n");
+        registerFile(HEADER + lines("2026-01-06T09:00-05:00", "2026-01-06T17:00-05:00"));
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
             returnFromPicker(scenario, choose(screen, scenario, IMPORT), DOCUMENT);
 
@@ -428,7 +432,7 @@ public class MyTimeMainActivityTransferTest {
     // line is wrong
     @Test
     public void aFileCutInTheMiddleOfALineChangesNothingAndSaysItWasCutShort() {
-        registerFile(HEADER + "2026-12-21T00:02-08:00\r\n2026-12-21T12:02-08:00\r\n2026-12-21T14");
+        registerFile(HEADER + lines("2026-12-21T00:02-05:00", "2026-12-21T12:02-05:00") + "2026-12-21T14");
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
             returnFromPicker(scenario, choose(screen, scenario, IMPORT), DOCUMENT);
 
@@ -1131,13 +1135,17 @@ public class MyTimeMainActivityTransferTest {
         waitUntil("the list to be read again", () -> listOf(scenario) != before);
     }
 
-    /** A whole export with these lines between its first line and its last. */
+    /** A whole export of these check-ins, all made in the time zone of the test. */
     private static String export(String... checkIns) {
-        final StringBuilder file = new StringBuilder(HEADER);
+        return HEADER + lines(checkIns) + "mytime-check-ins-end-" + checkIns.length + ",,,\r\n";
+    }
+
+    private static String lines(String... checkIns) {
+        final StringBuilder lines = new StringBuilder();
         for (String checkIn : checkIns) {
-            file.append(checkIn).append("\r\n");
+            lines.append(checkIn).append(",America/New_York,,\r\n");
         }
-        return file.append("mytime-check-ins-end-").append(checkIns.length).append("\r\n").toString();
+        return lines.toString();
     }
 
     private void registerFile(String file) {

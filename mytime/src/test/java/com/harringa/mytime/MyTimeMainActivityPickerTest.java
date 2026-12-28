@@ -1,5 +1,6 @@
 package com.harringa.mytime;
 
+import static com.harringa.mytime.testing.CheckIns.withoutZone;
 import static com.harringa.mytime.testing.TimePickerDialogKt.checkInDay;
 import static com.harringa.mytime.testing.DatePickerDialogKt.dayButton;
 import static com.harringa.mytime.testing.DatePickerDialogKt.pickDay;
@@ -877,8 +878,8 @@ public class MyTimeMainActivityPickerTest {
     public void theHourThatComesTwiceCountsTwice() {
         clock.moveToWhereTheClocksChange(LocalTime.of(1, 30), false, true);
         final Instant minute = thisMoment();
-        assertEquals(2, provider.saveCheckIns(List.of(
-                minute.minusSeconds(60 * 60), minute.minusSeconds(40 * 60))));
+        assertEquals(2, provider.saveCheckIns(withoutZone(List.of(
+                minute.minusSeconds(60 * 60), minute.minusSeconds(40 * 60)))));
         try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
             screen.button("Now").click();
             checkIn(4);

@@ -1,5 +1,6 @@
 package com.harringa.mytime;
 
+import static com.harringa.mytime.testing.CheckIns.withoutZone;
 import static com.harringa.mytime.CheckInDaysKt.dayTotal;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -276,8 +277,8 @@ public class CheckInDaysTest {
     public void onTheDayTheClocksGoBackTheDayIsInTheOrderAndHasTheTotalOfTheTimeThatPassed() throws Exception {
         final LocalDate sunday = LocalDate.of(2026, 11, 1);
         final Instant first = sunday.atTime(1, 30).atZone(NEW_YORK).toInstant();
-        provider.saveCheckIns(List.of(
-                first.plusSeconds(60 * 60), first, first.plusSeconds(70 * 60), first.plusSeconds(20 * 60)));
+        provider.saveCheckIns(withoutZone(List.of(
+                first.plusSeconds(60 * 60), first, first.plusSeconds(70 * 60), first.plusSeconds(20 * 60))));
 
         final List<ListedCheckIn> day = load().get(sunday);
 
@@ -298,7 +299,7 @@ public class CheckInDaysTest {
         for (LocalDateTime checkIn : checkIns) {
             moments.add(checkIn.atZone(NEW_YORK).toInstant());
         }
-        assertEquals(checkIns.length, provider.saveCheckIns(moments));
+        assertEquals(checkIns.length, provider.saveCheckIns(withoutZone(moments)));
     }
 
     private Map<LocalDate, List<ListedCheckIn>> load() throws InterruptedException {

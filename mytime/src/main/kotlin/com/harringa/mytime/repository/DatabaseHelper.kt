@@ -13,21 +13,54 @@ class DatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME
 
     override fun onCreate(db: SQLiteDatabase) {
         Log.d(TAG, "Creating database")
+        // The same way as for someone who has had the app since its first version, so that a table
+        // is never another one than the tests of the upgrade have seen
         db.execSQL(CREATE_CHECKIN)
+        onUpgrade(db, 1, VERSION)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        Log.d(TAG, "Prepping database upgrade")
+        Log.d(TAG, "Upgrading database from $oldVersion to $newVersion")
+        // SQLiteOpenHelper runs this in a transaction, with the change of the version number. A
+        // column is only added: no row is copied or rewritten, so no check-in can get lost. SQLite
+        // on Android 8 to 10 cannot rename or drop a column, and the tests run a newer SQLite, so
+        // they would not tell.
+        if (oldVersion < 2) {
+            db.execSQL("ALTER TABLE $CHECKIN_TABLE ADD COLUMN $CHECKIN_ZONE TEXT")
+            db.execSQL("ALTER TABLE $CHECKIN_TABLE ADD COLUMN $CHECKIN_DAY TEXT")
+            db.execSQL("ALTER TABLE $CHECKIN_TABLE ADD COLUMN $CHECKIN_LIST INTEGER NOT NULL DEFAULT 1")
+        }
     }
 
+    // No onDowngrade(): an older version of the app then fails to open a newer database, and leaves
+    // it as it is. Android does not install one over a newer one, nor restore a newer backup to it.
+
     companion object {
-        const val VERSION = 1
+        const val VERSION = 2
         const val DATABASE_NAME = "myTime.db"
         const val CHECKIN_TABLE = "CheckIn"
 
         const val CHECKIN_ID = "id"
         const val CHECKIN_DATETIME = "dateTime"
 
+        /** The ID of the time zone the check-in was made in, or NULL if it is not known. */
+        const val CHECKIN_ZONE = "zone"
+
+        // A version that starts to fill one of the next two takes the next VERSION, also if the table
+        // stays as it is: this one would open the database, and leave them out without a word.
+
+        /**
+         * Not used yet. For a shift through midnight: the day the check-in counts for, 2026-01-05.
+         * NULL where that is the date it has on the clock of its zone. Such a shift needs it on
+         * each of its times, also on one whose date it is: without a zone, the date of that one changes
+         * with the zone of the phone, and the shift would come apart.
+         */
+        const val CHECKIN_DAY = "day"
+
+        /** Not used yet. For separate lists: the number of the list it is in. The first is 1. */
+        const val CHECKIN_LIST = "list"
+
+        // As version 1 had it. What came later is in onUpgrade().
         private const val CREATE_CHECKIN = "CREATE TABLE $CHECKIN_TABLE" +
             "(" +
             "$CHECKIN_ID INTEGER PRIMARY KEY AUTOINCREMENT, " +

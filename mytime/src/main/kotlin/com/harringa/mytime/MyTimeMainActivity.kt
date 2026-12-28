@@ -646,10 +646,13 @@ class MyTimeMainActivity : ComponentActivity() {
         // Locals, so the save does not hold on to the activity
         val provider = checkInContentProvider
         val outcomes = transferOutcomes
+        // For now is the minute that the button named, also if midnight has come since it was touched.
+        // "Still checked in" is for now as well, and ends then.
+        val now = if (picked == CheckInTime.NOW) moments.last() else now
         saveScope.launch {
             saved.complete(
                 try {
-                    val new = provider.saveAllNew(moments.map { it.toInstant() })
+                    val new = provider.saveAllNew(moments, now)
                     custom?.let { usedPicks.saveEnds(it, isSaved = new != null) }
                     // Not one that had the minute already: what is picked stays, to be put right
                     new?.zip(moments) { row, moment -> ListedCheckIn(row.id, moment) }
@@ -725,7 +728,25 @@ class MyTimeMainActivity : ComponentActivity() {
             if (!listIsBehind && checkIns != null) {
                 delay(RELOAD_DEBOUNCE_MILLIS)
             }
-            val read = checkInDays.load()
+            val read = try {
+                checkInDays.load()
+            } catch (e: SQLiteException) {
+                // The first time after an update, this is where the database gets its new columns, and
+                // a full disk has no room for them. The next look at the list tries again.
+                Log.e(TAG, "Could not read the check-ins", e.withoutMessages())
+                if (transferOutcomes.unseen.value.none { it.outcome == TransferOutcome.CheckInsNotRead }) {
+                    transferOutcomes.add(TransferOutcome.CheckInsNotRead)
+                }
+                return@launch
+            }
+            // Not over the list that it says is not there
+            transferOutcomes.unseen.value.filter { it.outcome == TransferOutcome.CheckInsNotRead }.forEach {
+                if (it === shownOutcome) {
+                    // A tap on its OK may be on its way
+                    changedAt = SystemClock.uptimeMillis()
+                }
+                transferOutcomes.seen(it)
+            }
             if (!isFinishing) {
                 checkIns = CheckInList(read, keepsItsPlace = keepPlace, showing = showing)
                 listIsBehind = false
