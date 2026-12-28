@@ -35,6 +35,7 @@ import com.harringa.mytime.ui.DaySheetActions
 import com.harringa.mytime.ui.OtherDay
 import com.harringa.mytime.ui.MainScreen
 import com.harringa.mytime.ui.MyTimeTheme
+import com.harringa.mytime.ui.NOT_A_SECOND_CLICK_MILLIS
 import com.harringa.mytime.ui.NextCheckIn
 import com.harringa.mytime.view.ListedCheckIn
 import com.harringa.mytime.view.PhoneClock
@@ -58,7 +59,6 @@ private const val TAG = "MyTimeMainActivity"
 private const val RELOAD_DEBOUNCE_MILLIS = 100L
 
 // As long as the second of two clicks may take that were meant as one
-private const val NOT_A_SECOND_CLICK_MILLIS = 1_000L
 
 private const val STATE_CHECK_IN_TIME = "checkInTime"
 private const val STATE_CUSTOM_TIME = "customTime"
@@ -440,6 +440,8 @@ class MyTimeMainActivity : ComponentActivity() {
         val sheet = daySheet
         shownOutcome = when {
             isFinishing -> null
+            // Without a list there is no sheet to be seen, nor what is over it
+            sheet != null && checkIns == null -> knownOutcomes.firstOrNull { it.outcome == TransferOutcome.CheckInsNotRead }
             messagesWaitFor == null -> knownOutcomes.firstOrNull()
             sheet == null || messagesWaitFor != sheet.id || sheet.picking != null || sheet.asksToDiscard -> null
             else -> knownOutcomes.firstOrNull { it.outcome.isAboutTheSheet }
@@ -541,7 +543,7 @@ class MyTimeMainActivity : ComponentActivity() {
         }
         daySheet = sheet.copy(refused = null)
         val day = sheet.day
-        val changes = sheet.changes.toSave(seen.all())
+        val changes = sheet.changes.toSave(seen.all(), day)
         val now = ZonedDateTime.now()
         val provider = checkInContentProvider
         val outcomes = transferOutcomes
@@ -551,7 +553,7 @@ class MyTimeMainActivity : ComponentActivity() {
                 if (changed == null) {
                     outcomes.add(TransferOutcome.ChangesNotSaved(day, haveChangedSince = true))
                 } else {
-                    lastSaved.offer(JustChanged(day, changed))
+                    lastSaved.offer(JustChanged(day, sheet.changes, changed))
                 }
             } catch (e: SQLiteException) {
                 Log.e(TAG, "Could not save the changes", e.withoutMessages())
@@ -864,6 +866,11 @@ class MyTimeMainActivity : ComponentActivity() {
                 Log.e(TAG, "Could not read the check-ins", e.withoutMessages())
                 if (transferOutcomes.unseen.value.none { it.outcome == TransferOutcome.CheckInsNotRead }) {
                     transferOutcomes.add(TransferOutcome.CheckInsNotRead)
+                }
+                // What was changed there is saved, and only the list does not have it: the sheet would
+                // go on saying that it is not
+                if (isSavingChanges && daySheet?.changes == lastSaved.justChanged.value?.changes) {
+                    daySheetActions.close()
                 }
                 changesHaveEnded()
                 return@launch

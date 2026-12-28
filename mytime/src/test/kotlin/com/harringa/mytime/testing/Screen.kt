@@ -2,6 +2,7 @@ package com.harringa.mytime.testing
 
 import android.app.Dialog
 import android.graphics.Bitmap
+import android.os.Looper
 import android.os.SystemClock
 import android.view.InputDevice
 import android.view.KeyEvent
@@ -46,6 +47,7 @@ import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
 import androidx.test.platform.app.InstrumentationRegistry
 import com.harringa.mytime.MyTimeMainActivity
 import com.harringa.mytime.ui.TestTags
+import java.time.Duration
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -288,6 +290,17 @@ class Screen : TestRule {
         settle()
     }
 
+    /** Does this while no animation goes on by itself, but only with [advanceBy]. */
+    fun withoutAnimations(action: Runnable) {
+        compose.mainClock.autoAdvance = false
+        try {
+            action.run()
+        } finally {
+            compose.mainClock.autoAdvance = true
+        }
+        settle()
+    }
+
     internal fun onTheMainThread(action: () -> Unit) = compose.runOnUiThread(action)
 
     internal companion object {
@@ -385,6 +398,30 @@ class Node internal constructor(
     /** A finger that goes down at this place in it, moves down by so many pixels, and lifts. */
     fun dragDownFrom(x: Float, y: Float, pixels: Float) {
         interaction.performTouchInput { swipe(Offset(x, y), Offset(x, y + pixels)) }
+        screen.settle()
+    }
+
+    /** As [dragDownFrom], on the clock that the app goes by, in a fifth of a second. */
+    fun swipeDownFrom(x: Float, y: Float, pixels: Float) {
+        val view = (node.root as ViewRootForTest).view
+        val from = node.boundsInRoot.topLeft + Offset(x, y)
+        val downAt = SystemClock.uptimeMillis()
+        val steps = 12
+        for (step in 0..steps + 1) {
+            val action = when (step) {
+                0 -> MotionEvent.ACTION_DOWN
+                steps + 1 -> MotionEvent.ACTION_UP
+                else -> MotionEvent.ACTION_MOVE
+            }
+            screen.onTheMainThread {
+                val downBy = pixels * minOf(step, steps) / steps
+                val touch = MotionEvent.obtain(downAt, SystemClock.uptimeMillis(), action, from.x, from.y + downBy, 0)
+                touch.source = InputDevice.SOURCE_TOUCHSCREEN
+                view.dispatchTouchEvent(touch)
+                touch.recycle()
+            }
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16))
+        }
         screen.settle()
     }
 
@@ -729,6 +766,9 @@ class Node internal constructor(
 
     /** How high it is, in pixels, with what does not show of it. */
     fun height(): Int = node.size.height
+
+    /** Also where it goes on out of view. */
+    fun bottom(): Int = top() + height()
 
     /** The parts inside it with [tag], from its top down. */
     fun tagged(tag: String): List<Node> = screen.all(hasTestTag(tag) and isInside())

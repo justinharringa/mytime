@@ -91,16 +91,12 @@ public final class Databases {
 
     /**
      * Gives the app's one database thread something to do that does not end until the latch
-     * this returns is counted down. The dispatcher is found by its name in MyTimeMainActivity.kt.
+     * this returns is counted down.
      */
     public static CountDownLatch occupyTheDatabaseThread() throws Exception {
-        final Field field = Class.forName("com.harringa.mytime.MyTimeMainActivityKt")
-                .getDeclaredField("databaseDispatcher");
-        field.setAccessible(true);
-        final CoroutineDispatcher databaseDispatcher = (CoroutineDispatcher) field.get(null);
         final CountDownLatch occupied = new CountDownLatch(1);
         final CountDownLatch release = new CountDownLatch(1);
-        databaseDispatcher.dispatch(EmptyCoroutineContext.INSTANCE, () -> {
+        nextOnTheDatabaseThread(() -> {
             occupied.countDown();
             try {
                 release.await();
@@ -110,6 +106,17 @@ public final class Databases {
         });
         occupied.await();
         return release;
+    }
+
+    /**
+     * Does this on the app's one database thread, after what that has to do already. The dispatcher is
+     * found by its name in MyTimeMainActivity.kt.
+     */
+    public static void nextOnTheDatabaseThread(Runnable work) throws Exception {
+        final Field field = Class.forName("com.harringa.mytime.MyTimeMainActivityKt")
+                .getDeclaredField("databaseDispatcher");
+        field.setAccessible(true);
+        ((CoroutineDispatcher) field.get(null)).dispatch(EmptyCoroutineContext.INSTANCE, work);
     }
 
     private static void addTrigger(Context context, String when) {

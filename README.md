@@ -49,7 +49,7 @@ Tap a day in the list, and a sheet opens with its total and a row for each of it
 
 Nothing is saved at that point. The rows show what is new, what a time was before and what is to be deleted, each with a button that takes that one change back. In and Out follow from the order of the times, so they change with it. The line under the rows says what the day would come to, in the same words and with the same warnings as [on the main screen](#the-time-of-a-check-in). **Save** then writes all the changes at once. If it cannot, it writes none of them, and the sheet still has them. The same goes if the times have changed since the sheet showed them, with an import for instance: it then shows the day as it is now, with your changes, to look at again.
 
-- **Undo** takes back all that one **Save** wrote. It is there, in the sheet and above the buttons of the main screen, until something else is saved or you leave the app.
+- **Undo** takes back all that one **Save** wrote. It is there, in the sheet and above the buttons of the main screen, until you save a check-in or another change, or leave the app. On the main screen, not while you have another time picked: **Now** brings it back.
 - **Cancel** closes the sheet without the changes. So do Back, a swipe down and a tap beside the sheet, but those ask first if there is something to lose. The handle at the top is a button that does the same, for anyone who cannot swipe.
 - The changes stay through a rotation, and when you leave the app to look something up.
 - A time cannot go where the day has one in the same minute. Two check-ins can be saved at the very same time (an old version of the app allowed it): the day then has a row for each, and deleting one leaves the other.

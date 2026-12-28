@@ -38,6 +38,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import kotlin.ranges.RangesKt;
+
 /** All that the user has changed about a day, saved in one go, and taken back in one. */
 @RunWith(RobolectricTestRunner.class)
 public class ChangeCheckInsTest {
@@ -253,6 +255,22 @@ public class ChangeCheckInsTest {
             assertTrue(provider.undo(changed));
             assertEquals(before, everything());
         }
+    }
+
+    // It would turn what comes after it from in to out
+    @Test
+    public void nothingIsChangedIfThereIsOneMoreAroundItThanTheUserHasSeen() {
+        final Map<Long, Instant> seen = new HashMap<>();
+        for (SavedCheckIn saved : provider.getAllSaved()) {
+            seen.put(saved.getId(), saved.getMoment());
+        }
+        final CheckInChanges changes = new CheckInChanges(seen, Map.of(), Set.of(), List.of(at(15, 0), at(15, 20)),
+                RangesKt.rangeTo(at(0, 0).toInstant(), at(23, 59).toInstant()));
+        provider.saveCheckIns(List.of(new CheckIn(at(14, 30).toInstant(), null)));
+        final List<String> before = everything();
+
+        assertNull(provider.change(changes, now()));
+        assertEquals(before, everything());
     }
 
     // ---- Helpers ----

@@ -85,6 +85,7 @@ class NextCheckIn private constructor(
          * @param isLessOnPurpose whether a total that goes down is what the user has asked for, as with a
          * break. Not if a time that they have left alone is in instead of out by it.
          * @param hasNoTimes whether the day would have none left
+         * @param countsABreak whether a break that the user has added would be a time that they were in
          */
         data class WouldBe(
             val moment: ZonedDateTime,
@@ -98,6 +99,7 @@ class NextCheckIn private constructor(
             val isAnotherDay: Boolean = false,
             val isLessOnPurpose: Boolean = false,
             val hasNoTimes: Boolean = false,
+            val countsABreak: Boolean = false,
         ) : Line {
 
             /**
@@ -106,7 +108,7 @@ class NextCheckIn private constructor(
              * as well, and for yesterday it most likely is.
              */
             val needsALook: Boolean
-                get() = isAnotherDay || takesFromAnotherDay || hasNoTimes || leaves != null && !isOver ||
+                get() = isAnotherDay || takesFromAnotherDay || hasNoTimes || countsABreak || leaves != null && !isOver ||
                     totalNow != null && (isMissingATime || !isLessOnPurpose && (total ?: Duration.ZERO) < totalNow)
         }
 
@@ -359,16 +361,18 @@ class NextCheckIn private constructor(
                 checkIns.openSinceYesterday(minute) != null && after.isNotEmpty() && after.size.isEven()
             val turnsAround = (openNow == null) != (openThen == null)
             // By a time that the user has left alone. One that they have set says so itself.
-            val leaves = then.latestCheckInAt(minute)
+            val latest = then.latestCheckInAt(minute)
                 ?.takeIf { (turnsAround || isOutSinceYesterday) && it.id !in changes.moved && changes.added.none { new -> new.id == it.id } }
+            // Not by one of a day that stays as it is: that would be about another day than the rest of it
+            val leaves = latest?.takeIf { !isMissingATime && then.isOutAt(it) == (openThen == null) && isAnother(then.dayOf(it)) }
                 ?.moment?.truncatedTo(ChronoUnit.MINUTES)
-                ?.let { if (isOutSinceYesterday || openThen == null) Line.CheckedOutAt(it) else Line.CheckedInSince(it) }
+                ?.let { if (openThen == null) Line.CheckedOutAt(it) else Line.CheckedInSince(it) }
             val otherDays = allDays.filter { it != day && it < today }
             val anotherDay = otherDays.firstOrNull {
                 it != openThen && !then.on(it).size.isEven() && checkIns.on(it).size.isEven()
             }
             val daysThen = then.dates.toSet()
-            val takesFromAnotherDay = otherDays.any {
+            val takesFromAnotherDay = anotherDay != null || otherDays.any {
                 it !in daysThen || then.on(it).size.isEven() && checkIns.on(it).size.isEven() &&
                     totalOfAll(then.on(it)) < totalOfAll(checkIns.on(it))
             }
@@ -395,13 +399,13 @@ class NextCheckIn private constructor(
                 leaves,
                 isOver = isOver && !turnsAround,
                 takesFromAnotherDay,
-                isLessOnPurpose = !turnsOthersAround(day, changes, checkIns, then),
+                isLessOnPurpose = (latest == null || leaves != null) && !turnsOthersAround(day, changes, checkIns, then),
                 hasNoTimes = after.isEmpty(),
+                countsABreak = countsABreak(day, changes, then),
             )
         }
 
-        // Whether one that the user has left alone was in and would be out, or the other way round. Or
-        // one of their breaks is a time that they would be in, and what is around it is not.
+        // Whether one that the user has left alone was in and would be out, or the other way round
         private fun turnsOthersAround(
             day: LocalDate,
             changes: DayChanges,
@@ -411,11 +415,21 @@ class NextCheckIn private constructor(
             val places = then.ofDay(day).withIndex().associate { (place, checkIn) -> checkIn.id to place }
             return checkIns.ofDay(day).withIndex().any { (place, checkIn) ->
                 checkIn.id !in changes.moved && places[checkIn.id]?.let { it.isEven() != place.isEven() } == true
-            } || changes.breaks.any { (one, other) ->
+            }
+        }
+
+        // With the check-in before it gone, say. What is around it is then not counted.
+        private fun countsABreak(day: LocalDate, changes: DayChanges, then: CheckInList): Boolean {
+            val places = then.ofDay(day).withIndex().associate { (place, checkIn) -> checkIn.id to place }
+            return changes.breaks.any { (one, other) ->
                 val first = listOfNotNull(places[one], places[other]).minOrNull()
                 first != null && first.isEven()
             }
         }
+
+        private fun CheckInList.dayOf(checkIn: ListedCheckIn): LocalDate = dates.first { checkIn in ofDay(it) }
+
+        private fun CheckInList.isOutAt(checkIn: ListedCheckIn): Boolean = !ofDay(dayOf(checkIn)).indexOf(checkIn).isEven()
 
         private fun CheckInList.latestCheckInAt(minute: ZonedDateTime): ListedCheckIn? =
             (-2L..2L).flatMap { ofDay(minute.toLocalDate().plusDays(it)) }

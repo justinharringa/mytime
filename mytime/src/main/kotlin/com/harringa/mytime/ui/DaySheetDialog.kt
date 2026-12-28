@@ -6,10 +6,14 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
@@ -64,7 +68,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
@@ -85,6 +93,7 @@ import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import com.harringa.mytime.JustChanged
 import com.harringa.mytime.R
@@ -145,7 +154,8 @@ private val SheetValues = setOf(SheetValue.Hidden, SheetValue.Expanded)
  * or a break. What the user changes adds up here, with what the day would be then, until one Save
  * writes all of it.
  *
- * Swiping it down, a tap beside it and Back close it. With something that is not saved, they ask first.
+ * Swiping it down, a tap beside it and Back close it. With something that is not saved, they ask first,
+ * and the sheet stays where it is.
  *
  * @param checkIns the list as it is saved
  * @param justChanged what was saved here last, if it can be undone
@@ -170,14 +180,25 @@ internal fun DaySheetDialog(
     var isClosing by remember { mutableStateOf(false) }
     val canClose = sheet.canClose || isSaving
     val canCloseNow by rememberUpdatedState(canClose)
+    // Material asks once more when the sheet has gone out of view. It is too late to say no then: it would
+    // be there still, and not to be seen.
+    var isOnItsWay by remember { mutableStateOf(false) }
     // The same one each time: with another one, the sheet would start anew
     val confirm = remember {
         { value: SheetValue ->
             when {
-                value != SheetValue.Hidden || isClosing -> true
+                value != SheetValue.Hidden -> {
+                    // A finger can catch it, and take it back up
+                    isOnItsWay = false
+                    true
+                }
+                isClosing || isOnItsWay -> true
                 // The second tap of a double tap on the day is beside the sheet
                 actions.ignoresTouch(SystemClock.uptimeMillis()) -> false
-                canCloseNow -> true
+                canCloseNow -> {
+                    isOnItsWay = true
+                    true
+                }
                 else -> {
                     actions.askToDiscard()
                     false
@@ -188,15 +209,15 @@ internal fun DaySheetDialog(
     val state = rememberBottomSheetState(SheetValue.Hidden, SheetValues, confirm)
     val scope = rememberCoroutineScope()
     val close = {
-        isClosing = true
-        scope.launch { state.hide() }.invokeOnCompletion { actions.close() }
-        Unit
+        if (!isClosing) {
+            isClosing = true
+            scope.launch { state.hide() }.invokeOnCompletion { actions.close() }
+        }
     }
     ModalBottomSheet(
         onDismissRequest = actions::close,
-        modifier = Modifier.testTag(TestTags.SHEET),
         sheetState = state,
-        // It would follow the finger, and then not go
+        // It would follow the finger, and then not go: see askingWhenPulledDown()
         sheetGesturesEnabled = canClose,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         dragHandle = null,
@@ -213,6 +234,9 @@ internal fun DaySheetDialog(
             now,
             justChanged?.takeIf { it.day == sheet.day && sheet.changes.isEmpty() },
             isEnabled = enabled && !isClosing,
+            // Also while the list cannot be read
+            canCancel = !isClosing && (enabled || !isSaving),
+            canClose,
             actions,
             onHandle = { if (canClose) close() else actions.askToDiscard() },
             onCancel = close,
@@ -268,12 +292,17 @@ private fun ColumnScope.SheetContent(
     now: ZonedDateTime,
     justChanged: JustChanged?,
     isEnabled: Boolean,
+    canCancel: Boolean,
+    canClose: Boolean,
     actions: DaySheetActions,
     onHandle: () -> Unit,
     onCancel: () -> Unit,
 ) {
     val density = LocalDensity.current
-    val windowHeight = with(density) { LocalWindowInfo.current.containerSize.height.toDp() }
+    val bars = WindowInsets.safeDrawing
+    val windowHeight = with(density) {
+        (LocalWindowInfo.current.containerSize.height - bars.getTop(this) - bars.getBottom(this)).toDp()
+    }
     val isTight = windowHeight < LowScreen * density.fontScale
     // A strip of a split screen, or a phone on its side with very large text
     val isTiny = windowHeight < TinySheet * density.fontScale
@@ -286,81 +315,121 @@ private fun ColumnScope.SheetContent(
         }
     }
     val works by rememberUpdatedState(isEnabled)
+    val cancelWorks by rememberUpdatedState(canCancel)
     fun ifEnabled(action: () -> Unit): () -> Unit = { if (works) action() }
+    val whileItWorks = Modifier.ignoringTouchesThatBeginWhile { !works }
+    val clicks = remember { SecondClicks() }
     // What has the focus can go with the click on it. It is then on what stays.
     val titleFocus = remember { FocusRequester() }
     val list = rememberLazyListState()
     list.ShowsWhatHasChanged(rows, before = if (isTiny) 1 else 0, isEdited = !sheet.changes.isEmpty())
+    val scope = rememberCoroutineScope()
+    // Without room for the title, the focus goes to the handle, and that is a button
+    val passFocus = {
+        if (isTiny) {
+            clicks.becomesOther(HANDLE)
+        }
+    }
     val title = @Composable { Title(sheet, checkIns, dailyTarget, now, titleFocus.takeUnless { isTiny }, isTight) }
 
     Column(
         Modifier
             .weight(1f, fill = false)
-            .ignoringTouchesThatBeginWhile { !works || actions.ignoresTouch(it) }
+            // Here, and not on the whole sheet: that would count as all of the window, and TalkBack and Switch
+            // Access would have what closes the sheet, beside it, on top of it
+            .testTag(TestTags.SHEET)
+            .ignoringTouchesThatBeginWhile(actions::ignoresTouch)
+            .then(clicks.seesTouches)
+            .askingWhenPulledDown(!canClose, actions::askToDiscard)
             // The one that opened the sheet
             .ignoringClickKeysHeldFromBefore(),
     ) {
-        Handle(if (isTight) 24.dp else 40.dp, if (isTiny) Modifier.focusRequester(titleFocus) else Modifier, onHandle)
+        Handle(
+            if (isTight) 24.dp else 40.dp,
+            if (isTiny) {
+                // The keys cannot go to the title, which is under it
+                Modifier.focusRequester(titleFocus).onFocusChanged { if (it.isFocused) scope.launch { list.scrollToItem(0) } }
+            } else {
+                Modifier
+            },
+            onClick = { if (!clicks.isSecondOn(HANDLE)) onHandle() },
+        )
         if (!isTiny) {
             title()
         }
-        if (list.canScrollBackward) {
-            HorizontalDivider()
-        }
-        LazyColumn(Modifier.weight(1f, fill = false).testTag(TestTags.SHEET_LIST), list) {
-            if (isTiny) {
-                item(key = "title") { title() }
-            }
-            if (rows.isEmpty()) {
-                item(key = "none") {
-                    Text(
-                        stringResource(R.string.noTimes),
-                        Modifier.padding(horizontal = dimensionResource(R.dimen.activity_horizontal_margin), vertical = 16.dp),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.bodyLarge,
+        val times = @Composable {
+            LazyColumn(whileItWorks.testTag(TestTags.SHEET_LIST), list) {
+                if (isTiny) {
+                    item(key = "title") { title() }
+                }
+                if (rows.isEmpty()) {
+                    item(key = "none") {
+                        Text(
+                            stringResource(R.string.noTimes),
+                            Modifier.padding(horizontal = dimensionResource(R.dimen.activity_horizontal_margin), vertical = 16.dp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodyLarge,
+                        )
+                    }
+                }
+                items(rows, key = { it.id }) { row ->
+                    TimeRow(
+                        row,
+                        { clock.time(it, zone) },
+                        leftHanded,
+                        titleFocus,
+                        onChange = ifEnabled { actions.change(row.id, row.moment) },
+                        onButton = {
+                            if (works && !clicks.isSecondOn(row.id)) {
+                                clicks.becomesOther(row.id)
+                                if (row.isNew) {
+                                    passFocus()
+                                }
+                                if (row.isChanged) actions.takeBack(row.id) else actions.delete(row.id)
+                            }
+                        },
                     )
                 }
-            }
-            items(rows, key = { it.id }) { row ->
-                TimeRow(
-                    row,
-                    { clock.time(it, zone) },
-                    leftHanded,
-                    titleFocus,
-                    onChange = ifEnabled { actions.change(row.id, row.moment) },
-                    onButton = ifEnabled { if (row.isChanged) actions.takeBack(row.id) else actions.delete(row.id) },
-                )
-            }
-            item(key = "add") {
-                SideBySide(
-                    Modifier.padding(horizontal = dimensionResource(R.dimen.activity_horizontal_margin), vertical = 8.dp),
-                    isEqual = true,
-                ) {
-                    FilledTonalButton(ifEnabled(actions::addATime), Modifier.heightIn(min = 48.dp).inertUnless(isEnabled)) {
-                        Text(stringResource(R.string.addATimeButton))
-                    }
-                    FilledTonalButton(ifEnabled(actions::addABreak), Modifier.heightIn(min = 48.dp).inertUnless(isEnabled)) {
-                        Text(stringResource(R.string.addABreakButton))
+                item(key = "add") {
+                    SideBySide(
+                        Modifier.padding(horizontal = dimensionResource(R.dimen.activity_horizontal_margin), vertical = 8.dp),
+                        isEqual = true,
+                    ) {
+                        FilledTonalButton(ifEnabled(actions::addATime), Modifier.heightIn(min = 48.dp).inertUnless(isEnabled)) {
+                            Text(stringResource(R.string.addATimeButton))
+                        }
+                        FilledTonalButton(ifEnabled(actions::addABreak), Modifier.heightIn(min = 48.dp).inertUnless(isEnabled)) {
+                            Text(stringResource(R.string.addABreakButton))
+                        }
                     }
                 }
             }
         }
-        if (list.canScrollForward) {
-            HorizontalDivider()
-        }
-        Column(
-            Modifier
-                .padding(horizontal = dimensionResource(R.dimen.activity_horizontal_margin))
-                .padding(top = 4.dp, bottom = if (isTight) 4.dp else 16.dp),
-            Arrangement.spacedBy(if (isTight) 4.dp else 8.dp),
-        ) {
-            SheetStatus(
-                sheet, checkIns, then, now, justChanged, leftHanded,
-                most = if (isTight) maxOf(windowHeight * 0.25f, 48.dp) else Dp.Infinity,
-                { clock.time(it, zone) },
-                titleFocus,
-                onUndo = { changed -> if (works) actions.undo(changed) },
-            )
+        val margins = Modifier.padding(horizontal = dimensionResource(R.dimen.activity_horizontal_margin))
+        ListAndStatus(
+            Modifier.weight(1f, fill = false),
+            list,
+            times,
+            status = {
+                SheetStatus(
+                    sheet, checkIns, then, now,
+                    // Beside why a time is not there, Undo would seem to be about that
+                    justChanged.takeIf { sheet.refused == null },
+                    leftHanded,
+                    isTight,
+                    { clock.time(it, zone) },
+                    titleFocus,
+                    onUndo = { changed ->
+                        if (works) {
+                            passFocus()
+                            actions.undo(changed)
+                        }
+                    },
+                    whileItWorks.then(margins).padding(top = 4.dp),
+                )
+            },
+        )
+        Column(margins.padding(top = if (isTight) 4.dp else 8.dp, bottom = if (isTight) 4.dp else 16.dp)) {
             if (!sheet.changes.isEmpty()) {
                 val height = Modifier.heightIn(min = if (isTight) 48.dp else 56.dp)
                 val padding = PaddingValues(horizontal = 16.dp)
@@ -369,16 +438,21 @@ private fun ColumnScope.SheetContent(
                     Button(
                         ifEnabled {
                             focus.pass()
+                            passFocus()
                             actions.save()
                         },
-                        height.onFocusChanged { focus.isHere = it.isFocused }.inertUnless(isEnabled),
+                        whileItWorks.then(height).onFocusChanged { focus.isHere = it.isFocused }.inertUnless(isEnabled),
                         contentPadding = padding,
                     ) {
                         Text(stringResource(R.string.saveButton), style = MaterialTheme.typography.titleMedium)
                     }
                 }
                 val cancel = @Composable {
-                    OutlinedButton(ifEnabled(onCancel), height.inertUnless(isEnabled), contentPadding = padding) {
+                    OutlinedButton(
+                        { if (cancelWorks) onCancel() },
+                        Modifier.ignoringTouchesThatBeginWhile { !cancelWorks }.then(height).inertUnless(canCancel),
+                        contentPadding = padding,
+                    ) {
                         Text(stringResource(android.R.string.cancel))
                     }
                 }
@@ -394,6 +468,95 @@ private fun ColumnScope.SheetContent(
             }
         }
     }
+}
+
+private const val HANDLE = "handle"
+
+/**
+ * The [times], and the [status] under them, with whatever room there is for the two. The status scrolls where it
+ * takes so much that no time could be reached: with large text, why a time is not there and what the day
+ * would be are longer than a small screen is high.
+ */
+@Composable
+private fun ListAndStatus(
+    modifier: Modifier,
+    list: LazyListState,
+    times: @Composable () -> Unit,
+    status: @Composable () -> Unit,
+) {
+    Layout(
+        {
+            Column {
+                if (list.canScrollBackward) {
+                    HorizontalDivider()
+                }
+                Box(Modifier.weight(1f, fill = false)) { times() }
+                if (list.canScrollForward) {
+                    HorizontalDivider()
+                }
+            }
+            Box { status() }
+        },
+        modifier,
+    ) { (above, below), constraints ->
+        val height = constraints.maxHeight
+        val part = height * 2 / 5
+        val said = below.measure(constraints.copy(minHeight = 0, maxHeight = maxOf(height - maxOf(part, 64.dp.roundToPx()), part)))
+        val listed = above.measure(constraints.copy(minHeight = 0, maxHeight = height - said.height))
+        layout(constraints.maxWidth, listed.height + said.height) {
+            listed.placeRelative(0, 0)
+            said.placeRelative(0, listed.height)
+        }
+    }
+}
+
+// As far, or as fast, as Material takes for a swipe that closes a sheet
+private val PulledFar = 56.dp
+private val PulledFast = 125.dp
+
+/**
+ * Calls [ask] for a swipe down that would close the sheet if nothing was to be lost. As there, one in the
+ * list first scrolls that to its start.
+ */
+@Composable
+private fun Modifier.askingWhenPulledDown(isEnabled: Boolean, ask: () -> Unit): Modifier {
+    val density = LocalDensity.current
+    val askNow by rememberUpdatedState { if (isEnabled) ask() }
+    val pull = remember(density) {
+        object : NestedScrollConnection {
+            private var pulled = 0f
+
+            fun by(delta: Float) {
+                pulled = maxOf(0f, pulled + delta)
+            }
+
+            fun ends(velocity: Float) {
+                val asks = with(density) { pulled >= PulledFar.toPx() || pulled > 0 && velocity >= PulledFast.toPx() }
+                pulled = 0f
+                if (asks) {
+                    askNow()
+                }
+            }
+
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                if (source == NestedScrollSource.UserInput) {
+                    by(available.y)
+                }
+                return Offset.Zero
+            }
+
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                ends(available.y)
+                return Velocity.Zero
+            }
+        }
+    }
+    return nestedScroll(pull).draggable(
+        rememberDraggableState(pull::by),
+        Orientation.Vertical,
+        isEnabled,
+        onDragStopped = { velocity -> pull.ends(velocity) },
+    )
 }
 
 // Times the size of the text: with less height than this, the title goes with the list
@@ -413,8 +576,9 @@ private fun PhoneClock.time(moment: ZonedDateTime, zone: ZoneOfDay?): String {
     val isTwice = moment.withEarlierOffsetAtOverlap() != moment.withLaterOffsetAtOverlap()
     return when {
         isTwice -> timeOnce(moment).inOnePiece()
-        // The name of a zone can be long
-        zone == ZoneOfDay.Several || !moment.isOnTheClockOf(ZoneId.systemDefault()) -> timeAndZone(moment)
+        // The name of a zone can be long, and a row has little room beside its button: a line can end before it
+        zone == ZoneOfDay.Several || !moment.isOnTheClockOf(ZoneId.systemDefault()) ->
+            "${time(moment).inOnePiece()} ${zoneInShort(moment)}"
         else -> time(moment).inOnePiece()
     }
 }
@@ -651,10 +815,11 @@ private fun SheetStatus(
     now: ZonedDateTime,
     justChanged: JustChanged?,
     leftHanded: Boolean,
-    most: Dp,
+    isTight: Boolean,
     write: (ZonedDateTime) -> String,
     focus: FocusRequester,
     onUndo: (JustChanged) -> Unit,
+    modifier: Modifier,
 ) {
     val today = now.toLocalDate()
     val resources = LocalResources.current
@@ -672,27 +837,40 @@ private fun SheetStatus(
         else -> Look.NOTHING
     }
     val scroll = rememberScrollState()
-    Column(
-        if (most == Dp.Infinity) {
-            Modifier
-        } else {
-            Modifier
-                .heightIn(max = most)
-                .fadesWhereItGoesOn(scroll, MaterialTheme.colorScheme.surfaceContainerLow, isVertical = true)
-                .verticalScroll(scroll)
-        },
+    val scope = rememberCoroutineScope()
+    val step = with(LocalDensity.current) { KeyboardScrollStep.toPx() }
+    val interactions = remember { MutableInteractionSource() }
+    val isFocused by interactions.collectIsFocusedAsState()
+    val showsFocus = isFocused && LocalInputModeManager.current.inputMode == InputMode.Keyboard
+    BoxWithConstraints(
+        modifier
+            .then(if (showsFocus) Modifier.border(2.dp, MaterialTheme.colorScheme.primary) else Modifier)
+            .fadesWhereItGoesOn(scroll, MaterialTheme.colorScheme.surfaceContainerLow, isVertical = true)
+            .then(
+                // A stop for the keys only where they have something to do there
+                if (scroll.maxValue in 1..<Int.MAX_VALUE) {
+                    Modifier
+                        .scrolledByKeys(scroll, scope, step) { scroll.viewportSize - step }
+                        .focusable(interactionSource = interactions)
+                } else {
+                    Modifier
+                },
+            ),
     ) {
-        Status(
-            texts.ifEmpty { listOfNotNull(saved) }.joinToString(" "),
-            spoken.ifEmpty { listOf(saved ?: stringResource(R.string.nothingToSave)) }.joinToString(" ").toSpeak(),
-            look,
-            leftHanded,
-            most,
-            // Not for a total that goes up with the time
-            news = Triple(sheet.changes, sheet.refused, justChanged),
-            tag = TestTags.SHEET_STATUS,
-            action = justChanged?.let { { UndoButton(focus) { onUndo(it) } } },
-        )
+        val most = if (isTight) maxHeight else Dp.Infinity
+        Column(Modifier.verticalScroll(scroll)) {
+            Status(
+                texts.ifEmpty { listOfNotNull(saved) }.joinToString(" "),
+                spoken.ifEmpty { listOf(saved ?: stringResource(R.string.nothingToSave)) }.joinToString(" ").toSpeak(),
+                look,
+                leftHanded,
+                most,
+                // Not for a total that goes up with the time
+                news = Triple(sheet.changes, sheet.refused, justChanged),
+                tag = TestTags.SHEET_STATUS,
+                action = justChanged?.let { { UndoButton(focus) { onUndo(it) } } },
+            )
+        }
     }
 }
 

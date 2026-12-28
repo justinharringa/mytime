@@ -28,6 +28,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 
 /** What the user changes about a day in its sheet, before any of it is saved, and what that would make of the day. */
@@ -213,6 +214,36 @@ public class DaySheetTest {
     }
 
     // It goes by what the day would be, not by what it is
+    // Whoever forgot to check out the day before is not checked in for good
+    @Test
+    public void aDayBeforeThatIsMissingATimeMakesNoRoomForABreak() {
+        save(DAY.minusDays(1), "09:00");
+        save(DAY, "09:00", "12:00", "13:00", "17:00");
+        for (String from : List.of("12:20", "18:00")) {
+            openABreak();
+            pick(from);
+            assertRefused(Why.NOT_CHECKED_IN, from, from);
+        }
+        addABreak("11:30", "13:30");
+        assertRefused(Why.NOT_A_BREAK, "11:30", "13:30");
+        assertTrue(sheet.getCanClose());
+        addABreak("10:00", "10:15");
+        assertRows("In 09:00", "Out 10:00 new", "In 10:15 new", "Out 12:00", "In 13:00", "Out 17:00");
+    }
+
+    // The clock shows 1:10 AM twice, and the user was only there the first time
+    @Test
+    public void aBreakStartsAtTheOneOfTwoTimesThatTheUserWasCheckedInAt() {
+        final LocalDate back = LocalDate.of(2026, 11, 1);
+        sheet = new DaySheet(back);
+        final ZonedDateTime end = back.atTime(1, 45).atZone(NEW_YORK).withEarlierOffsetAtOverlap();
+        save(at(back, "00:00"), end);
+        addABreak("01:10", "01:20");
+        assertNull(sheet.getRefused());
+        assertEquals(Duration.ofMinutes(10), lengthOfTheBreak());
+        assertTrue(sheet.getChanges().getAdded().get(1).getMoment().isBefore(end));
+    }
+
     @Test
     public void aBreakCanGoWhereAnotherOneIsToBeDeleted() {
         save(DAY, "09:00", "12:00", "13:00", "17:00");
@@ -332,15 +363,72 @@ public class DaySheetTest {
         delete("12:00");
         add("10:00");
 
-        final CheckInChanges changes = sheet.getChanges().toSave(list().all());
+        final CheckInChanges changes = sheet.getChanges().toSave(list().all(), DAY);
 
-        assertEquals(Map.of(2L, at(DAY, "12:00").toInstant(), 3L, at(DAY, "17:00").toInstant()), changes.getSeen());
+        assertEquals(Map.of(1L, at(DAY, "09:00").toInstant(), 2L, at(DAY, "12:00").toInstant(),
+                3L, at(DAY, "17:00").toInstant()), changes.getSeen());
         assertEquals(Map.of(3L, at(DAY, "17:30").toInstant()), changes.getMoved());
         assertEquals(List.of(2L), List.copyOf(changes.getDeleted()));
         assertEquals(List.of(at(DAY, "10:00")), changes.getAdded());
     }
 
+    // The check-in that comes after a flight counts for this day once this one has no check-out
+    @Test
+    public void aTimeThatAChangeBringsFromTheNextDayCanBeTakenBackToo() {
+        final ZoneId losAngeles = ZoneId.of("America/Los_Angeles");
+        final ZoneId tokyo = ZoneId.of("Asia/Tokyo");
+        final LocalDate next = DAY.plusDays(1);
+        save(DAY.atTime(8, 0).atZone(losAngeles), DAY.atTime(10, 0).atZone(losAngeles),
+                next.atTime(16, 0).atZone(tokyo), next.atTime(18, 0).atZone(tokyo));
+        delete("10:00");
+        assertRows("In 08:00", "10:00 deleted", "Out 16:00");
+
+        change("16:00", "15:00");
+        assertRows("In 08:00", "10:00 deleted", "Out 15:00 was 16:00");
+        takeBack("15:00");
+        delete("16:00");
+        assertTrue(rows().toString(), rows().contains("16:00 deleted"));
+        takeBackDeleted("16:00");
+        assertRows("In 08:00", "10:00 deleted", "Out 16:00");
+    }
+
+    @Test
+    public void theDatabaseIsToldOfAllThatTheUserSawAroundTheDay() {
+        save(DAY.minusDays(9), "09:00");
+        save(DAY, "09:00", "17:00");
+        save(TODAY, "08:00");
+        addABreak("12:00", "12:30");
+
+        final CheckInChanges changes = sheet.getChanges().toSave(list().all(), DAY);
+
+        assertEquals(Set.of(2L, 3L, 4L), changes.getSeen().keySet());
+        for (LocalDate date : List.of(DAY.minusDays(1), DAY, DAY.plusDays(1))) {
+            assertTrue(changes.getSpan().contains(at(date, "00:00").toInstant()));
+            assertTrue(changes.getSpan().contains(at(date, "23:59").toInstant()));
+        }
+    }
+
     // ---- What the day would be ----
+
+    // The check-in before it is gone, and then the break is all that is counted
+    @Test
+    public void aBreakThatWouldBeTimeWorkedIsAWarning() {
+        save(DAY, "10:37");
+        addABreak("14:43", "14:49");
+        delete("10:37");
+        assertWouldBe("0h6!");
+    }
+
+    // Nobody is checked out by yesterday's check-in
+    @Test
+    public void whatTheUserWouldBeIsNotSaidByATimeOfAnotherDay() {
+        sheet = new DaySheet(TODAY);
+        now = TODAY.atTime(12, 6).atZone(NEW_YORK);
+        save(TODAY.minusDays(1), "16:48");
+        save(TODAY, "11:00");
+        change("11:00", "22:57");
+        assertWouldBe("nothing instead of 1h6!");
+    }
 
     @Test
     public void aBreakTakesTimeOffAndThatIsNoWarning() {

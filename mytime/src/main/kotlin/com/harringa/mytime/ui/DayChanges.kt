@@ -4,9 +4,12 @@ import android.os.Bundle
 import com.harringa.mytime.repository.CheckInChanges
 import com.harringa.mytime.view.ListedCheckIn
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
+import java.time.ZoneOffset
 import java.time.ZonedDateTime
 import java.time.temporal.ChronoUnit
+import java.util.Objects
 
 private const val MOVED = "moved"
 private const val MOVED_TO = "movedTo"
@@ -33,6 +36,12 @@ class DayChanges private constructor(
     val added: List<ListedCheckIn>,
     val breaks: List<Pair<Long, Long>>,
 ) {
+
+    /** Whether the two would do the same, also if one of them has been through a rotation. */
+    override fun equals(other: Any?): Boolean = other is DayChanges && moved == other.moved &&
+        deleted == other.deleted && added == other.added && breaks == other.breaks
+
+    override fun hashCode(): Int = Objects.hash(moved, deleted, added, breaks)
 
     fun isEmpty(): Boolean = moved.isEmpty() && deleted.isEmpty() && added.isEmpty()
 
@@ -105,16 +114,20 @@ class DayChanges private constructor(
     /**
      * What to do in the database.
      *
-     * @param saved the check-ins as the user has seen them. If one of them is another by now, nothing
-     * is saved.
+     * @param saved the check-ins as the user has seen them in the sheet of [day]. If those around it are
+     * others by now, nothing is saved.
      */
-    fun toSave(saved: List<ListedCheckIn>): CheckInChanges {
-        val seen = saved.filter { it.id in moved || it.id in deleted }.associate { it.id to it.moment.toInstant() }
+    fun toSave(saved: List<ListedCheckIn>, day: LocalDate): CheckInChanges {
+        // Those of the day in any zone, and what can be with it after a flight
+        val span = day.minusDays(2).atStartOfDay(ZoneOffset.UTC).toInstant()..
+            day.plusDays(3).atStartOfDay(ZoneOffset.UTC).toInstant()
+        val seen = saved.filter { it.id in moved || it.id in deleted || it.moment.toInstant() in span }
         return CheckInChanges(
-            seen,
+            seen.associate { it.id to it.moment.toInstant() },
             moved = moved.mapValues { (_, to) -> to.toInstant() },
             deleted,
             added = added.map { it.moment }.sorted(),
+            span,
         )
     }
 

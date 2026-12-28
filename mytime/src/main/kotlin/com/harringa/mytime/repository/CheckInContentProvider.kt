@@ -207,24 +207,26 @@ class CheckInContentProvider private constructor(context: Context) {
      * check-in is as it was.
      *
      * Returns null, and changes nothing, if one of those to change is not there any more as the user has
-     * seen it, or if one would get into a minute that has another check-in. One that is moved or deleted
-     * by this makes room for another.
+     * seen it, if there are others by now around the day that they have seen, or if one would get into a
+     * minute that has another check-in. One that is moved or deleted by this makes room for another.
      *
      * One that is moved stays in its row, with the time zone that it has.
      *
      * @param now as in [saveAllNew]
      */
     fun change(changes: CheckInChanges, now: ZonedDateTime): ChangedCheckIns? = database.transaction {
-        val rows = changes.seen.mapValues { (id, _) -> row(id) }
-        if (rows.any { (id, row) -> row?.getAsLong(DatabaseHelper.CHECKIN_DATETIME) != changes.seen[id]?.toEpochMilli() }) {
-            Log.d(TAG, "Not changing ${rows.size}: they have changed")
+        val saved = millisOfRows()
+        val isAsSeen = changes.seen.all { (id, moment) -> saved[id] == moment.toEpochMilli() } &&
+            saved.none { (id, millis) -> id !in changes.seen && changes.span?.contains(Instant.ofEpochMilli(millis)) == true }
+        if (!isAsSeen) {
+            Log.d(TAG, "Not changing the check-ins: they have changed")
             return@transaction null
         }
-        val before = rows.values.filterNotNull()
-        val taken = TreeSet(millisOfRows().filterKeys { it !in rows }.values)
+        val before = (changes.moved.keys + changes.deleted).mapNotNull { row(it) }
+        val taken = TreeSet(saved.filterKeys { it !in changes.moved && it !in changes.deleted }.values)
         for (moment in changes.moved.values + changes.added.map { it.toInstant() }) {
             if (taken.hasOneInTheMinuteOf(moment.toEpochMilli())) {
-                Log.d(TAG, "Not changing ${rows.size}: a duplicate")
+                Log.d(TAG, "Not changing the check-ins: a duplicate")
                 return@transaction null
             }
             taken += moment.toEpochMilli()
@@ -372,16 +374,20 @@ data class SavedCheckIn(val id: Long, val moment: Instant, val zone: String?)
 /**
  * Changes to the saved check-ins that belong together: see [CheckInContentProvider.change].
  *
- * @param seen each row that is to change or to go, with the moment that the user has seen for it
+ * @param seen each row that is to change or to go, with the moment that the user has seen for it. And
+ * all others that they have seen in [span].
  * @param moved the rows that are to have another moment, with that
  * @param deleted the rows that are to go
  * @param added the moments to save a new check-in for, each on the clock that it is on
+ * @param span around the day that the user has seen. Another check-in in there turns In and Out around,
+ * so what they have asked for is no longer what they would get.
  */
-class CheckInChanges(
+class CheckInChanges @JvmOverloads constructor(
     val seen: Map<Long, Instant>,
     val moved: Map<Long, Instant>,
     val deleted: Set<Long>,
     val added: List<ZonedDateTime>,
+    val span: ClosedRange<Instant>? = null,
 )
 
 /**

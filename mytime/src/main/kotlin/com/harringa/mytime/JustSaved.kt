@@ -2,6 +2,7 @@ package com.harringa.mytime
 
 import com.harringa.mytime.repository.ChangedCheckIns
 import com.harringa.mytime.ui.CheckInTime
+import com.harringa.mytime.ui.DayChanges
 import com.harringa.mytime.view.ListedCheckIn
 import java.time.LocalDate
 import java.time.ZonedDateTime
@@ -46,9 +47,10 @@ class JustSaved(val checkIns: List<ListedCheckIn>, val pick: CheckInTime) {
 /**
  * What the user has just saved in the sheet of a day.
  *
+ * @param changes what the sheet had that is saved now
  * @param changed what an undo takes back, all of it at once
  */
-class JustChanged(val day: LocalDate, internal val changed: ChangedCheckIns)
+class JustChanged(val day: LocalDate, internal val changes: DayChanges, internal val changed: ChangedCheckIns)
 
 /**
  * The last check-in that was made, or the last day that was changed, for as long as the user can take

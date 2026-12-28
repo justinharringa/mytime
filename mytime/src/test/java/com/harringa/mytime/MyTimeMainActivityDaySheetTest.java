@@ -16,6 +16,7 @@ import static org.robolectric.Shadows.shadowOf;
 
 import android.app.Application;
 import android.content.Context;
+import android.graphics.Rect;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.view.ViewConfiguration;
@@ -36,6 +37,7 @@ import com.harringa.mytime.testing.Node;
 import com.harringa.mytime.testing.ResetCheckInContentProviderRule;
 import com.harringa.mytime.testing.Screen;
 import com.harringa.mytime.testing.TimePickerDialog;
+import com.harringa.mytime.testing.SystemInsets;
 import com.harringa.mytime.testing.TimeZoneRule;
 import com.harringa.mytime.transfer.TransferOutcome;
 import com.harringa.mytime.transfer.TransferOutcomes;
@@ -49,6 +51,7 @@ import org.robolectric.RobolectricTestRunner;
 import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
 import org.robolectric.annotation.GraphicsMode;
+import org.robolectric.shadows.ShadowDialog;
 
 import java.time.Clock;
 import java.time.Duration;
@@ -309,6 +312,29 @@ public class MyTimeMainActivityDaySheetTest {
 
     // Cancel says itself what it does
     @Test
+    public void aSwipeDownClosesItAndAsksFirstWithChanges() {
+        try (ActivityScenario<MyTimeMainActivity> scenario = launch(1)) {
+            for (String on : List.of(TestTags.SHEET_TITLE, TestTags.SHEET_LIST)) {
+                DaySheetOnScreen sheet = open(day);
+                screen.tagged(on).swipeDownFrom(dp(60), dp(10), dp(250));
+                waitForADoubleTap();
+                assertNull(on, daySheet(screen));
+
+                sheet = open(day);
+                sheet.tapIcon("Delete 9:00 AM");
+                screen.tagged(on).swipeDownFrom(dp(60), dp(10), dp(8));
+                assertFalse(aMessageShows());
+                screen.tagged(on).swipeDownFrom(dp(60), dp(10), dp(250));
+                assertEquals(on, "Discard the changes?", screen.latestMessage().title().text());
+                waitForADoubleTap();
+                screen.latestMessage().button("Discard").click();
+                waitForADoubleTap();
+                assertNull(on, daySheet(screen));
+            }
+        }
+    }
+
+    @Test
     public void cancelClosesItWithoutTheChanges() {
         try (ActivityScenario<MyTimeMainActivity> scenario = launch(1)) {
             final DaySheetOnScreen sheet = open(day);
@@ -546,6 +572,35 @@ public class MyTimeMainActivityDaySheetTest {
         }
     }
 
+    // Beside why a time is not there, it would seem to be about that
+    @Test
+    public void undoIsNotBesideWhyATimeIsNotThere() {
+        try (ActivityScenario<MyTimeMainActivity> scenario = launch(1)) {
+            final DaySheetOnScreen sheet = open(day);
+            sheet.tapIcon("Delete 5:00 PM");
+            saveIn(sheet);
+            sheet.addATime(9, 0);
+            assertEquals("9:00 AM is already saved.", sheet.status());
+            assertFalse(sheet.has("Undo"));
+            sheet.back();
+            assertEquals(inShort(day) + " is saved", screen.saidOfTheCheckIn().text());
+        }
+    }
+
+    // A frame around it is what Switch Access shows: not one around Save
+    @Test
+    @Config(sdk = 36)
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    public void whatClosesItBesideItIsBesideIt() {
+        try (ActivityScenario<MyTimeMainActivity> scenario = launch(1)) {
+            open(day);
+            final Rect beside = new Rect();
+            screen.icon("Close sheet").forTalkBack().getBoundsInScreen(beside);
+            assertTrue(beside.toShortString(), beside.top == 0 && !beside.isEmpty());
+            assertTrue(beside.toShortString(), beside.bottom <= screen.tagged(TestTags.SHEET).top());
+        }
+    }
+
     // ---- A keyboard ----
 
     @Test
@@ -575,6 +630,83 @@ public class MyTimeMainActivityDaySheetTest {
             assertTrue(sheet.titleNode().hasFocus());
             sheet.titleNode().press("Tab");
             assertTrue(sheet.time("In, 9:00 AM").hasFocus());
+        }
+    }
+
+    @Test
+    public void aSecondEnterOnTheBinDoesNotTakeItBack() {
+        screen.isUsedWithAKeyboard();
+        try (ActivityScenario<MyTimeMainActivity> scenario = launch(1)) {
+            final DaySheetOnScreen sheet = open(day);
+            final Node bin = sheet.icon("Delete 5:00 PM");
+            bin.focus();
+            bin.press("Enter");
+            sheet.icon("Keep 5:00 PM").press("Enter");
+            assertEquals("5:00 PM, deleted", sheet.times().get(3));
+            letPass(1_100);
+            sheet.icon("Keep 5:00 PM").press("Enter");
+            assertEquals("Out, 5:00 PM", sheet.times().get(3));
+        }
+    }
+
+    // Where the title scrolls with the times, the focus goes to the handle
+    @Test
+    @Config(sdk = 36, qualifiers = "w400dp-h330dp-land")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    public void inALowWindowTheKeysReachAllOfIt() {
+        RuntimeEnvironment.setFontScale(2f);
+        screen.isUsedWithAKeyboard();
+        try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
+            final DaySheetOnScreen sheet = open(day);
+            sheet.tapIcon("Delete 12:00 PM");
+            sheet.addABreak(11, 0, 14, 0);
+            final Node keys = screen.tagged(TestTags.SHEET);
+            final int end = sheet.button("Save").top();
+            assertTrue(sheet.statusNode().bottom() + " in " + end, sheet.statusNode().bottom() > end);
+            sheet.button("Save").focus();
+            keys.press("Up");
+            for (int press = 0; press < 10 && sheet.statusNode().bottom() > end; press++) {
+                keys.press("Down");
+            }
+            assertTrue(sheet.statusNode().bottom() <= end);
+            assertTrue(sheet.statusNode().height() > dp(48));
+
+            for (int press = 0; press < 30 && !screen.icon("Close").hasFocus(); press++) {
+                keys.press("Up");
+            }
+            assertTrue(screen.icon("Close").hasFocus());
+            assertFalse(sheet.titleNode().isPartlyHidden());
+
+            // The second Enter on Save is not for the handle, which has the focus now
+            sheet.button("Save").focus();
+            sheet.button("Save").press("Enter");
+            keys.press("Enter");
+            waitUntil("the save", () -> sheet.has("Undo"));
+            assertTrue(sheet.isShowing());
+        }
+    }
+
+    // The bars take of it as well, and why there is no break is as long as what the day would be
+    @Test
+    @Config(sdk = 36)
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    public void whateverItHasToSayThereIsRoomForATime() {
+        for (String window : List.of("w320dp-h640dp 2", "w360dp-h640dp 2", "w360dp-h480dp 1.5", "w411dp-h400dp 1.3", "w360dp-h310dp 1")) {
+            RuntimeEnvironment.setQualifiers("en-rUS-" + window.split(" ")[0] + "-port-xhdpi");
+            RuntimeEnvironment.setFontScale(Float.parseFloat(window.split(" ")[1]));
+            try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
+                final DaySheetOnScreen sheet = open(day);
+                SystemInsets.give(ShadowDialog.getLatestDialog().getWindow(), dp(24), dp(48), 0, 0);
+                settle();
+                sheet.tapIcon("Delete 12:00 PM");
+                sheet.addABreak(11, 0, 14, 0);
+                assertTrue(window, sheet.status().startsWith("No break added"));
+                final int room = screen.tagged(TestTags.SHEET_LIST).height();
+                assertTrue(window + ": " + room, room >= dp(56));
+                assertFalse(window, sheet.button("Save").isPartlyHidden());
+                sheet.tapIcon("Keep 12:00 PM");
+                assertEquals(window, List.of(AS_SAVED), sheet.times());
+            }
         }
     }
 
@@ -758,6 +890,99 @@ public class MyTimeMainActivityDaySheetTest {
             waitForADoubleTap();
             assertEquals(5, sheet.times().size());
             assertTrue(provider.getAll().contains(day.atTime(17, 0)));
+        }
+    }
+
+    // A time that has come in between would turn the break into time worked
+    @Test
+    public void aBreakIsNotSavedIntoADayThatHasGotOtherTimesSince() {
+        try (ActivityScenario<MyTimeMainActivity> scenario = launch(1)) {
+            final DaySheetOnScreen sheet = open(day);
+            sheet.addABreak(15, 0, 15, 20);
+            provider.saveCheckIns(withoutZone(List.of(at(day.atTime(14, 30)), at(day.atTime(16, 0)))));
+            sheet.tap("Save");
+
+            waitUntil("the message", this::aMessageShows);
+            assertTrue(screen.latestMessage().text().contains("have changed since"));
+            assertEquals(6, provider.getAll().size());
+            screen.latestMessage().ok();
+            waitForADoubleTap();
+            assertEquals(8, sheet.times().size());
+        }
+    }
+
+    @Test
+    public void aDayThatIsSavedDoesNotSayThatItIsNotWhenTheListCannotBeReadThen() throws Exception {
+        try (ActivityScenario<MyTimeMainActivity> scenario = launch(1)) {
+            final DaySheetOnScreen sheet = open(day);
+            sheet.tapIcon("Delete 9:00 AM");
+            final CountDownLatch otherWork = Databases.occupyTheDatabaseThread();
+            sheet.tap("Save");
+            Databases.nextOnTheDatabaseThread(() -> Databases.loseTheCheckIns(context));
+            otherWork.countDown();
+
+            waitUntil("the message", this::aMessageShows);
+            assertEquals("Check-ins not opened", screen.latestMessage().title().text());
+            assertNull(daySheet(screen));
+        }
+    }
+
+    // There is no sheet to be seen then, and nothing else would say why
+    @Test
+    public void aListThatCannotBeReadIsSaidAlsoWithATimePickerOpen() {
+        try (ActivityScenario<MyTimeMainActivity> scenario = launch(1)) {
+            open(day).tap("Add a time");
+            Databases.loseTheCheckIns(context);
+            scenario.recreate();
+            waitUntil("the message", this::aMessageShows);
+            assertEquals("Check-ins not opened", screen.latestMessage().title().text());
+        }
+    }
+
+    // What is not saved can still be left, with the list as it was
+    @Test
+    public void theSheetCanBeClosedWhenTheListCannotBeReadAnyMore() {
+        try (ActivityScenario<MyTimeMainActivity> scenario = launch(1)) {
+            final DaySheetOnScreen sheet = open(day);
+            sheet.tapIcon("Delete 9:00 AM");
+            Databases.loseTheCheckIns(context);
+            sheet.tap("Save");
+            waitUntil("the messages", this::aMessageShows);
+            while (aMessageShows()) {
+                screen.latestMessage().ok();
+                waitForADoubleTap();
+            }
+            assertEquals("9:00 AM, deleted", sheet.times().get(0));
+            sheet.tap("Cancel");
+            assertNull(daySheet(screen));
+        }
+    }
+
+    // Material asks again whether it can go when it is out of view. The end of the save is in between.
+    @Test
+    public void aSheetThatIsOnItsWayOutWhenTheSaveEndsIsGone() throws Exception {
+        for (int frames : new int[] {1, 2, 3, 5}) {
+            try (ActivityScenario<MyTimeMainActivity> scenario = launch(1)) {
+                final DaySheetOnScreen sheet = open(day);
+                sheet.tapIcon("Delete 9:00 AM");
+                final CountDownLatch otherWork = Databases.occupyTheDatabaseThread();
+                sheet.tap("Save");
+                final Object[] list = new Object[2];
+                scenario.onActivity(activity -> list[0] = screen.listReadBy(activity));
+                screen.withoutAnimations(() -> {
+                    sheet.back();
+                    screen.advanceBy(16L * frames);
+                    otherWork.countDown();
+                    waitUntil("the save", () -> {
+                        scenario.onActivity(activity -> list[1] = screen.listReadBy(activity));
+                        return list[1] != list[0];
+                    });
+                });
+                waitForADoubleTap();
+                assertNull("after " + frames, daySheet(screen));
+                screen.button("Undo").click();
+                waitUntil("the undo", () -> provider.getAll().size() == 4);
+            }
         }
     }
 

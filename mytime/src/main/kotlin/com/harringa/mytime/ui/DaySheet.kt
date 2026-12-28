@@ -105,7 +105,9 @@ data class DaySheet(
      * @param then [checkIns] with the [changes]
      */
     fun rows(checkIns: CheckInList, then: CheckInList): List<Row> {
-        val saved = checkIns.ofDay(day).associateBy { it.id }
+        // With those of the day before or after that a change has brought here, and that are changed now
+        val saved = (checkIns.near(day).filter { it.id in changes.moved || it.id in changes.deleted } + checkIns.ofDay(day))
+            .associateBy { it.id }
         val ofTheDay = then.ofDay(day)
         // One that the user has set can count for the day before, after a flight. It is still theirs.
         val elsewhere = (saved.keys + changes.moved.keys + changes.added.map { it.id }) - ofTheDay.mapTo(HashSet()) { it.id }
@@ -202,11 +204,12 @@ data class DaySheet(
                 }
             }
             What.BREAK_START -> {
-                val from = another()
-                val refused = isThere(from) ?: Refused(Why.NOT_CHECKED_IN, from).takeUnless { then.isCheckedInAt(from) }
-                if (refused != null) {
-                    return refusedAs(refused)
-                }
+                val set = another()
+                fun whyNot(from: ZonedDateTime) =
+                    isThere(from) ?: Refused(Why.NOT_CHECKED_IN, from).takeUnless { then.isCheckedInAt(from) }
+                // Where the clock shows it twice, the user may have been checked in at only one of the two
+                val from = listOf(set, set.withEarlierOffsetAtOverlap(), set.withLaterOffsetAtOverlap())
+                    .firstOrNull { whyNot(it) == null } ?: return refusedAs(checkNotNull(whyNot(set)))
                 // Another picker, not this one with other words in it: a second tap on OK is not for that
                 val to = from.plus(A_BREAK).takeIf { it.toLocalDate() == from.toLocalDate() } ?: from
                 copy(
@@ -285,12 +288,10 @@ data class DaySheet(
 
         private fun CheckInList.isCheckedInAt(moment: ZonedDateTime): Boolean = isCheckedInAllOf(moment, moment)
 
-        // From one to the other, with no time in between, nor at either of them
+        // From one to the other, with no time in between, nor at either of them. On the day that they count
+        // for: a day before it that is missing a time says nothing about this one.
         private fun CheckInList.isCheckedInAllOf(from: ZonedDateTime, to: ZonedDateTime): Boolean =
-            (-2L..2L).any { offset ->
-                val day = ofDay(from.toLocalDate().plusDays(offset))
-                val before = day.count { it.moment.isBefore(from) }
-                before % 2 == 1 && day.none { !it.moment.isBefore(from) && !it.moment.isAfter(to) }
-            }
+            dayWith(from).isCheckOut && dayWith(to).isCheckOut &&
+                near(from).none { !it.moment.isBefore(from) && !it.moment.isAfter(to) }
     }
 }
