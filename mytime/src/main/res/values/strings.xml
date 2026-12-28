@@ -146,7 +146,7 @@
     <string name="keepEditingButton">Keep editing</string>
     <!-- The messages when the database refuses it. %1$s is the day in full. -->
     <string name="changesNotSavedMessage">The changes to %1$s could not be saved. The day is as it was.</string>
-    <string name="changesOutOfDateMessage">The changes to %1$s were not saved, because its times have changed since. Look at them again, then save.</string>
+    <string name="changesOutOfDateMessage">The changes to %1$s were not saved, because its times have changed since. Look at the day again before you save.</string>
     <string name="notUndoneTitle">Not undone</string>
     <string name="changesNotUndoneMessage">The changes to %1$s could not be undone. They are still saved.</string>
     <!-- After Undo for one check-in. %1$s is its time as the list shows it, 9:00 AM or 9:00 AM PT,

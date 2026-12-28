@@ -112,6 +112,18 @@ class DayChanges private constructor(
     }
 
     /**
+     * One of the times of this that cannot be saved, as [list] has got another one in its minute since, from
+     * an import say. Null if there is none.
+     */
+    fun alreadyIn(list: CheckInList): ZonedDateTime? {
+        if (isEmpty()) {
+            return null
+        }
+        val minutes = list.all().filterNot { it.id in moved || it.id in deleted }.mapTo(HashSet()) { it.moment.minute() }
+        return (moved.values + added.map { it.moment }).firstOrNull { it.minute() in minutes }
+    }
+
+    /**
      * What to do in the database.
      *
      * @param saved the check-ins as the user has seen them in the sheet of [day]. If those around it are

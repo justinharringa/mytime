@@ -2,6 +2,7 @@ package com.harringa.mytime.ui
 
 import android.os.SystemClock
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -73,6 +74,8 @@ import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
@@ -206,6 +209,12 @@ internal fun DaySheetDialog(
             }
         }
     }
+    LaunchedEffect(sheet.changes) {
+        // Only for what there was to lose then
+        if (!sheet.canClose) {
+            isOnItsWay = false
+        }
+    }
     val state = rememberBottomSheetState(SheetValue.Hidden, SheetValues, confirm)
     val scope = rememberCoroutineScope()
     val close = {
@@ -318,7 +327,8 @@ private fun ColumnScope.SheetContent(
     val cancelWorks by rememberUpdatedState(canCancel)
     fun ifEnabled(action: () -> Unit): () -> Unit = { if (works) action() }
     val whileItWorks = Modifier.ignoringTouchesThatBeginWhile { !works }
-    val clicks = remember { SecondClicks() }
+    // The keys are on the handle at first, and the second Enter on the day is not for that
+    val clicks = remember { SecondClicks().apply { becomesOther(HANDLE) } }
     // What has the focus can go with the click on it. It is then on what stays.
     val titleFocus = remember { FocusRequester() }
     val list = rememberLazyListState()
@@ -330,6 +340,7 @@ private fun ColumnScope.SheetContent(
             clicks.becomesOther(HANDLE)
         }
     }
+    val statusScroll = rememberScrollState()
     val title = @Composable { Title(sheet, checkIns, dailyTarget, now, titleFocus.takeUnless { isTiny }, isTight) }
 
     Column(
@@ -417,6 +428,7 @@ private fun ColumnScope.SheetContent(
                     justChanged.takeIf { sheet.refused == null },
                     leftHanded,
                     isTight,
+                    statusScroll,
                     { clock.time(it, zone) },
                     titleFocus,
                     onUndo = { changed ->
@@ -429,6 +441,9 @@ private fun ColumnScope.SheetContent(
                 )
             },
         )
+        if (statusScroll.canScrollForward) {
+            HorizontalDivider()
+        }
         Column(margins.padding(top = if (isTight) 4.dp else 8.dp, bottom = if (isTight) 4.dp else 16.dp)) {
             if (!sheet.changes.isEmpty()) {
                 val height = Modifier.heightIn(min = if (isTight) 48.dp else 56.dp)
@@ -514,35 +529,63 @@ private fun ListAndStatus(
 private val PulledFar = 56.dp
 private val PulledFast = 125.dp
 
+// The last of a finger's way comes a little after it has lifted
+private const val AFTER_THE_FINGER_MILLIS = 100L
+
 /**
  * Calls [ask] for a swipe down that would close the sheet if nothing was to be lost. As there, one in the
  * list first scrolls that to its start.
+ *
+ * And keeps the sheet where it is when something else scrolls the list to its start: a key, a wheel, TalkBack
+ * or Switch Access. Material takes what is left of that for a finger that pulls the sheet down, but none lifts
+ * then, and the sheet would stay halfway.
  */
 @Composable
 private fun Modifier.askingWhenPulledDown(isEnabled: Boolean, ask: () -> Unit): Modifier {
     val density = LocalDensity.current
-    val askNow by rememberUpdatedState { if (isEnabled) ask() }
+    val asks by rememberUpdatedState(isEnabled)
+    val askNow by rememberUpdatedState(ask)
     val pull = remember(density) {
         object : NestedScrollConnection {
             private var pulled = 0f
+            private var isTouched = false
+            private var liftedAt = 0L
+
+            fun touched(isDown: Boolean) {
+                if (isDown && !isTouched) {
+                    pulled = 0f
+                } else if (!isDown && isTouched) {
+                    liftedAt = SystemClock.uptimeMillis()
+                }
+                isTouched = isDown
+            }
+
+            private fun isByAFinger() = isTouched || SystemClock.uptimeMillis() - liftedAt < AFTER_THE_FINGER_MILLIS
 
             fun by(delta: Float) {
                 pulled = maxOf(0f, pulled + delta)
             }
 
             fun ends(velocity: Float) {
-                val asks = with(density) { pulled >= PulledFar.toPx() || pulled > 0 && velocity >= PulledFast.toPx() }
+                val isFar = with(density) { pulled >= PulledFar.toPx() || pulled > 0 && velocity >= PulledFast.toPx() }
                 pulled = 0f
-                if (asks) {
+                if (isFar && asks) {
                     askNow()
                 }
             }
 
-            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-                if (source == NestedScrollSource.UserInput) {
-                    by(available.y)
-                }
-                return Offset.Zero
+            // On its way back up, the finger first takes back what it has pulled
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                val back = if (source == NestedScrollSource.UserInput) available.y.coerceIn(-pulled, 0f) else 0f
+                by(back)
+                return Offset(0f, back)
+            }
+
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset = when {
+                source != NestedScrollSource.UserInput -> Offset.Zero
+                !isByAFinger() -> available
+                asks -> available.also { by(it.y) }
+                else -> Offset.Zero
             }
 
             override suspend fun onPreFling(available: Velocity): Velocity {
@@ -551,7 +594,13 @@ private fun Modifier.askingWhenPulledDown(isEnabled: Boolean, ask: () -> Unit): 
             }
         }
     }
-    return nestedScroll(pull).draggable(
+    return pointerInput(pull) {
+        awaitPointerEventScope {
+            while (true) {
+                pull.touched(awaitPointerEvent(PointerEventPass.Initial).changes.any { it.pressed })
+            }
+        }
+    }.nestedScroll(pull).draggable(
         rememberDraggableState(pull::by),
         Orientation.Vertical,
         isEnabled,
@@ -816,6 +865,7 @@ private fun SheetStatus(
     justChanged: JustChanged?,
     leftHanded: Boolean,
     isTight: Boolean,
+    scroll: ScrollState,
     write: (ZonedDateTime) -> String,
     focus: FocusRequester,
     onUndo: (JustChanged) -> Unit,
@@ -836,7 +886,6 @@ private fun SheetStatus(
         saved != null -> Look.SAVED
         else -> Look.NOTHING
     }
-    val scroll = rememberScrollState()
     val scope = rememberCoroutineScope()
     val step = with(LocalDensity.current) { KeyboardScrollStep.toPx() }
     val interactions = remember { MutableInteractionSource() }

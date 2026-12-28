@@ -411,7 +411,8 @@ internal fun Status(
                     Text(
                         text,
                         if (news != null) {
-                            Modifier.testTag(tag).semantics {
+                            // Without a width it would not be there for TalkBack
+                            (if (look == Look.NOTHING) Modifier.fillMaxWidth() else Modifier).testTag(tag).semantics {
                                 contentDescription = spoken
                                 if (isNews) {
                                     liveRegion = LiveRegionMode.Polite

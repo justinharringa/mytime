@@ -402,26 +402,31 @@ class Node internal constructor(
     }
 
     /** As [dragDownFrom], on the clock that the app goes by, in a fifth of a second. */
-    fun swipeDownFrom(x: Float, y: Float, pixels: Float) {
+    fun swipeDownFrom(x: Float, y: Float, pixels: Float) = swipeFrom(x, y, pixels)
+
+    /** The same, with one way after the other: down by so many pixels, or up by less than none. */
+    fun swipeFrom(x: Float, y: Float, vararg ways: Float) {
         val view = (node.root as ViewRootForTest).view
         val from = node.boundsInRoot.topLeft + Offset(x, y)
         val downAt = SystemClock.uptimeMillis()
-        val steps = 12
-        for (step in 0..steps + 1) {
-            val action = when (step) {
-                0 -> MotionEvent.ACTION_DOWN
-                steps + 1 -> MotionEvent.ACTION_UP
-                else -> MotionEvent.ACTION_MOVE
-            }
+        fun touch(action: Int, y: Float) {
             screen.onTheMainThread {
-                val downBy = pixels * minOf(step, steps) / steps
-                val touch = MotionEvent.obtain(downAt, SystemClock.uptimeMillis(), action, from.x, from.y + downBy, 0)
+                val touch = MotionEvent.obtain(downAt, SystemClock.uptimeMillis(), action, from.x, y, 0)
                 touch.source = InputDevice.SOURCE_TOUCHSCREEN
                 view.dispatchTouchEvent(touch)
                 touch.recycle()
             }
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16))
         }
+        touch(MotionEvent.ACTION_DOWN, from.y)
+        var at = from.y
+        for (way in ways) {
+            repeat(12) {
+                at += way / 12
+                touch(MotionEvent.ACTION_MOVE, at)
+            }
+        }
+        touch(MotionEvent.ACTION_UP, at)
         screen.settle()
     }
 

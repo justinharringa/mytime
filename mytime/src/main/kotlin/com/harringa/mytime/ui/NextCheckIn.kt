@@ -360,9 +360,11 @@ class NextCheckIn private constructor(
             val isOutSinceYesterday = day == today.minusDays(1) && checkIns.on(today).isEmpty() &&
                 checkIns.openSinceYesterday(minute) != null && after.isNotEmpty() && after.size.isEven()
             val turnsAround = (openNow == null) != (openThen == null)
-            // By a time that the user has left alone. One that they have set says so itself.
+            // By a time that the user has left alone, or that is out instead of in by something else they have
+            // changed. One that they have set says so itself.
             val latest = then.latestCheckInAt(minute)
-                ?.takeIf { (turnsAround || isOutSinceYesterday) && it.id !in changes.moved && changes.added.none { new -> new.id == it.id } }
+                ?.takeIf { (turnsAround || isOutSinceYesterday) && changes.added.none { new -> new.id == it.id } }
+                ?.takeIf { it.id !in changes.moved || turnsAround(it.id, checkIns, then) }
             // Not by one of a day that stays as it is: that would be about another day than the rest of it
             val leaves = latest?.takeIf { !isMissingATime && then.isOutAt(it) == (openThen == null) && isAnother(then.dayOf(it)) }
                 ?.moment?.truncatedTo(ChronoUnit.MINUTES)
@@ -399,31 +401,29 @@ class NextCheckIn private constructor(
                 leaves,
                 isOver = isOver && !turnsAround,
                 takesFromAnotherDay,
-                isLessOnPurpose = (latest == null || leaves != null) && !turnsOthersAround(day, changes, checkIns, then),
+                isLessOnPurpose = (latest == null || leaves != null) && checkIns.ofDay(day).none { turnsAround(it.id, checkIns, then) },
                 hasNoTimes = after.isEmpty(),
                 countsABreak = countsABreak(day, changes, then),
             )
         }
 
-        // Whether one that the user has left alone was in and would be out, or the other way round
-        private fun turnsOthersAround(
-            day: LocalDate,
-            changes: DayChanges,
-            checkIns: CheckInList,
-            then: CheckInList,
-        ): Boolean {
-            val places = then.ofDay(day).withIndex().associate { (place, checkIn) -> checkIn.id to place }
-            return checkIns.ofDay(day).withIndex().any { (place, checkIn) ->
-                checkIn.id !in changes.moved && places[checkIn.id]?.let { it.isEven() != place.isEven() } == true
-            }
+        // Whether the one in this row was in and would be out, or the other way round: on whatever day, as one
+        // that comes after a flight can be of another one then
+        private fun turnsAround(id: Long, checkIns: CheckInList, then: CheckInList): Boolean {
+            val place = checkIns.placeOf(id)
+            val placeThen = then.placeOf(id)
+            return place != null && placeThen != null && place.isEven() != placeThen.isEven()
         }
 
-        // With the check-in before it gone, say. What is around it is then not counted.
+        private fun CheckInList.placeOf(id: Long): Int? =
+            days.firstNotNullOfOrNull { day -> day.indexOfFirst { it.id == id }.takeIf { it >= 0 } }
+
+        // With the check-in before it gone, say, or with another time in the middle of it
         private fun countsABreak(day: LocalDate, changes: DayChanges, then: CheckInList): Boolean {
             val places = then.ofDay(day).withIndex().associate { (place, checkIn) -> checkIn.id to place }
             return changes.breaks.any { (one, other) ->
-                val first = listOfNotNull(places[one], places[other]).minOrNull()
-                first != null && first.isEven()
+                val both = listOfNotNull(places[one], places[other]).sorted()
+                both.isNotEmpty() && (both.first().isEven() || both.last() != both.first() + 1)
             }
         }
 

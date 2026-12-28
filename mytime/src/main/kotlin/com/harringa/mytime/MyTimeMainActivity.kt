@@ -541,7 +541,11 @@ class MyTimeMainActivity : ComponentActivity() {
         if (!checkInEnabled || sheet.changes.isEmpty()) {
             return
         }
-        daySheet = sheet.copy(refused = null)
+        val refused = sheet.whyNotSaved(sheet.changes, seen)
+        daySheet = sheet.copy(refused = refused)
+        if (refused != null) {
+            return
+        }
         val day = sheet.day
         val changes = sheet.changes.toSave(seen.all(), day)
         val now = ZonedDateTime.now()
@@ -887,7 +891,7 @@ class MyTimeMainActivity : ComponentActivity() {
                 val list = CheckInList(read, keepsItsPlace = keepPlace, showing = showing)
                 // Together: nothing that the list has is still to be saved
                 checkIns = list
-                daySheet = daySheet?.let { it.with(it.changes.notYetIn(list), refused = it.refused) }
+                daySheet = daySheet?.upToDateWith(list)
                 changesHaveEnded()
                 if (phoneHasMoved) {
                     phoneHasMoved = false
@@ -899,6 +903,8 @@ class MyTimeMainActivity : ComponentActivity() {
                 }
                 listIsBehind = false
                 updateCheckInEnabled()
+                // What an earlier activity was showing over the sheet, which is there again
+                show()
             }
         }
     }

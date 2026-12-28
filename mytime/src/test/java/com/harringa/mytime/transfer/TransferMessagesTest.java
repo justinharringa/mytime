@@ -195,7 +195,7 @@ public class TransferMessagesTest {
                 "The changes to Monday, January 5, 2026 could not be saved. The day is as it was.", describe(notSaved));
         assertEquals(
                 "The changes to Monday, January 5, 2026 were not saved, because its times have changed since."
-                        + " Look at them again, then save.",
+                        + " Look at the day again before you save.",
                 describe(new TransferOutcome.ChangesNotSaved(day, true)));
         final TransferOutcome notUndone = new TransferOutcome.ChangesNotUndone(day);
         assertEquals("Not undone", title(notUndone));

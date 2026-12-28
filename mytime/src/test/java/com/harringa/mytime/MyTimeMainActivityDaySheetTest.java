@@ -21,6 +21,7 @@ import android.os.Looper;
 import android.os.SystemClock;
 import android.view.ViewConfiguration;
 
+import androidx.core.view.accessibility.AccessibilityNodeInfoCompat;
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat.AccessibilityActionCompat;
 import androidx.lifecycle.Lifecycle;
 import androidx.test.core.app.ActivityScenario;
@@ -335,6 +336,50 @@ public class MyTimeMainActivityDaySheetTest {
     }
 
     @Test
+    public void aSwipeThatTheFingerTakesBackAsksNothing() {
+        save(day.atTime(18, 0), day.atTime(19, 0), day.atTime(20, 0), day.atTime(21, 0), day.atTime(21, 30),
+                day.atTime(22, 0), day.atTime(22, 30), day.atTime(23, 0), day.atTime(23, 15), day.atTime(23, 30));
+        try (ActivityScenario<MyTimeMainActivity> scenario = launch(1)) {
+            final DaySheetOnScreen sheet = open(day);
+            sheet.tapIcon("Delete 9:00 AM");
+            screen.tagged(TestTags.SHEET_LIST).swipeFrom(dp(60), dp(10), dp(150), -dp(150));
+            assertFalse(aMessageShows());
+        }
+    }
+
+    // Material moves the sheet with what the list has no use for, and expects a finger to lift after it
+    @Test
+    public void onlyAFingerMovesTheSheet() {
+        screen.isUsedWithAKeyboard();
+        try (ActivityScenario<MyTimeMainActivity> scenario = launch(1)) {
+            final DaySheetOnScreen sheet = open(day);
+            final int top = sheet.titleNode().top();
+            sheet.icon("Delete 5:00 PM").focus();
+            for (int press = 0; press < 3; press++) {
+                screen.tagged(TestTags.SHEET).press("PageUp");
+            }
+            assertEquals(top, sheet.titleNode().top());
+
+            RuntimeEnvironment.setQualifiers("+h320dp");
+            scenario.recreate();
+            final DaySheetOnScreen low = daySheet(screen);
+            final int lowTop = low.titleNode().top();
+            final AccessibilityNodeInfoCompat list = screen.tagged(TestTags.SHEET_LIST).forTalkBack();
+            assertTrue(list.performAction(AccessibilityNodeInfoCompat.ACTION_SCROLL_FORWARD));
+            settle();
+            for (int back = 0; back < 3; back++) {
+                list.performAction(AccessibilityNodeInfoCompat.ACTION_SCROLL_BACKWARD);
+                settle();
+            }
+            assertEquals(lowTop, low.titleNode().top());
+
+            low.tapIcon("Delete 9:00 AM");
+            screen.icon("Close sheet").accessibilityClick();
+            assertEquals("Discard the changes?", screen.latestMessage().title().text());
+        }
+    }
+
+    @Test
     public void cancelClosesItWithoutTheChanges() {
         try (ActivityScenario<MyTimeMainActivity> scenario = launch(1)) {
             final DaySheetOnScreen sheet = open(day);
@@ -572,6 +617,17 @@ public class MyTimeMainActivityDaySheetTest {
         }
     }
 
+    // TalkBack only hears of a change of what was there before it
+    @Test
+    @Config(sdk = 36)
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    public void theLineIsThereForTalkBackBeforeTheFirstChange() {
+        try (ActivityScenario<MyTimeMainActivity> scenario = launch(1)) {
+            final DaySheetOnScreen sheet = open(day);
+            assertEquals("Nothing to save", String.valueOf(sheet.statusNode().forTalkBack().getContentDescription()));
+        }
+    }
+
     // Beside why a time is not there, it would seem to be about that
     @Test
     public void undoIsNotBesideWhyATimeIsNotThere() {
@@ -646,6 +702,22 @@ public class MyTimeMainActivityDaySheetTest {
             letPass(1_100);
             sheet.icon("Keep 5:00 PM").press("Enter");
             assertEquals("Out, 5:00 PM", sheet.times().get(3));
+        }
+    }
+
+    @Test
+    public void aSecondEnterOnADayDoesNotCloseItsSheet() {
+        screen.isUsedWithAKeyboard();
+        try (ActivityScenario<MyTimeMainActivity> scenario = launch(1)) {
+            final Node list = screen.tagged(TestTags.CHECK_IN_LIST);
+            list.reachWithTab();
+            list.press("Enter");
+            assertTrue(screen.icon("Close").hasFocus());
+            screen.icon("Close").press("Enter");
+            assertNotNull(daySheet(screen));
+            letPass(1_100);
+            screen.icon("Close").press("Enter");
+            assertNull(daySheet(screen));
         }
     }
 
@@ -885,11 +957,47 @@ public class MyTimeMainActivityDaySheetTest {
 
             waitUntil("the message", this::aMessageShows);
             assertEquals("The changes to " + inFull(day) + " were not saved, because its times have changed since."
-                    + " Look at them again, then save.", screen.latestMessage().text());
+                    + " Look at the day again before you save.", screen.latestMessage().text());
             screen.latestMessage().ok();
             waitForADoubleTap();
             assertEquals(5, sheet.times().size());
             assertTrue(provider.getAll().contains(day.atTime(17, 0)));
+        }
+    }
+
+    @Test
+    public void whyNothingWasSavedIsStillSaidAfterARotation() {
+        try (ActivityScenario<MyTimeMainActivity> scenario = launch(1)) {
+            final DaySheetOnScreen sheet = open(day);
+            sheet.tapIcon("Delete 9:00 AM");
+            provider.saveCheckIns(withoutZone(List.of(at(day.atTime(19, 0)))));
+            sheet.tap("Save");
+            waitUntil("the message", this::aMessageShows);
+            scenario.recreate();
+            waitUntil("the message again", this::aMessageShows);
+            assertTrue(screen.latestMessage().text().contains("have changed since"));
+            screen.latestMessage().ok();
+            waitForADoubleTap();
+            assertEquals("9:00 AM, deleted", daySheet(screen).times().get(0));
+        }
+    }
+
+    // Not again and again that the day has changed since, when it has not
+    @Test
+    public void aTimeThatAnImportHasTakenIsNamed() {
+        try (ActivityScenario<MyTimeMainActivity> scenario = launch(1)) {
+            final DaySheetOnScreen sheet = open(day);
+            sheet.tapTime("Out, 5:00 PM");
+            sheet.pick(17, 30);
+            provider.saveCheckIns(withoutZone(List.of(at(day.atTime(17, 30)))));
+            outcomes().add(new TransferOutcome.Imported(1, 0));
+            waitUntil("the import", () -> sheet.times().size() == 5);
+            assertTrue(sheet.status(), sheet.status().startsWith("5:30 PM is already saved. Not saved yet."));
+            sheet.tap("Save");
+            assertFalse(aMessageShows());
+            assertTrue(sheet.status(), sheet.status().startsWith("5:30 PM is already saved."));
+            sheet.tapIcon("Change back to 5:00 PM");
+            assertEquals("Nothing to save", sheet.statusNode().contentDescription());
         }
     }
 

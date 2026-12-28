@@ -419,6 +419,55 @@ public class DaySheetTest {
         assertWouldBe("0h6!");
     }
 
+    // Another change makes it a check-in, and that is not what the user has set
+    @Test
+    public void aTimeThatIsAlsoMovedIsStillToldOfWhenItTurnsAround() {
+        sheet = new DaySheet(TODAY);
+        now = TODAY.atTime(18, 0).atZone(NEW_YORK);
+        save(TODAY, "09:00", "12:00", "13:00", "17:00");
+        change("17:00", "17:01");
+        assertWouldBe("7h1 instead of 7h0");
+        delete("13:00");
+        assertWouldBe("3h59 instead of 7h0, checked in since 17:01!");
+    }
+
+    @Test
+    public void aTimeInTheMiddleOfANewBreakIsAWarning() {
+        sheet = new DaySheet(TODAY);
+        now = TODAY.atTime(18, 0).atZone(NEW_YORK);
+        save(TODAY, "09:00");
+        addABreak("12:00", "12:30");
+        assertWouldBe("8h30 instead of 9h0");
+        add("12:15");
+        assertWouldBe("3h15 instead of 9h0!");
+    }
+
+    // The 4 PM in Tokyo is a check-in of the next day then
+    @Test
+    public void aCheckOutThatGoesToTheNextDayIsAWarning() {
+        final ZoneId losAngeles = ZoneId.of("America/Los_Angeles");
+        final ZoneId tokyo = ZoneId.of("Asia/Tokyo");
+        save(DAY.atTime(8, 0).atZone(losAngeles));
+        final ListedCheckIn out = new ListedCheckIn(++lastId, DAY.plusDays(1).atTime(16, 0).atZone(tokyo));
+        saved.get(DAY).add(out);
+        save(DAY.plusDays(1).atTime(18, 0).atZone(tokyo));
+        sheet = sheet.addingATime(losAngeles, now, true);
+        pick("12:00");
+        assertWouldBe("4h0 instead of 15h0!");
+    }
+
+    // An import has brought it while the sheet was open
+    @Test
+    public void aTimeThatHasBeenSavedByNowIsSaid() {
+        save(DAY, "09:00", "17:00");
+        addABreak("15:00", "15:20");
+        assertNull(sheet.upToDateWith(list()).getRefused());
+        save(DAY, "15:20");
+        sheet = sheet.upToDateWith(list());
+        assertRefused(Why.IS_SAVED, "15:20", "15:20");
+        assertEquals("both or neither", 2, sheet.getChanges().getAdded().size());
+    }
+
     // Nobody is checked out by yesterday's check-in
     @Test
     public void whatTheUserWouldBeIsNotSaidByATimeOfAnotherDay() {

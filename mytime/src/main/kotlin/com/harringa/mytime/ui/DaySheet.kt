@@ -78,6 +78,16 @@ data class DaySheet(
 
     fun with(changes: DayChanges, refused: Refused? = null): DaySheet = copy(changes = changes, refused = refused)
 
+    /** Now that [list] is read again: without what that has, and it says so if one of the rest cannot be saved. */
+    fun upToDateWith(list: CheckInList): DaySheet {
+        val rest = changes.notYetIn(list)
+        return with(rest, refused ?: whyNotSaved(rest, list))
+    }
+
+    /** Why the changes cannot be saved, for all that is known. */
+    fun whyNotSaved(changes: DayChanges, list: CheckInList): Refused? =
+        changes.alreadyIn(list)?.let { Refused(Why.IS_SAVED, it) }
+
     /** Whether closing it now loses nothing. */
     val canClose: Boolean get() = changes.isEmpty()
 
