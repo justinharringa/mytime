@@ -1,0 +1,560 @@
+package com.harringa.mytime.ui;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotEquals;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertSame;
+import static org.junit.Assert.assertTrue;
+
+import android.os.Bundle;
+
+import com.harringa.mytime.repository.CheckInChanges;
+import com.harringa.mytime.ui.DaySheet.Why;
+import com.harringa.mytime.ui.NextCheckIn.Line;
+import com.harringa.mytime.view.ListedCheckIn;
+
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.RobolectricTestRunner;
+
+import java.time.Duration;
+import java.time.LocalDate;
+import java.time.LocalTime;
+import java.time.ZoneId;
+import java.time.ZonedDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.TreeMap;
+
+/** What the user changes about a day in its sheet, before any of it is saved, and what that would make of the day. */
+@RunWith(RobolectricTestRunner.class)
+public class DaySheetTest {
+
+    private static final ZoneId NEW_YORK = ZoneId.of("America/New_York");
+    private static final LocalDate TODAY = LocalDate.of(2026, 12, 16);
+    private static final LocalDate DAY = TODAY.minusDays(2);
+
+    private final Map<LocalDate, List<ListedCheckIn>> saved = new TreeMap<>();
+    private long lastId;
+    private ZonedDateTime now = TODAY.atTime(17, 22, 40).atZone(NEW_YORK);
+    private DaySheet sheet = new DaySheet(DAY);
+
+    // ---- The rows ----
+
+    @Test
+    public void aRowForEachTimeSaysWhatIsChangedAboutIt() {
+        save(DAY, "08:58", "10:30", "10:45", "17:45");
+        assertRows("In 08:58", "Out 10:30", "In 10:45", "Out 17:45");
+        assertTrue(sheet.getCanClose());
+
+        add("12:00");
+        change("17:45", "17:15");
+        delete("08:58");
+
+        // In and out follow from the order of those that stay
+        assertRows("08:58 deleted", "In 10:30", "Out 10:45", "In 12:00 new", "Out 17:15 was 17:45");
+        assertFalse(sheet.getCanClose());
+    }
+
+    @Test
+    public void eachChangeIsTakenBackByItself() {
+        save(DAY, "09:00", "17:00");
+        add("12:00");
+        change("17:00", "17:15");
+        delete("09:00");
+
+        takeBack("09:00");
+        assertRows("In 09:00", "Out 12:00 new", "In 17:15 was 17:00");
+        takeBack("17:15");
+        assertRows("In 09:00", "Out 12:00 new", "In 17:00");
+        takeBack("12:00");
+        assertRows("In 09:00", "Out 17:00");
+        assertTrue(sheet.getCanClose());
+    }
+
+    @Test
+    public void aTimeThatIsSetBackIsNotChanged() {
+        save(DAY, "09:00", "17:00");
+        change("17:00", "17:15");
+        change("17:15", "17:00");
+        assertTrue(sheet.getCanClose());
+
+        change("17:00", "17:00");
+        assertTrue(sheet.getCanClose());
+    }
+
+    // Older versions saved the seconds as well, and the picker sets none
+    @Test
+    public void aTimeWithSecondsThatIsSetToItsMinuteIsNotChanged() {
+        save(DAY.atTime(9, 0, 41).atZone(NEW_YORK));
+        change("09:00", "09:00");
+        assertTrue(sheet.getCanClose());
+    }
+
+    @Test
+    public void aTimeThatIsNewCanBeAnotherOneAndIsStillNew() {
+        save(DAY, "09:00");
+        add("17:00");
+        change("17:00", "17:30");
+        assertRows("In 09:00", "Out 17:30 new");
+    }
+
+    @Test
+    public void aDayWithoutTimesCanGetThem() {
+        assertRows();
+        add("09:00");
+        add("17:00");
+        assertRows("In 09:00 new", "Out 17:00 new");
+    }
+
+    // ---- One time for each minute ----
+
+    @Test
+    public void aMinuteThatHasATimeTakesNoOther() {
+        save(DAY, "09:00", "17:00");
+        add("17:00");
+        assertRefused(Why.IS_SAVED, "17:00", "17:00");
+        change("09:00", "17:00");
+        assertRefused(Why.IS_SAVED, "17:00", "17:00");
+        assertTrue(sheet.getCanClose());
+
+        add("12:00");
+        assertNull(sheet.getRefused());
+        add("12:00");
+        assertRefused(Why.IS_THERE, "12:00", "12:00");
+        assertRows("In 09:00", "Out 12:00 new", "In 17:00");
+    }
+
+    @Test
+    public void theMinuteOfOneThatGoesOrMovesIsFree() {
+        save(DAY, "09:00", "12:00", "17:00");
+        delete("12:00");
+        add("12:00");
+        assertRows("In 09:00", "12:00 deleted", "Out 12:00 new", "In 17:00");
+        change("17:00", "17:30");
+        add("17:00");
+        assertRows("In 09:00", "12:00 deleted", "Out 12:00 new", "In 17:00 new", "Out 17:30 was 17:00");
+    }
+
+    // Each is fine by itself, and the two of them could never be saved
+    @Test
+    public void oneThatIsTakenBackDoesNotGetIntoTheMinuteOfAnother() {
+        save(DAY, "09:00", "12:00", "17:00");
+        delete("12:00");
+        add("12:00");
+        takeBackDeleted("12:00");
+        assertRefused(Why.IS_THERE, "12:00", "12:00");
+        assertRows("In 09:00", "12:00 deleted", "Out 12:00 new", "In 17:00");
+
+        takeBack("12:00");
+        takeBackDeleted("12:00");
+        assertRows("In 09:00", "Out 12:00", "In 17:00");
+        change("12:00", "12:30");
+        change("17:00", "12:00");
+        takeBack("12:30");
+        assertRefused(Why.IS_THERE, "12:00", "12:00");
+        assertRows("In 09:00", "Out 12:00 was 17:00", "In 12:30 was 12:00");
+    }
+
+    // ---- A break ----
+
+    @Test
+    public void aBreakIsBothItsTimesOrNeither() {
+        save(DAY, "09:00", "17:00");
+        openABreak();
+        assertEquals(LocalTime.NOON, shownInThePicker());
+        pick("12:10");
+        assertTrue("only one of the two is there", sheet.getCanClose());
+        assertEquals(DaySheet.What.BREAK_END, sheet.getPicking().getWhat());
+        assertEquals(LocalTime.of(12, 40), shownInThePicker());
+        pick("12:50");
+        assertRows("In 09:00", "Out 12:10 new", "In 12:50 new", "Out 17:00");
+
+        // Also when one of the two is another time by then
+        change("12:10", "12:00");
+        takeBack("12:50");
+        assertRows("In 09:00", "Out 17:00");
+        assertTrue(sheet.getCanClose());
+    }
+
+    @Test
+    public void aBreakIsWithinATimeThatTheUserWasCheckedIn() {
+        save(DAY, "09:00", "12:00", "13:00", "17:00");
+        openABreak();
+        pick("12:30");
+        assertRefused(Why.NOT_CHECKED_IN, "12:30", "12:30");
+        assertNull(sheet.getPicking());
+
+        openABreak();
+        pick("08:00");
+        assertRefused(Why.NOT_CHECKED_IN, "08:00", "08:00");
+        openABreak();
+        pick("17:30");
+        assertRefused(Why.NOT_CHECKED_IN, "17:30", "17:30");
+        openABreak();
+        pick("13:00");
+        assertRefused(Why.IS_SAVED, "13:00", "13:00");
+
+        addABreak("11:30", "13:30");
+        assertRefused(Why.NOT_A_BREAK, "11:30", "13:30");
+        addABreak("11:30", "17:30");
+        assertRefused(Why.NOT_A_BREAK, "11:30", "17:30");
+        addABreak("11:30", "12:00");
+        assertRefused(Why.IS_SAVED, "12:00", "12:00");
+        addABreak("11:30", "11:15");
+        assertRefused(Why.ENDS_TOO_EARLY, "11:30", "11:30");
+        addABreak("11:30", "11:30");
+        assertRefused(Why.ENDS_TOO_EARLY, "11:30", "11:30");
+        assertTrue(sheet.getCanClose());
+    }
+
+    // It goes by what the day would be, not by what it is
+    @Test
+    public void aBreakCanGoWhereAnotherOneIsToBeDeleted() {
+        save(DAY, "09:00", "12:00", "13:00", "17:00");
+        delete("12:00");
+        delete("13:00");
+        addABreak("12:30", "13:30");
+        assertRows("In 09:00", "12:00 deleted", "Out 12:30 new", "13:00 deleted", "In 13:30 new", "Out 17:00");
+        openABreak();
+        pick("12:45");
+        assertRefused(Why.NOT_CHECKED_IN, "12:45", "12:45");
+    }
+
+    @Test
+    public void aBreakOfTodayStartsNoLaterThanNow() {
+        sheet = new DaySheet(TODAY);
+        save(TODAY, "08:00");
+        now = TODAY.atTime(10, 5, 40).atZone(NEW_YORK);
+        openABreak();
+        assertEquals(LocalTime.of(10, 5), shownInThePicker());
+        pick("09:00");
+        pick("09:20");
+        assertRows("In 08:00", "Out 09:00 new", "In 09:20 new");
+    }
+
+    // A day that is missing a time has no end
+    @Test
+    public void aDayThatIsMissingATimeCanGetABreakAfterIt() {
+        save(DAY, "09:00");
+        addABreak("12:00", "12:30");
+        assertRows("In 09:00", "Out 12:00 new", "In 12:30 new");
+    }
+
+    // ---- The nights that the clocks change ----
+
+    // They go back from 2:00 to 1:00: 1:30 is there twice
+    @Test
+    public void inTheHourThatIsThereTwiceATimeStaysTheOneOfTheTwo() {
+        final LocalDate day = LocalDate.of(2026, 11, 1);
+        sheet = new DaySheet(day);
+        final ZonedDateTime first = day.atTime(1, 30).atZone(NEW_YORK);
+        save(day.atTime(0, 0).atZone(NEW_YORK), first, first.withLaterOffsetAtOverlap());
+        assertEquals(3, rows().size());
+
+        for (int row : new int[] {1, 2}) {
+            final ZonedDateTime was = saved.get(day).get(row).getMoment();
+            sheet = sheet.changing(saved.get(day).get(row).getId(), was, now, true);
+            pick("01:40");
+            assertEquals(was.plusMinutes(10), sheet.getChanges().getMoved().get(saved.get(day).get(row).getId()));
+        }
+    }
+
+    @Test
+    public void aBreakEndsTheFirstTimeThatTheClockShowsItsEnd() {
+        final LocalDate day = LocalDate.of(2026, 11, 1);
+        sheet = new DaySheet(day);
+        save(day, "00:10", "06:00");
+
+        addABreak("00:45", "01:15");
+        assertEquals(Duration.ofMinutes(30), lengthOfTheBreak());
+
+        // The start is nearest to now, so that is the second one, and there is no later 1:15
+        sheet = new DaySheet(day);
+        addABreak("01:30", "01:45");
+        assertEquals(Duration.ofMinutes(15), lengthOfTheBreak());
+        sheet = new DaySheet(day);
+        addABreak("01:30", "01:15");
+        assertRefused(Why.ENDS_TOO_EARLY, "01:30", "01:30");
+    }
+
+    // ---- Once it is saved, or something else is ----
+
+    @Test
+    public void whatHasBeenSavedIsNoChangeAnyMore() {
+        save(DAY, "09:00", "12:00", "17:00");
+        change("17:00", "17:30");
+        delete("12:00");
+        addABreak("10:00", "10:15");
+        final DayChanges changes = sheet.getChanges();
+        assertSame(changes, changes.notYetIn(list()));
+
+        saved.clear();
+        lastId = 0;
+        save(DAY, "09:00");
+        lastId = 2;
+        save(DAY, "17:30", "10:00", "10:15");
+
+        assertTrue(changes.notYetIn(list()).isEmpty());
+    }
+
+    // With an import, say. The other one alone would turn in into out.
+    @Test
+    public void ofABreakThatIsHalfThereBothStay() {
+        save(DAY, "09:00", "17:00");
+        addABreak("12:00", "12:30");
+        save(DAY, "12:00");
+
+        final DayChanges left = sheet.getChanges().notYetIn(list());
+
+        assertEquals(2, left.getAdded().size());
+        assertEquals(1, left.getBreaks().size());
+    }
+
+    @Test
+    public void aRowThatHasGoneIsNotToBeChanged() {
+        save(DAY, "09:00", "12:00", "17:00");
+        change("17:00", "17:30");
+        delete("12:00");
+        saved.get(DAY).removeIf(checkIn -> checkIn.getId() > 1);
+
+        assertTrue(sheet.getChanges().notYetIn(list()).isEmpty());
+    }
+
+    @Test
+    public void theDatabaseIsToldWhatTheUserSaw() {
+        save(DAY, "09:00", "12:00", "17:00");
+        change("17:00", "17:30");
+        delete("12:00");
+        add("10:00");
+
+        final CheckInChanges changes = sheet.getChanges().toSave(list().all());
+
+        assertEquals(Map.of(2L, at(DAY, "12:00").toInstant(), 3L, at(DAY, "17:00").toInstant()), changes.getSeen());
+        assertEquals(Map.of(3L, at(DAY, "17:30").toInstant()), changes.getMoved());
+        assertEquals(List.of(2L), List.copyOf(changes.getDeleted()));
+        assertEquals(List.of(at(DAY, "10:00")), changes.getAdded());
+    }
+
+    // ---- What the day would be ----
+
+    @Test
+    public void aBreakTakesTimeOffAndThatIsNoWarning() {
+        save(DAY, "09:00", "17:00");
+        addABreak("12:00", "12:30");
+        assertWouldBe("7h30 instead of 8h0");
+        takeBack("12:00");
+        change("17:00", "16:00");
+        assertWouldBe("7h0 instead of 8h0");
+    }
+
+    @Test
+    public void aDayThatWasMissingATimeHasATotal() {
+        save(DAY, "09:00");
+        add("17:00");
+        assertWouldBe("8h0");
+    }
+
+    @Test
+    public void aTimeTooFewIsAWarning() {
+        save(DAY, "09:00", "17:00");
+        delete("17:00");
+        assertWouldBe("missing a time instead of 8h0!");
+        delete("09:00");
+        assertWouldBe("no times instead of 8h0!");
+    }
+
+    // The user has added one, and by that a break that they had is a time they worked
+    @Test
+    public void inAndOutThatChangePlacesAreAWarning() {
+        save(DAY, "09:00", "12:00", "13:00", "17:00");
+        add("08:00");
+        add("17:30");
+        assertWouldBe("2h30 instead of 7h0!");
+    }
+
+    @Test
+    public void todayGoesOnWithTheClock() {
+        sheet = new DaySheet(TODAY);
+        save(TODAY, "09:22");
+        addABreak("12:00", "12:30");
+        assertWouldBe("7h30 instead of 8h0");
+    }
+
+    // They would be checked out by a time that they have not touched
+    @Test
+    public void whetherTheUserIsCheckedInNowIsSaidIfItChanges() {
+        sheet = new DaySheet(TODAY);
+        save(TODAY, "09:00", "12:00", "13:00");
+        delete("12:00");
+        assertWouldBe("4h0 instead of 7h22, checked out at 13:00!");
+        takeBackDeleted("12:00");
+        // And one that they add says so itself
+        add("17:00");
+        assertWouldBe("7h0 instead of 7h22");
+    }
+
+    // ---- Kept through a rotation, or while the app is away ----
+
+    @Test
+    public void allOfItIsKept() {
+        save(DAY, "09:00", "12:00", "17:00");
+        change("17:00", "17:30");
+        delete("12:00");
+        add("10:00");
+        addABreak("09:30", "09:45");
+        add("10:00");
+        final DaySheet again = DaySheet.Companion.fromSaved(sheet.toSaved());
+
+        final List<String> rows = rows();
+        assertEquals(sheet.getId(), again.getId());
+        assertEquals(sheet.getRefused(), again.getRefused());
+        assertNotEquals(null, again.getRefused());
+        assertEquals(sheet.getChanges().getBreaks(), again.getChanges().getBreaks());
+        sheet = again;
+        assertEquals(rows, rows());
+    }
+
+    // ---- Helpers ----
+
+    private void save(LocalDate day, String... times) {
+        for (String time : times) {
+            save(at(day, time));
+        }
+    }
+
+    private void save(ZonedDateTime... moments) {
+        for (ZonedDateTime moment : moments) {
+            saved.computeIfAbsent(moment.toLocalDate(), day -> new ArrayList<>()).add(new ListedCheckIn(++lastId, moment));
+        }
+    }
+
+    private CheckInList list() {
+        return new CheckInList(saved);
+    }
+
+    private void add(String time) {
+        sheet = sheet.addingATime(null, now, true);
+        pick(time);
+    }
+
+    private void change(String time, String to) {
+        final DaySheet.Row row = row(time, false);
+        sheet = sheet.changing(row.getId(), row.getMoment(), now, true);
+        pick(to);
+    }
+
+    private void delete(String time) {
+        sheet = sheet.with(sheet.getChanges().deleting(row(time, false).getId()), null);
+    }
+
+    private void takeBack(String time) {
+        final DaySheet.Row row = allRows().stream()
+                .filter(one -> shown(one.getMoment()).equals(time) && one.isChanged() && !(one.isDeleted() && isNew(time)))
+                .findFirst().orElseThrow();
+        sheet = sheet.takingBack(row.getId(), list());
+    }
+
+    private boolean isNew(String time) {
+        return allRows().stream().anyMatch(row -> row.isNew() && shown(row.getMoment()).equals(time));
+    }
+
+    private void takeBackDeleted(String time) {
+        sheet = sheet.takingBack(row(time, true).getId(), list());
+    }
+
+    private void openABreak() {
+        sheet = sheet.addingABreak(list().with(sheet.getChanges(), sheet.getDay()), null, now, true);
+    }
+
+    private void addABreak(String from, String to) {
+        openABreak();
+        pick(from);
+        pick(to);
+    }
+
+    /** Sets the time in the picker, by way of what is kept of it, and confirms it. */
+    private void pick(String time) {
+        final LocalTime at = LocalTime.parse(time);
+        final Bundle kept = sheet.toSaved();
+        final Bundle picker = kept.getBundle("picker");
+        picker.putInt("hour", at.getHour());
+        picker.putInt("minute", at.getMinute());
+        picker.putInt("hourInput", at.getHour());
+        picker.putInt("minuteInput", at.getMinute());
+        sheet = DaySheet.Companion.fromSaved(kept).picked(list(), now, true);
+    }
+
+    private LocalTime shownInThePicker() {
+        final Bundle picker = sheet.toSaved().getBundle("picker");
+        return LocalTime.of(picker.getInt("hour"), picker.getInt("minute"));
+    }
+
+    private List<DaySheet.Row> allRows() {
+        return sheet.rows(list(), list().with(sheet.getChanges(), sheet.getDay()));
+    }
+
+    private DaySheet.Row row(String time, boolean isDeleted) {
+        return allRows().stream()
+                .filter(row -> shown(row.getMoment()).equals(time) && row.isDeleted() == isDeleted)
+                .findFirst().orElseThrow();
+    }
+
+    private List<String> rows() {
+        final List<String> rows = new ArrayList<>();
+        for (DaySheet.Row row : allRows()) {
+            final String time = shown(row.getMoment());
+            if (row.isDeleted()) {
+                rows.add(time + " deleted");
+            } else {
+                rows.add((row.isCheckOut() ? "Out " : "In ") + time + (row.isNew() ? " new" : "")
+                        + (row.getWas() == null ? "" : " was " + shown(row.getWas())));
+            }
+        }
+        return rows;
+    }
+
+    private void assertRows(String... rows) {
+        assertEquals(List.of(rows), rows());
+    }
+
+    private void assertRefused(Why why, String from, String to) {
+        final DaySheet.Refused refused = sheet.getRefused();
+        assertEquals(why + " " + from + " " + to,
+                refused == null ? null : refused.getWhy() + " " + shown(refused.getFrom()) + " " + shown(refused.getTo()));
+    }
+
+    private Duration lengthOfTheBreak() {
+        final List<ListedCheckIn> added = sheet.getChanges().getAdded();
+        assertEquals(2, added.size());
+        return Duration.between(added.get(0).getMoment(), added.get(1).getMoment());
+    }
+
+    private void assertWouldBe(String expected) {
+        final Line.WouldBe line = NextCheckIn.ofChanges(
+                sheet.getDay(), sheet.getChanges(), now, list(), list().with(sheet.getChanges(), sheet.getDay()));
+        final String would = line.getHasNoTimes() ? "no times"
+                : line.isMissingATime() ? "missing a time" : inHours(line.getTotal());
+        final String leaves = line.getLeaves() == null ? "" : line.getLeaves() instanceof Line.CheckedOutAt out
+                ? ", checked out at " + shown(out.getMoment())
+                : ", checked in since " + shown(((Line.CheckedInSince) line.getLeaves()).getMoment());
+        assertEquals(expected, would + (line.getTotalNow() == null ? "" : " instead of " + inHours(line.getTotalNow()))
+                + leaves + (line.getNeedsALook() ? "!" : ""));
+    }
+
+    private static String inHours(Duration total) {
+        return total == null ? "nothing" : total.toHours() + "h" + total.toMinutesPart();
+    }
+
+    private static String shown(ZonedDateTime moment) {
+        return moment.format(DateTimeFormatter.ofPattern("HH:mm", Locale.US));
+    }
+
+    private static ZonedDateTime at(LocalDate day, String time) {
+        return day.atTime(LocalTime.parse(time)).atZone(NEW_YORK);
+    }
+}

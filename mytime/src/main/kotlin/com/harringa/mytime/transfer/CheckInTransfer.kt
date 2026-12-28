@@ -296,6 +296,17 @@ sealed interface TransferOutcome {
     data class CheckInNotDeleted(val checkIn: ZonedDateTime) : TransferOutcome
 
     /**
+     * Not a transfer either: nothing of what the user changed in the sheet of [day] was saved.
+     *
+     * @param haveChangedSince whether that is because the check-ins are not as the user has seen them any
+     * more, and not because the database refused it
+     */
+    data class ChangesNotSaved(val day: LocalDate, val haveChangedSince: Boolean = false) : TransferOutcome
+
+    /** Not a transfer either: nothing of what was saved there was taken back. */
+    data class ChangesNotUndone(val day: LocalDate) : TransferOutcome
+
+    /**
      * Not a transfer either: the list could not read the check-ins. After an update of the app, that
      * is also how it looks when the disk is too full for the database to get its new columns.
      */

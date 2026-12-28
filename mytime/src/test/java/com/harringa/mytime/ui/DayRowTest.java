@@ -117,9 +117,10 @@ public class DayRowTest {
             assertEquals(List.of(row.contentDescription()), read);
             // The check mark has no text
             assertEquals(List.of(shown(PAST_DAY), "8h 30m", "null", "9:00 AM – 5:30 PM"), passedOver);
-            // Nothing happens on a tap, so none is offered
-            assertFalse(forTalkBack.isClickable());
-            assertFalse(row.canBeClicked());
+            // It takes the tap itself, which opens the day's sheet
+            assertTrue(forTalkBack.isClickable());
+            assertTrue(row.canBeClicked());
+            assertFalse(forTalkBack.isLongClickable());
         }
     }
 

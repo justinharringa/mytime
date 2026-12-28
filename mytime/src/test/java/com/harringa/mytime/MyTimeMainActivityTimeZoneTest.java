@@ -1,5 +1,7 @@
 package com.harringa.mytime;
 
+import static com.harringa.mytime.testing.DaySheetOnScreenKt.daySheet;
+import static com.harringa.mytime.testing.DaySheetOnScreenKt.openDay;
 import static com.harringa.mytime.testing.DatePickerDialogKt.pickDay;
 import static com.harringa.mytime.testing.TimePickerDialogKt.pickTime;
 import static com.harringa.mytime.testing.Waits.waitUntil;
@@ -16,11 +18,11 @@ import androidx.test.core.app.ApplicationProvider;
 import com.harringa.mytime.repository.CheckIn;
 import com.harringa.mytime.repository.CheckInContentProvider;
 import com.harringa.mytime.testing.CheckIns;
+import com.harringa.mytime.testing.DaySheetOnScreen;
 import com.harringa.mytime.testing.Message;
 import com.harringa.mytime.testing.Node;
 import com.harringa.mytime.testing.ResetCheckInContentProviderRule;
 import com.harringa.mytime.testing.Screen;
-import com.harringa.mytime.testing.TimePickerDialogKt;
 import com.harringa.mytime.testing.TimeZoneRule;
 import com.harringa.mytime.ui.TestTags;
 
@@ -173,18 +175,18 @@ public class MyTimeMainActivityTimeZoneTest {
             final int height = onTop().height();
 
             list.clickAt(100, height / 2f);
-            assertNull(TimePickerDialogKt.timePicker(screen));
+            assertNull(daySheet(screen));
             assertNull(screen.latestMessage());
 
             // The list still scrolls by it
             final int scrolled = list.scrolledBy();
             list.dragDownFrom(100, height / 2f, 200);
             assertTrue(list.scrolledBy() < scrolled);
-            assertNull(TimePickerDialogKt.timePicker(screen));
+            assertNull(daySheet(screen));
 
             list.scrollToRow(5, 0);
             list.clickAt(100, height + 5);
-            assertTrue(TimePickerDialogKt.timePicker(screen).isShowing());
+            assertTrue(daySheet(screen).isShowing());
         }
     }
 
@@ -331,19 +333,13 @@ public class MyTimeMainActivityTimeZoneTest {
 
     // The day has a time of each place. Each is told with the one it is of.
     @Test
-    public void whatIsDeletedIsNamedWithItsZone() {
+    public void theTimesOfADayWithAFlightAreNamedWithTheirZones() {
         save(last.atTime(8, 0).atZone(ZoneId.of(LOS_ANGELES)));
         save(last.atTime(18, 30).atZone(ZoneId.of(NEW_YORK)));
         try (ActivityScenario<MyTimeMainActivity> scenario = launch(1)) {
-            row(last).longPress();
-            final Message which = screen.latestMessage();
-            assertEquals(List.of("8:00 AM PT", "6:30 PM"),
-                    which.choices().stream().map(choice -> plain(choice.text())).collect(Collectors.toList()));
-            which.choices().get(0).click();
-            assertEquals(
-                    "Delete the 8:00 AM PT check-in on " + last.format(DateTimeFormatter.ofPattern("EEEE, MMMM d, yyyy"))
-                            + "? This cannot be undone.",
-                    plain(screen.latestMessage().text()));
+            final DaySheetOnScreen sheet = openDay(screen, last.format(DateTimeFormatter.ofPattern("MM/dd/yy")));
+            assertEquals(List.of("In, 8:00 AM PT", "Out, 6:30 PM ET"), sheet.times());
+            assertEquals(List.of("Delete 8:00 AM PT", "Delete 6:30 PM ET"), sheet.icons());
         }
     }
 

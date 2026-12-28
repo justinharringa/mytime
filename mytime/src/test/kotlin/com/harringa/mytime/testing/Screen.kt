@@ -30,9 +30,9 @@ import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performKeyInput
 import androidx.compose.ui.test.pressKey
-import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
@@ -97,9 +97,12 @@ class Screen : TestRule {
     /** Every part with [tag] that is composed, from the top of the screen down. */
     fun allTagged(tag: String): List<Node> = all(hasTestTag(tag))
 
-    /** The one thing to tap that has [label] as its text: a button, or an item of the menu. */
+    /**
+     * The one thing to tap that has [label] as its text: a button, or an item of the menu. Not one in
+     * the sheet of a day, which is [daySheet]'s.
+     */
     fun button(label: String): Node =
-        Node(this, compose.onNode(hasText(label) and hasClickAction()))
+        Node(this, compose.onNode(hasText(label) and hasClickAction() and !isInTheSheet))
 
     /** The one thing to tap that has no text, and [description] in its place for TalkBack. */
     fun icon(description: String): Node =
@@ -196,6 +199,24 @@ class Screen : TestRule {
             .fetchSemanticsNodes(atLeastOneRootRequired = false)
             .map { date -> dayShownAs(date.config[SemanticsProperties.Text].joinToString("\n") { it.text }) }
 
+    /**
+     * What TalkBack reads for each part with [tag], from the top down. All read in one look, so also while
+     * they are changing.
+     */
+    internal fun descriptionsOf(tag: String): List<String> {
+        settle()
+        return compose.onAllNodes(hasTestTag(tag) and HasAPlace)
+            .fetchSemanticsNodes(atLeastOneRootRequired = false)
+            .map { it.config[SemanticsProperties.ContentDescription].joinToString("\n") }
+    }
+
+    /** Scrolls the list with [tag] until [what] is on the screen. */
+    internal fun scrollTo(tag: String, what: SemanticsMatcher) {
+        compose.onNode(hasTestTag(tag)).performScrollToNode(what)
+        compose.onNode(what).performScrollTo()
+        settle()
+    }
+
     /** The days of the rows that show that the keys of a keyboard act on them: one, or none. */
     fun chosenDays(): List<String> = allTagged(TestTags.DAY)
         .filter { it.isSelected() }
@@ -221,7 +242,7 @@ class Screen : TestRule {
     fun latestMessage(): Message? {
         timePicker()
         datePicker()
-        return ShadowDialog.getShownDialogs().lastOrNull { it !in pickers }?.let { dialog ->
+        return ShadowDialog.getShownDialogs().lastOrNull { it !in pickers && !it.isASheet() }?.let { dialog ->
             messages.getOrPut(dialog) { Message(this, dialog) }
         }
     }
@@ -273,6 +294,13 @@ class Screen : TestRule {
         private const val MORE_OPTIONS = "More options"
 
         val isText = SemanticsMatcher.keyIsDefined(SemanticsProperties.Text)
+
+        val isInTheSheet = SemanticsMatcher("is in the sheet of a day") { node ->
+            generateSequence(node) { it.parent }.any { it.config.getOrNull(SemanticsProperties.TestTag) == TestTags.SHEET }
+        }
+
+        // Material's own class for it, which nothing outside can name
+        fun Dialog.isASheet() = javaClass.simpleName == "ModalBottomSheetDialogWrapper"
 
         // Compose takes the picture of a dialog or a menu only of what is marked as one: the root
         // above it stands for the screen under it
@@ -360,25 +388,10 @@ class Node internal constructor(
         screen.settle()
     }
 
-    /** A finger that stays in its middle for as long as a long press takes, and then lifts. */
-    fun longPress() {
-        interaction.performTouchInput { longClick() }
-        screen.settle()
-    }
-
     /** A finger goes down in its middle, and stays. */
     fun fingerDown() {
         interaction.performTouchInput { down(center) }
         screen.settle()
-    }
-
-    /**
-     * The finger that went down on it stays for [millis] more, where it is, as far as Compose
-     * can tell the time. (The clock of the rest of the app is the test's own to move.)
-     */
-    fun fingerStaysFor(millis: Long) {
-        interaction.performTouchInput { advanceEventTime(millis) }
-        screen.advanceBy(millis)
     }
 
     /** The finger that went down on it lifts. */
@@ -422,36 +435,14 @@ class Node internal constructor(
     /** Whether TalkBack says of it that it is selected. */
     fun isSelected(): Boolean = node.config.getOrNull(SemanticsProperties.Selected) == true
 
-    /** What a long press on it does, as TalkBack is told: "double-tap and hold to ...". */
-    fun longClickLabel(): String? = node.config.getOrNull(SemanticsActions.OnLongClick)?.label
-
-    /** The long press of TalkBack, Switch Access or Voice Access, which is not a touch. */
-    fun accessibilityLongClick() {
-        interaction.performSemanticsAction(SemanticsActions.OnLongClick)
-        screen.settle()
-    }
-
     /** What it offers in TalkBack's menu of actions besides the usual, as that menu names them. */
     fun actions(): List<String> =
         node.config.getOrNull(SemanticsActions.CustomActions).orEmpty().map { it.label }
-
-    /** Chooses [label] from TalkBack's menu of actions for it. */
-    fun doAction(label: String) {
-        val action = node.config[SemanticsActions.CustomActions].single { it.label == label }
-        screen.onTheMainThread { check(action.action()) { "$label did nothing" } }
-        screen.settle()
-    }
 
     /** What its click does, to do later with [Screen.atOnce]: also when it is gone by then. */
     fun whenClicked(): Runnable {
         val click = node.config[SemanticsActions.OnClick].action!!
         return Runnable { click() }
-    }
-
-    /** What choosing [label] from TalkBack's menu of actions for it does: see [whenClicked]. */
-    fun whenActionIsChosen(label: String): Runnable {
-        val action = node.config[SemanticsActions.CustomActions].single { it.label == label }.action
-        return Runnable { action() }
     }
 
     /** Types [digits] over what is in the field it is. */
@@ -463,8 +454,8 @@ class Node internal constructor(
     /** What has been typed into the field it is. */
     fun typed(): String = node.config[SemanticsProperties.EditableText].text
 
-    /** Whether it is in a dialog, not on the screen under it. */
-    internal fun isInADialog(): Boolean =
+    /** Whether it is in a dialog, not on the screen under it or in the sheet of a day. */
+    internal fun isInADialog(): Boolean = !Screen.isInTheSheet.matches(node) &&
         generateSequence(node) { it.parent }.any { it.config.contains(SemanticsProperties.IsDialog) }
 
     /** The click of TalkBack, Switch Access or Voice Access, which is not a touch. */
@@ -769,7 +760,7 @@ class Node internal constructor(
 class Link internal constructor(val url: String, val color: Int, val node: Node)
 
 /**
- * A message about an export, an import or a check-in, or a question about a delete: the dialog
+ * A message about an export, an import or a check-in, or a question about changes: the dialog
  * and what it says.
  */
 class Message internal constructor(private val screen: Screen, private val dialog: Dialog) {
@@ -794,9 +785,6 @@ class Message internal constructor(private val screen: Screen, private val dialo
         .sortedWith(compareBy({ it.bounds()[1] }, { it.bounds()[0] }))
         .map { it.text() }
 
-    /** The check-ins it offers to pick from, from the top down. */
-    fun choices(): List<Node> = showing().allTagged(TestTags.DELETE_CHOICE)
-
     /** Presses Back. */
     fun back() {
         check(isShowing()) { "the message is not showing any more" }
@@ -813,7 +801,7 @@ class Message internal constructor(private val screen: Screen, private val dialo
     private companion object {
         val isAButtonOfADialog = SemanticsMatcher("is a button of a dialog") { node ->
             node.config.getOrNull(SemanticsProperties.Role) == Role.Button &&
-                node.config.getOrNull(SemanticsProperties.TestTag) != TestTags.DELETE_CHOICE &&
+                !Screen.isInTheSheet.matches(node) &&
                 generateSequence(node) { it.parent }.any { it.config.contains(SemanticsProperties.IsDialog) }
         }
     }

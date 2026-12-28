@@ -171,7 +171,7 @@ public class MyTimeMainActivityTest {
     // whether they would check in or out.
     @Test
     public void saysNothingBeforeTheListIsRead() throws Exception {
-        final CountDownLatch otherWork = MyTimeMainActivityDeleteTest.occupyTheDatabaseThread();
+        final CountDownLatch otherWork = Databases.occupyTheDatabaseThread();
         try (ActivityController<MyTimeMainActivity> controller =
                      Robolectric.buildActivity(MyTimeMainActivity.class).setup()) {
             // No list yet, not even one without rows

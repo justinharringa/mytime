@@ -74,6 +74,7 @@ private const val SETS_MINUTE = "setsMinute"
 private const val IS_24_HOUR = "is24Hour"
 private const val TYPED = "typed"
 private const val TIMES_ON_THE_DIAL = "timesOnTheDial"
+private const val ASKS_FOR = "asksFor"
 
 /**
  * The time picker while it is open. Another one each time it opens.
@@ -91,7 +92,11 @@ class CustomTime private constructor(
     internal val isFor: LocalDate?,
     internal val state: TimePickerState,
     typed: Boolean,
+    internal val asksFor: AsksFor = AsksFor.A_TIME,
 ) {
+
+    /** What the title says that the time is. */
+    enum class AsksFor { A_TIME, THE_START_OF_A_BREAK, THE_END_OF_A_BREAK }
 
     /** Opens at [now] with the time that [shown] is then, on a clock of 24 hours or of 12. */
     constructor(shown: CheckInTime, now: ZonedDateTime, is24Hour: Boolean) :
@@ -108,7 +113,24 @@ class CustomTime private constructor(
     constructor(day: LocalDate, zone: ZoneId?, now: ZonedDateTime, is24Hour: Boolean) :
         this(CheckInTime.onDay(day, now, zone), day, now, is24Hour)
 
-    private constructor(shown: CheckInTime.Custom, isFor: LocalDate, now: ZonedDateTime, is24Hour: Boolean) :
+    /** Opens at [now] with [shown], for the sheet of a day. The user sets another time of the same day. */
+    constructor(shown: ZonedDateTime, now: ZonedDateTime, is24Hour: Boolean, asksFor: AsksFor = AsksFor.A_TIME) :
+        this(
+            CheckInTime.custom(CheckInTime.NOW, shown)
+                .copy(switched = true, zone = shown.zone.takeUnless { it == now.zone }),
+            shown.toLocalDate(),
+            now,
+            is24Hour,
+            asksFor,
+        )
+
+    private constructor(
+        shown: CheckInTime.Custom,
+        isFor: LocalDate,
+        now: ZonedDateTime,
+        is24Hour: Boolean,
+        asksFor: AsksFor = AsksFor.A_TIME,
+    ) :
         this(
             id = UUID.randomUUID().toString(),
             openedOn = now.toLocalDate(),
@@ -116,6 +138,7 @@ class CustomTime private constructor(
             isFor = isFor,
             state = stateOf(shown, now, is24Hour),
             typed = false,
+            asksFor,
         )
 
     /**
@@ -140,7 +163,7 @@ class CustomTime private constructor(
         wentDownAt - openedAt < ViewConfiguration.getDoubleTapTimeout()
 
     /** The time it is set to. The last one there was, while what is typed is none. */
-    private val time: LocalTime get() = LocalTime.of(state.hour, state.minute)
+    internal val time: LocalTime get() = LocalTime.of(state.hour, state.minute)
 
     /**
      * What the user picks with OK at [now].
@@ -172,6 +195,7 @@ class CustomTime private constructor(
         putBoolean(IS_24_HOUR, state.is24hour)
         putBoolean(TYPED, typed)
         putInt(TIMES_ON_THE_DIAL, timesOnTheDial)
+        putString(ASKS_FOR, asksFor.name)
     }
 
     companion object {
@@ -199,6 +223,7 @@ class CustomTime private constructor(
                 isFor = saved.getString(IS_FOR)?.let(LocalDate::parse),
                 state = state,
                 typed = saved.getBoolean(TYPED),
+                asksFor = AsksFor.valueOf(checkNotNull(saved.getString(ASKS_FOR))),
             ).apply { timesOnTheDial = saved.getInt(TIMES_ON_THE_DIAL) }
         }
     }
@@ -245,7 +270,7 @@ internal fun CustomTimeDialog(custom: CustomTime, onPick: () -> Unit, onClose: (
                 TimePickerDialogDefaults.Title(mode)
             } else {
                 val isBesideTheDial = mode == TimePickerDisplayMode.Picker && dial == TimePickerLayoutType.Horizontal
-                TitleWithTheDay(day, custom.elsewhere, if (isBesideTheDial) RoomBesideTheDial else Dp.Unspecified)
+                TitleWithTheDay(custom.asksFor, day, custom.elsewhere, if (isBesideTheDial) RoomBesideTheDial else Dp.Unspecified)
             }
         },
         modeToggleButton = {
@@ -302,19 +327,32 @@ internal val FullScreenWindow = DialogProperties(
 // the dial takes nearly all the room there is: a zone with a long name is then written smaller, but
 // not smaller than without large text. Otherwise as Material's own title is.
 @Composable
-private fun TitleWithTheDay(day: LocalDate, elsewhere: ZonedDateTime?, maxWidth: Dp) {
+private fun TitleWithTheDay(asksFor: CustomTime.AsksFor, day: LocalDate, elsewhere: ZonedDateTime?, maxWidth: Dp) {
     val resources = LocalResources.current
     // The phone may have come back there
     val zone = elsewhere?.takeUnless { it.isOnTheClockOf(ZoneId.systemDefault()) }?.let(phoneClock()::zoneInFull)
     @Composable
     fun withTheZone(day: String) = if (zone == null) day else stringResource(R.string.dayAndTime, day, zone)
-    val inFull = stringResource(R.string.checkInOnDay, withTheZone(day.fullDate(resources)))
+    val inFull = withTheZone(day.fullDate(resources)).let {
+        when (asksFor) {
+            CustomTime.AsksFor.A_TIME -> stringResource(R.string.checkInOnDay, it)
+            CustomTime.AsksFor.THE_START_OF_A_BREAK -> stringResource(R.string.breakStarts, it)
+            CustomTime.AsksFor.THE_END_OF_A_BREAK -> stringResource(R.string.breakEnds, it)
+        }
+    }
+    val dayInShort = day.shortDate(resources, LocalDate.now())
+    val short = when (asksFor) {
+        CustomTime.AsksFor.A_TIME -> withTheZone(dayInShort)
+        // There is no room for all three. The day is that of the sheet, and only the zone is news.
+        CustomTime.AsksFor.THE_START_OF_A_BREAK -> stringResource(R.string.breakStarts, zone ?: dayInShort)
+        CustomTime.AsksFor.THE_END_OF_A_BREAK -> stringResource(R.string.breakEnds, zone ?: dayInShort)
+    }
     // The space between the letters gets smaller with them
     val style = MaterialTheme.typography.labelMedium.let {
         it.copy(letterSpacing = (it.letterSpacing.value / it.fontSize.value).em)
     }
     Text(
-        withTheZone(day.shortDate(resources, LocalDate.now())),
+        short,
         Modifier.padding(bottom = 20.dp).widthIn(max = maxWidth).semantics { contentDescription = inFull },
         autoSize = TextAutoSize.StepBased(
             minFontSize = with(LocalDensity.current) { style.fontSize.value.dp.toSp() },

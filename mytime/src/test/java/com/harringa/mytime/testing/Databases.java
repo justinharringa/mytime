@@ -5,8 +5,13 @@ import android.database.sqlite.SQLiteDatabase;
 
 import com.harringa.mytime.repository.DatabaseHelper;
 
+import java.lang.reflect.Field;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.concurrent.CountDownLatch;
+
+import kotlin.coroutines.EmptyCoroutineContext;
+import kotlinx.coroutines.CoroutineDispatcher;
 
 /** Ways to make the check-in database misbehave. */
 public final class Databases {
@@ -49,6 +54,12 @@ public final class Databases {
         }
     }
 
+    /** Makes the database fail to change any check-in from now on. The database must exist already. */
+    public static void refuseToChange(Context context) {
+        execute(context, "CREATE TRIGGER refuseChange BEFORE UPDATE ON " + DatabaseHelper.CHECKIN_TABLE
+                + " BEGIN SELECT RAISE(ABORT, 'refused by the test'); END");
+    }
+
     /** Makes every read and write of the check-ins fail from now on. The database must exist already. */
     public static void loseTheCheckIns(Context context) {
         execute(context, "DROP TABLE " + DatabaseHelper.CHECKIN_TABLE);
@@ -76,6 +87,29 @@ public final class Databases {
     public interface Hold extends AutoCloseable {
         @Override
         void close();
+    }
+
+    /**
+     * Gives the app's one database thread something to do that does not end until the latch
+     * this returns is counted down. The dispatcher is found by its name in MyTimeMainActivity.kt.
+     */
+    public static CountDownLatch occupyTheDatabaseThread() throws Exception {
+        final Field field = Class.forName("com.harringa.mytime.MyTimeMainActivityKt")
+                .getDeclaredField("databaseDispatcher");
+        field.setAccessible(true);
+        final CoroutineDispatcher databaseDispatcher = (CoroutineDispatcher) field.get(null);
+        final CountDownLatch occupied = new CountDownLatch(1);
+        final CountDownLatch release = new CountDownLatch(1);
+        databaseDispatcher.dispatch(EmptyCoroutineContext.INSTANCE, () -> {
+            occupied.countDown();
+            try {
+                release.await();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        });
+        occupied.await();
+        return release;
     }
 
     private static void addTrigger(Context context, String when) {

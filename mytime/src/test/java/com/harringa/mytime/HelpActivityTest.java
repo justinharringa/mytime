@@ -53,8 +53,7 @@ public class HelpActivityTest {
                     List.of(
                             "Checking in and out",
                             "Another time",
-                            "A day that is missing a time",
-                            "Delete a check-in",
+                            "Changing a day",
                             "A backup, or a new phone"),
                     headings);
         }
@@ -75,8 +74,9 @@ public class HelpActivityTest {
                     R.string.checkInButton, R.string.checkOutButton, R.string.dayButton, R.string.timeButton,
                     R.string.minuteBefore, R.string.minuteAfter, R.string.now, R.string.undoButton,
                     R.string.stillCheckedInButton,
-                    R.string.missingCheckInText, R.string.deleteCheckInTitle, R.string.exportTitle,
-                    R.string.importTitle, R.string.settingsTitle, R.string.leftHandedTitle, android.R.string.ok}) {
+                    R.string.missingCheckInText, R.string.addATimeButton, R.string.addABreakButton,
+                    R.string.saveButton, R.string.exportTitle,
+                    R.string.importTitle, R.string.settingsTitle, R.string.leftHandedTitle}) {
                 final String text = resources.getString(label);
                 assertTrue(text + " in " + help, help.toString().contains(text));
             }

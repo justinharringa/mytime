@@ -1,0 +1,174 @@
+package com.harringa.mytime.ui
+
+import android.os.Bundle
+import com.harringa.mytime.repository.CheckInChanges
+import com.harringa.mytime.view.ListedCheckIn
+import java.time.Instant
+import java.time.ZoneId
+import java.time.ZonedDateTime
+import java.time.temporal.ChronoUnit
+
+private const val MOVED = "moved"
+private const val MOVED_TO = "movedTo"
+private const val DELETED = "deleted"
+private const val ADDED = "added"
+private const val ADDED_AT = "addedAt"
+private const val BREAKS = "breaks"
+
+/**
+ * What the user has changed about a day in its sheet, and has not saved yet. All of it is saved at
+ * once, or none of it: a day that takes two changes to put right is never saved with one of them.
+ *
+ * Another object for each change. Nothing here is in the database, so none of it can be half done.
+ *
+ * @param moved the times that are to be other ones, by the row they are saved in
+ * @param deleted the rows that are to go
+ * @param added the times to be added, each with an id of its own that no row has
+ * @param breaks which two of [added] are the start and the end of a break. They are added
+ * together, and taken back together.
+ */
+class DayChanges private constructor(
+    val moved: Map<Long, ZonedDateTime>,
+    val deleted: Set<Long>,
+    val added: List<ListedCheckIn>,
+    val breaks: List<Pair<Long, Long>>,
+) {
+
+    fun isEmpty(): Boolean = moved.isEmpty() && deleted.isEmpty() && added.isEmpty()
+
+    /** With the one in the row [checkIn] is saved in at [moment], or as it was if that is its minute. */
+    fun moving(checkIn: ListedCheckIn, moment: ZonedDateTime): DayChanges = when {
+        added.any { it.id == checkIn.id } ->
+            copy(added = added.map { if (it.id == checkIn.id) it.copy(moment = moment) else it })
+        moment.isInTheMinuteOf(checkIn.moment) -> copy(moved = moved - checkIn.id)
+        else -> copy(moved = moved + (checkIn.id to moment))
+    }
+
+    /** Without the saved one in the row [id], whether or not it was to be another time. */
+    fun deleting(id: Long): DayChanges = copy(moved = moved - id, deleted = deleted + id)
+
+    fun adding(moment: ZonedDateTime): DayChanges =
+        copy(added = added + ListedCheckIn(nextId(), moment))
+
+    fun addingABreak(from: ZonedDateTime, to: ZonedDateTime): DayChanges {
+        val id = nextId()
+        return copy(
+            added = added + ListedCheckIn(id, from) + ListedCheckIn(id + 1, to),
+            breaks = breaks + (id to id + 1),
+        )
+    }
+
+    /** Without what is changed about the one with this [id]. Of a break, that is both. */
+    fun takingBack(id: Long): DayChanges {
+        val gone = breakOf(id)?.toList() ?: listOf(id)
+        return copy(
+            moved = moved - id,
+            deleted = deleted - id,
+            added = added.filterNot { it.id in gone },
+            breaks = breaks.filterNot { it.first in gone },
+        )
+    }
+
+    fun breakOf(id: Long): Pair<Long, Long>? = breaks.firstOrNull { id == it.first || id == it.second }
+
+    /**
+     * What of this is still to be done, now that [saved] are the check-ins there are. Nothing, once it
+     * has been saved: this goes by the check-ins alone, whoever has saved it, and whichever screen
+     * has asked for that. Of a break, both or neither.
+     */
+    fun notYetIn(list: CheckInList): DayChanges {
+        if (isEmpty()) {
+            return this
+        }
+        val saved = list.all()
+        val rows = saved.associateBy { it.id }
+        val stillMoved = moved.filter { (id, to) -> rows[id]?.moment?.isInTheMinuteOf(to) == false }
+        val stillDeleted = deleted.filterTo(LinkedHashSet()) { it in rows }
+        val minutes = saved.filterNot { it.id in stillMoved || it.id in stillDeleted }
+            .mapTo(HashSet()) { it.moment.minute() }
+        fun isThere(id: Long) = added.first { it.id == id }.moment.minute() in minutes
+        val stillAdded = added.filterNot { one ->
+            val pair = breakOf(one.id)
+            if (pair == null) isThere(one.id) else isThere(pair.first) && isThere(pair.second)
+        }
+        if (stillMoved.size == moved.size && stillDeleted.size == deleted.size && stillAdded.size == added.size) {
+            return this
+        }
+        return DayChanges(
+            stillMoved,
+            stillDeleted,
+            stillAdded,
+            breaks.filter { (first, _) -> stillAdded.any { it.id == first } },
+        )
+    }
+
+    /**
+     * What to do in the database.
+     *
+     * @param saved the check-ins as the user has seen them. If one of them is another by now, nothing
+     * is saved.
+     */
+    fun toSave(saved: List<ListedCheckIn>): CheckInChanges {
+        val seen = saved.filter { it.id in moved || it.id in deleted }.associate { it.id to it.moment.toInstant() }
+        return CheckInChanges(
+            seen,
+            moved = moved.mapValues { (_, to) -> to.toInstant() },
+            deleted,
+            added = added.map { it.moment }.sorted(),
+        )
+    }
+
+    private fun copy(
+        moved: Map<Long, ZonedDateTime> = this.moved,
+        deleted: Set<Long> = this.deleted,
+        added: List<ListedCheckIn> = this.added,
+        breaks: List<Pair<Long, Long>> = this.breaks,
+    ) = DayChanges(moved, deleted, added, breaks)
+
+    private fun nextId(): Long = (added.maxOfOrNull { it.id } ?: FIRST_ID) + 1
+
+    fun toSaved() = Bundle().apply {
+        putLongArray(MOVED, moved.keys.toLongArray())
+        putStringArray(MOVED_TO, moved.values.map { it.toSaved() }.toTypedArray())
+        putLongArray(DELETED, deleted.toLongArray())
+        putLongArray(ADDED, added.map { it.id }.toLongArray())
+        putStringArray(ADDED_AT, added.map { it.moment.toSaved() }.toTypedArray())
+        putLongArray(BREAKS, breaks.flatMap { it.toList() }.toLongArray())
+    }
+
+    companion object {
+
+        // No table gets as many rows. Those of the same minute, which only an old version of the app
+        // has saved, come before these.
+        private const val FIRST_ID = Long.MAX_VALUE / 2
+
+        @JvmField
+        val NONE = DayChanges(emptyMap(), emptySet(), emptyList(), emptyList())
+
+        fun fromSaved(saved: Bundle) = DayChanges(
+            moved = saved.longs(MOVED).zip(saved.moments(MOVED_TO)).toMap(),
+            deleted = saved.longs(DELETED).toSet(),
+            added = saved.longs(ADDED).zip(saved.moments(ADDED_AT), ::ListedCheckIn),
+            breaks = saved.longs(BREAKS).chunked(2) { (first, second) -> first to second },
+        )
+
+        private fun Bundle.longs(key: String): List<Long> = checkNotNull(getLongArray(key)).asList()
+
+        private fun Bundle.moments(key: String): List<ZonedDateTime> =
+            checkNotNull(getStringArray(key)).map(::momentFromSaved)
+    }
+}
+
+/** Whether the two are the same time for the user. Older versions of the app saved seconds as well. */
+internal fun ZonedDateTime.isInTheMinuteOf(other: ZonedDateTime): Boolean = minute() == other.minute()
+
+// A minute of the clock is one since 1970 in every zone there is
+private fun ZonedDateTime.minute(): Instant = toInstant().truncatedTo(ChronoUnit.MINUTES)
+
+// By the moment: a time of day is two of them in the night that the clocks go back
+internal fun ZonedDateTime.toSaved(): String = "${toInstant().toEpochMilli()} ${zone.id}"
+
+internal fun momentFromSaved(saved: String): ZonedDateTime {
+    val (millis, zone) = saved.split(" ", limit = 2)
+    return Instant.ofEpochMilli(millis.toLong()).atZone(ZoneId.of(zone))
+}

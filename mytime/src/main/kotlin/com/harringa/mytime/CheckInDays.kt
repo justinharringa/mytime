@@ -23,12 +23,12 @@ import kotlinx.coroutines.withContext
 private const val TAG = "CheckInDays"
 
 /**
- * The check-ins as the list shows them, day by day, and the delete of one of them: what the
+ * The check-ins as the list shows them, day by day, and the undo of one of them: what the
  * screen does with the check-ins, without the screen. Nothing here takes a View or an Activity,
  * so that another kind of screen can be put on the same code.
  *
- * @param scope what a delete runs in. It belongs to the process, not to a screen: a delete that
- * the user has confirmed still happens if the screen is gone first.
+ * @param scope what an undo runs in. It belongs to the process, not to a screen: one that
+ * the user has asked for still happens if the screen is gone first.
  * @param databaseDispatcher the one thread all database work runs on. Both [delete] and [load]
  * run there, so in the order they were called, and in turn with a check-in, an import and an
  * export's reading.

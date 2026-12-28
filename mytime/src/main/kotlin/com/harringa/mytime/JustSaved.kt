@@ -1,11 +1,14 @@
 package com.harringa.mytime
 
+import com.harringa.mytime.repository.ChangedCheckIns
 import com.harringa.mytime.ui.CheckInTime
 import com.harringa.mytime.view.ListedCheckIn
+import java.time.LocalDate
 import java.time.ZonedDateTime
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 
 /**
  * What the user has just saved with one tap.
@@ -41,8 +44,15 @@ class JustSaved(val checkIns: List<ListedCheckIn>, val pick: CheckInTime) {
 }
 
 /**
- * The last check-in that was made, for as long as the user can take it back with one tap: until
- * the next one, or until they leave the app.
+ * What the user has just saved in the sheet of a day.
+ *
+ * @param changed what an undo takes back, all of it at once
+ */
+class JustChanged(val day: LocalDate, internal val changed: ChangedCheckIns)
+
+/**
+ * The last check-in that was made, or the last day that was changed, for as long as the user can take
+ * it back with one tap: until the next one of either, or until they leave the app.
  *
  * One for the process, as a save is: the phone may be turned before it is done, or while the
  * offer to undo it is there.
@@ -50,18 +60,53 @@ class JustSaved(val checkIns: List<ListedCheckIn>, val pick: CheckInTime) {
 internal class LastSaved {
 
     private val offered = MutableStateFlow<JustSaved?>(null)
+    private val offeredChange = MutableStateFlow<JustChanged?>(null)
 
     val justSaved: StateFlow<JustSaved?> = offered.asStateFlow()
 
+    val justChanged: StateFlow<JustChanged?> = offeredChange.asStateFlow()
+
+    /**
+     * How many changes to a day, or undos of them, are on their way to the database, and how many have
+     * ended. A count, and not only whether: one can begin and end before anybody looks.
+     */
+    data class Changing(val begun: Int = 0, val ended: Int = 0) {
+        val isUnderWay: Boolean get() = begun != ended
+    }
+
+    private val changes = MutableStateFlow(Changing())
+
+    val changing: StateFlow<Changing> = changes.asStateFlow()
+
+    fun changeBegins() = changes.update { it.copy(begun = it.begun + 1) }
+
+    fun changeEnds() = changes.update { it.copy(ended = it.ended + 1) }
+
     fun offer(saved: JustSaved) {
+        offeredChange.value = null
         offered.value = saved
+    }
+
+    fun offer(changed: JustChanged) {
+        offered.value = null
+        offeredChange.value = changed
+    }
+
+    /** After an undo that has failed. Not if something else has been saved since. */
+    fun offerAgain(changed: JustChanged) {
+        if (offered.value == null) {
+            offeredChange.compareAndSet(null, changed)
+        }
     }
 
     /** Ends the offer of [saved], and says whether there still was one: an undo is for once. */
     fun end(saved: JustSaved): Boolean = offered.compareAndSet(saved, null)
 
+    fun end(changed: JustChanged): Boolean = offeredChange.compareAndSet(changed, null)
+
     /** Ends whatever is offered. */
     fun end() {
         offered.value = null
+        offeredChange.value = null
     }
 }

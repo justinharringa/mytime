@@ -8,6 +8,7 @@ import static com.harringa.mytime.testing.TimePickerDialogKt.checkInTime;
 import static com.harringa.mytime.testing.TimePickerDialogKt.openTimePicker;
 import static com.harringa.mytime.testing.TimePickerDialogKt.isForNow;
 import static com.harringa.mytime.testing.TimePickerDialogKt.pickTime;
+import static com.harringa.mytime.testing.DaySheetOnScreenKt.daySheet;
 import static com.harringa.mytime.testing.TimePickerDialogKt.timeButton;
 import static com.harringa.mytime.testing.TimePickerDialogKt.timePicker;
 import static com.harringa.mytime.testing.Waits.waitUntil;
@@ -34,6 +35,7 @@ import androidx.test.core.app.ApplicationProvider;
 
 import com.harringa.mytime.repository.CheckInContentProvider;
 import com.harringa.mytime.testing.CheckIns;
+import com.harringa.mytime.testing.Databases;
 import com.harringa.mytime.testing.Message;
 import com.harringa.mytime.testing.Node;
 import com.harringa.mytime.testing.ResetCheckInContentProviderRule;
@@ -930,7 +932,7 @@ public class MyTimeMainActivityPickerTest {
         try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
             pickTime(screen, 17, 0);
             pickDay(screen, LocalDate.now().minusDays(1));
-            final CountDownLatch otherWork = MyTimeMainActivityDeleteTest.occupyTheDatabaseThread();
+            final CountDownLatch otherWork = Databases.occupyTheDatabaseThread();
             try {
                 screen.checkInButton().click();
                 // Not before there is a check-in
@@ -950,7 +952,7 @@ public class MyTimeMainActivityPickerTest {
     @Test
     public void whatIsPickedWhileTheCheckInIsBeingSavedStays() throws Exception {
         try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
-            final CountDownLatch otherWork = MyTimeMainActivityDeleteTest.occupyTheDatabaseThread();
+            final CountDownLatch otherWork = Databases.occupyTheDatabaseThread();
             try {
                 screen.checkInButton().click();
                 screen.button("+1 min").click();
@@ -995,7 +997,7 @@ public class MyTimeMainActivityPickerTest {
             try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
                 pickTime(screen, 17, 0);
                 pickDay(screen, LocalDate.now().minusDays(1));
-                final CountDownLatch otherWork = MyTimeMainActivityDeleteTest.occupyTheDatabaseThread();
+                final CountDownLatch otherWork = Databases.occupyTheDatabaseThread();
                 try {
                     screen.checkInButton().click();
                     if (rotated) {
@@ -1026,7 +1028,7 @@ public class MyTimeMainActivityPickerTest {
             try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
                 pickTime(screen, 17, 0);
                 pickDay(screen, yesterday);
-                final CountDownLatch otherWork = MyTimeMainActivityDeleteTest.occupyTheDatabaseThread();
+                final CountDownLatch otherWork = Databases.occupyTheDatabaseThread();
                 try {
                     screen.checkInButton().click();
                     if (rotated) {
@@ -1040,7 +1042,7 @@ public class MyTimeMainActivityPickerTest {
                     otherWork.countDown();
                 }
                 // Its turn comes after the save
-                MyTimeMainActivityDeleteTest.occupyTheDatabaseThread().countDown();
+                Databases.occupyTheDatabaseThread().countDown();
                 timePicker(screen).ok();
                 assertEquals("rotated: " + rotated, inShort(yesterday), shownDay());
             }
@@ -1394,28 +1396,23 @@ public class MyTimeMainActivityPickerTest {
         }
     }
 
-    // Two fingers, or a long press that ends as the picker opens: one question at a time
+    // Two fingers: one thing at a time
     @Test
-    public void thePickerAndAQuestionAboutADeleteAreNotOpenTogether() {
+    public void thePickerAndTheSheetOfADayAreNotOpenTogether() {
         try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
             waitUntil("the list", () -> screen.rowCount() == 1);
-            screen.atOnce(
-                    timeButton(screen).whenClicked(),
-                    screen.row("01/05/26").whenActionIsChosen("Delete a check-in"));
+            screen.atOnce(timeButton(screen).whenClicked(), screen.row("01/05/26").whenClicked());
 
             assertNotNull(timePicker(screen));
+            assertNull(daySheet(screen));
             readTheDialog();
             timePicker(screen).cancel();
             assertNull(timePicker(screen));
-            assertNull(screen.latestMessage());
 
-            screen.atOnce(
-                    screen.row("01/05/26").whenActionIsChosen("Delete a check-in"),
-                    timeButton(screen).whenClicked());
+            screen.atOnce(screen.row("01/05/26").whenClicked(), timeButton(screen).whenClicked());
 
             assertNull(timePicker(screen));
-            assertTrue(screen.latestMessage().isShowing());
-            assertEquals("Delete a check-in", screen.latestMessage().title().text());
+            assertNotNull(daySheet(screen));
         }
     }
 
