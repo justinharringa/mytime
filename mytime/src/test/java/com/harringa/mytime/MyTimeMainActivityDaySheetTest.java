@@ -400,6 +400,25 @@ public class MyTimeMainActivityDaySheetTest {
         }
     }
 
+    // It is no second tap of a double tap, however soon it comes
+    @Test
+    public void backClosesItAlsoRightAfterItHasOpenedAndRightAfterASave() {
+        try (ActivityScenario<MyTimeMainActivity> scenario = launch(1)) {
+            screen.row(listed(day)).click();
+            settle();
+            daySheet(screen).back();
+            assertNull(daySheet(screen));
+
+            final DaySheetOnScreen sheet = open(day);
+            sheet.tapIcon("Delete 9:00 AM");
+            sheet.button("Save").click();
+            waitUntil("the save", () -> sheet.has("Undo"));
+            sheet.back();
+            assertNull(daySheet(screen));
+            assertEquals(3, provider.getAll().size());
+        }
+    }
+
     @Test
     public void cancelClosesItWithoutTheChanges() {
         try (ActivityScenario<MyTimeMainActivity> scenario = launch(1)) {
@@ -740,6 +759,45 @@ public class MyTimeMainActivityDaySheetTest {
             waitForADoubleTap();
             sheet.pick(8, 5);
             assertTrue(sheet.time("In, 8:05 AM, new").hasFocus());
+        }
+    }
+
+    // Not out of view, where the button has gone that they were on
+    @Test
+    @Config(qualifiers = "w360dp-h560dp")
+    public void theKeysAreOnABreakThatIsNew() {
+        screen.isUsedWithAKeyboard();
+        try (ActivityScenario<MyTimeMainActivity> scenario = launch(1)) {
+            final DaySheetOnScreen sheet = open(day);
+            for (int hour : new int[] {14, 15}) {
+                sheet.addABreak(hour, 5, hour, 25);
+                final Node start = sheet.time("Out, " + (hour - 12) + ":05 PM, new");
+                assertTrue(start.hasFocus());
+                assertFalse(start.isPartlyHidden());
+            }
+        }
+    }
+
+    // It goes back to the top, and the keys with it, to its button
+    @Test
+    @Config(qualifiers = "w360dp-h560dp")
+    public void aTimeThatIsChangedBackStaysInViewWithTheKeys() {
+        save(day.atTime(6, 0), day.atTime(7, 0), day.atTime(18, 0), day.atTime(19, 0), day.atTime(20, 0),
+                day.atTime(21, 0), day.atTime(21, 30), day.atTime(22, 0), day.atTime(22, 30), day.atTime(22, 45));
+        screen.isUsedWithAKeyboard();
+        try (ActivityScenario<MyTimeMainActivity> scenario = launch(1)) {
+            final DaySheetOnScreen sheet = open(day);
+            sheet.tapTime("In, 6:00 AM");
+            sheet.pick(23, 0);
+            final Node back = sheet.icon("Change back to 6:00 AM");
+            assertFalse(back.isPartlyHidden());
+            back.focus();
+            back.press("Enter");
+            assertTrue(sheet.icon("Delete 6:00 AM").hasFocus());
+            assertFalse(sheet.icon("Delete 6:00 AM").isPartlyHidden());
+            sheet.icon("Delete 6:00 AM").press("Enter");
+            assertEquals("In, 6:00 AM", sheet.times().get(0));
+            assertEquals("Nothing to save", sheet.statusNode().contentDescription());
         }
     }
 
@@ -1116,7 +1174,7 @@ public class MyTimeMainActivityDaySheetTest {
                 final Object[] list = new Object[2];
                 scenario.onActivity(activity -> list[0] = screen.listReadBy(activity));
                 screen.withoutAnimations(() -> {
-                    sheet.back();
+                    screen.icon("Close sheet").accessibilityClick();
                     screen.advanceBy(16L * frames);
                     otherWork.countDown();
                     waitUntil("the save", () -> {

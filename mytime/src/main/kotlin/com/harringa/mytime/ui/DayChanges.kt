@@ -17,6 +17,8 @@ private const val DELETED = "deleted"
 private const val ADDED = "added"
 private const val ADDED_AT = "addedAt"
 private const val BREAKS = "breaks"
+private const val SET = "set"
+private const val OUT_WHEN_SET = "outWhenSet"
 
 /**
  * What the user has changed about a day in its sheet, and has not saved yet. All of it is saved at
@@ -29,12 +31,15 @@ private const val BREAKS = "breaks"
  * @param added the times to be added, each with an id of its own that no row has
  * @param breaks which two of [added] are the start and the end of a break. They are added
  * together, and taken back together.
+ * @param outWhenSet whether each time that the user has set was out right then. Another change can turn it
+ * around later.
  */
 class DayChanges private constructor(
     val moved: Map<Long, ZonedDateTime>,
     val deleted: Set<Long>,
     val added: List<ListedCheckIn>,
     val breaks: List<Pair<Long, Long>>,
+    private val outWhenSet: Map<Long, Boolean>,
 ) {
 
     /** Whether the two would do the same, also if one of them has been through a rotation. */
@@ -52,6 +57,13 @@ class DayChanges private constructor(
         moment.isInTheMinuteOf(checkIn.moment) -> copy(moved = moved - checkIn.id)
         else -> copy(moved = moved + (checkIn.id to moment))
     }
+
+    /** With what those of [ids] are now, which the user has just set, [list] being the check-ins with this. */
+    fun setIn(list: CheckInList, vararg ids: Long): DayChanges =
+        copy(outWhenSet = outWhenSet + ids.toList().mapNotNull { id -> list.placeOf(id)?.let { id to (it % 2 == 1) } })
+
+    /** Null if the user has not set that one. */
+    fun wasOutWhenSet(id: Long): Boolean? = outWhenSet[id]
 
     /** Without the saved one in the row [id], whether or not it was to be another time. */
     fun deleting(id: Long): DayChanges = copy(moved = moved - id, deleted = deleted + id)
@@ -108,6 +120,7 @@ class DayChanges private constructor(
             stillDeleted,
             stillAdded,
             breaks.filter { (first, _) -> stillAdded.any { it.id == first } },
+            outWhenSet,
         )
     }
 
@@ -148,7 +161,8 @@ class DayChanges private constructor(
         deleted: Set<Long> = this.deleted,
         added: List<ListedCheckIn> = this.added,
         breaks: List<Pair<Long, Long>> = this.breaks,
-    ) = DayChanges(moved, deleted, added, breaks)
+        outWhenSet: Map<Long, Boolean> = this.outWhenSet,
+    ) = DayChanges(moved, deleted, added, breaks, outWhenSet)
 
     private fun nextId(): Long = (added.maxOfOrNull { it.id } ?: FIRST_ID) + 1
 
@@ -159,6 +173,8 @@ class DayChanges private constructor(
         putLongArray(ADDED, added.map { it.id }.toLongArray())
         putStringArray(ADDED_AT, added.map { it.moment.toSaved() }.toTypedArray())
         putLongArray(BREAKS, breaks.flatMap { it.toList() }.toLongArray())
+        putLongArray(SET, outWhenSet.keys.toLongArray())
+        putBooleanArray(OUT_WHEN_SET, outWhenSet.values.toBooleanArray())
     }
 
     companion object {
@@ -168,13 +184,14 @@ class DayChanges private constructor(
         private const val FIRST_ID = Long.MAX_VALUE / 2
 
         @JvmField
-        val NONE = DayChanges(emptyMap(), emptySet(), emptyList(), emptyList())
+        val NONE = DayChanges(emptyMap(), emptySet(), emptyList(), emptyList(), emptyMap())
 
         fun fromSaved(saved: Bundle) = DayChanges(
             moved = saved.longs(MOVED).zip(saved.moments(MOVED_TO)).toMap(),
             deleted = saved.longs(DELETED).toSet(),
             added = saved.longs(ADDED).zip(saved.moments(ADDED_AT), ::ListedCheckIn),
             breaks = saved.longs(BREAKS).chunked(2) { (first, second) -> first to second },
+            outWhenSet = saved.longs(SET).zip(checkNotNull(saved.getBooleanArray(OUT_WHEN_SET)).asList()).toMap(),
         )
 
         private fun Bundle.longs(key: String): List<Long> = checkNotNull(getLongArray(key)).asList()

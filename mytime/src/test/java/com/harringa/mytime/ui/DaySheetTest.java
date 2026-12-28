@@ -443,6 +443,23 @@ public class DaySheetTest {
         assertWouldBe("7h50 instead of 8h0, checked in since 09:20!");
     }
 
+    // They have added 1 PM as a check-in, and a time that they add after that makes it a check-out
+    @Test
+    public void anAddedTimeThatTurnsAroundLaterIsToldOf() {
+        sheet = new DaySheet(TODAY);
+        save(TODAY, "09:00");
+        add("12:00");
+        add("13:00");
+        assertWouldBe("7h22 instead of 8h22");
+        add("10:00");
+        assertRows("In 09:00", "Out 10:00 new", "In 12:00 new", "Out 13:00 new");
+        assertWouldBe("2h0 instead of 8h22, checked out at 13:00!");
+        sheet = DaySheet.Companion.fromSaved(sheet.toSaved());
+        assertWouldBe("2h0 instead of 8h22, checked out at 13:00!");
+        takeBack("10:00");
+        assertWouldBe("7h22 instead of 8h22");
+    }
+
     // By what the rows say after the first of the two: In 13:00 is to be 13:45, and Out 12:30 to be 13:00
     @Test
     public void aLunchThatIsMovedLaterIsNoWarningInWhicheverOrder() {
@@ -472,7 +489,7 @@ public class DaySheetTest {
         addABreak("12:00", "12:30");
         assertWouldBe("8h30 instead of 9h0");
         add("12:15");
-        assertWouldBe("3h15 instead of 9h0!");
+        assertWouldBe("3h15 instead of 9h0, checked out at 12:30!");
     }
 
     // The 4 PM in Tokyo is a check-in of the next day then

@@ -163,6 +163,9 @@ class CheckInList @JvmOverloads constructor(
         return CheckInList((changed + changes.added).byDay() + before.associate { it.toPair() })
     }
 
+    /** The place of the one in the row [id] in its day, or null if there is none. In and out take turns. */
+    fun placeOf(id: Long): Int? = days.firstNotNullOfOrNull { day -> day.indexOfFirst { it.id == id }.takeIf { it >= 0 } }
+
     /** All of them, a day after another. */
     fun all(): List<ListedCheckIn> = days.flatten()
 

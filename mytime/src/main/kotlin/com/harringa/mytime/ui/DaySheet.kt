@@ -190,6 +190,8 @@ data class DaySheet(
         val closed = copy(picking = null, refused = null)
         fun another() = picking.picker.picked(now) { false }.at(now)
         fun refusedAs(refused: Refused) = closed.copy(refused = refused)
+        fun with(changes: DayChanges, vararg set: Long) =
+            closed.copy(changes = changes.setIn(checkIns.with(changes, day), *set))
         fun isThere(moment: ZonedDateTime, notCounting: Long? = null): Refused? =
             then.near(moment).firstOrNull { it.id != notCounting && it.moment.isInTheMinuteOf(moment) }?.let {
                 val isSaved = checkIns.near(moment).any { saved -> saved.id == it.id && saved.moment.isInTheMinuteOf(moment) }
@@ -198,7 +200,7 @@ data class DaySheet(
         return when (picking.what) {
             What.ANOTHER -> {
                 val moment = another()
-                isThere(moment)?.let(::refusedAs) ?: closed.copy(changes = changes.adding(moment))
+                isThere(moment)?.let(::refusedAs) ?: changes.adding(moment).let { with(it, it.added.last().id) }
             }
             What.TIME_OF -> {
                 // Gone since, with an import say, or an undo
@@ -210,7 +212,7 @@ data class DaySheet(
                 when {
                     moment.isInTheMinuteOf(shown) -> closed
                     else -> isThere(moment, notCounting = picking.id)?.let(::refusedAs)
-                        ?: closed.copy(changes = changes.moving(saved, moment))
+                        ?: with(changes.moving(saved, moment), saved.id)
                 }
             }
             What.BREAK_START -> {
@@ -242,7 +244,7 @@ data class DaySheet(
                     !to.isAfter(from) -> refusedAs(Refused(Why.ENDS_TOO_EARLY, from))
                     else -> isThere(from)?.let(::refusedAs) ?: isThere(to)?.let(::refusedAs)
                         ?: if (then.isCheckedInAllOf(from, to)) {
-                            closed.copy(changes = changes.addingABreak(from, to))
+                            changes.addingABreak(from, to).let { with(it, *it.breaks.last().toList().toLongArray()) }
                         } else {
                             refusedAs(Refused(Why.NOT_A_BREAK, from, to))
                         }

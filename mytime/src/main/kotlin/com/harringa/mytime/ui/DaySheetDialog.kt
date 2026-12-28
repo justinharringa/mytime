@@ -235,10 +235,11 @@ internal fun DaySheetDialog(
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         dragHandle = null,
         contentWindowInsets = { WindowInsets.safeDrawing },
-        // It would shrink with the gesture, and stay like that
-        properties = ModalBottomSheetProperties(shouldDismissOnBackPress = canClose),
+        // It would shrink with the gesture, and stay like that where it does not go: with changes, or right
+        // after a tap, which is for a second one beside it. Back is no such tap.
+        properties = ModalBottomSheetProperties(shouldDismissOnBackPress = false),
     ) {
-        BackHandler(enabled = !canClose, onBack = actions::askToDiscard)
+        BackHandler { if (canClose) close() else actions.askToDiscard() }
         SheetContent(
             sheet,
             checkIns,
@@ -336,7 +337,7 @@ private fun ColumnScope.SheetContent(
     // What has the focus can go with the click on it. It is then on what stays.
     val titleFocus = remember { FocusRequester() }
     val list = rememberLazyListState()
-    val shownRow = list.showsWhatHasChanged(rows, before = if (isTiny) 1 else 0, isEdited = !sheet.changes.isEmpty())
+    val shownRow = list.showsWhatHasChanged(rows, before = if (isTiny) 1 else 0, checkIns)
     val scope = rememberCoroutineScope()
     // Without room for the title, the focus goes to the handle, and that is a button
     val passFocus = {
@@ -643,18 +644,20 @@ private class ShownRow {
     val focus = FocusRequester()
 }
 
-// Brings the row into view that the user has just changed or added. The keys go with it: the button that
-// they were on may be out of view then.
+// Brings the row into view that the user has just changed, added or changed back. Not when [checkIns] are
+// others: that is a save, an undo or an import. The keys go to a new one, as it can push the button out of view
+// that they were on.
 @Composable
-private fun LazyListState.showsWhatHasChanged(rows: List<DaySheet.Row>, before: Int, isEdited: Boolean): ShownRow {
+private fun LazyListState.showsWhatHasChanged(rows: List<DaySheet.Row>, before: Int, checkIns: CheckInList): ShownRow {
     val inputMode = LocalInputModeManager.current
     val shownRow = remember { ShownRow() }
-    val shown = remember { mutableListOf(rows) }
+    val shown = remember { mutableListOf(checkIns to rows) }
     LaunchedEffect(rows) {
-        val earlier = shown.single().associate { it.id to it.moment }
-        shown[0] = rows
+        val (checkInsBefore, rowsBefore) = shown.single()
+        val earlier = rowsBefore.associate { it.id to it.moment }
+        shown[0] = checkIns to rows
         val changed = rows.indexOfFirst { earlier[it.id] != it.moment }
-        if (!isEdited || changed < 0) {
+        if (checkIns !== checkInsBefore || changed < 0) {
             return@LaunchedEffect
         }
         // Once it is laid out, with what is under the list
@@ -665,11 +668,12 @@ private fun LazyListState.showsWhatHasChanged(rows: List<DaySheet.Row>, before: 
         }
         if (!isInView) {
             scrollToItem(changed + before)
-            if (inputMode.inputMode == InputMode.Keyboard) {
-                shownRow.id = rows[changed].id
-                withFrameNanos { }
-                shownRow.focus.requestFocus()
-            }
+        }
+        val row = rows[changed]
+        if (inputMode.inputMode == InputMode.Keyboard && row.isNew && row.id !in earlier) {
+            shownRow.id = row.id
+            withFrameNanos { }
+            shownRow.focus.requestFocus()
         }
     }
     return shownRow

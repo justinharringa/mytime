@@ -363,10 +363,11 @@ class NextCheckIn private constructor(
             // By a time that the user has left alone, or one that is the last, or out instead of in, by something
             // else they have changed. One that they have set says so itself.
             val latest = then.latestCheckInAt(minute)
-                ?.takeIf { (turnsAround || isOutSinceYesterday) && changes.added.none { new -> new.id == it.id } }
+                ?.takeIf { turnsAround || isOutSinceYesterday }
                 ?.takeIf {
-                    it.id !in changes.moved || turnsAround(it.id, checkIns, then) ||
-                        checkIns.latestCheckInAt(minute)?.id in changes.deleted
+                    val isSet = it.id in changes.moved || changes.added.any { new -> new.id == it.id }
+                    !isSet || changes.wasOutWhenSet(it.id) != then.isOutAt(it) || it.id in changes.moved &&
+                        (turnsAround(it.id, checkIns, then) || checkIns.latestCheckInAt(minute)?.id in changes.deleted)
                 }
             // Not by one of a day that stays as it is: that would be about another day than the rest of it
             val leaves = latest?.takeIf { !isMissingATime && then.isOutAt(it) == (openThen == null) && isAnother(then.dayOf(it)) }
@@ -426,9 +427,6 @@ class NextCheckIn private constructor(
             val placeThen = then.placeOf(id)
             return place != null && placeThen != null && place.isEven() != placeThen.isEven()
         }
-
-        private fun CheckInList.placeOf(id: Long): Int? =
-            days.firstNotNullOfOrNull { day -> day.indexOfFirst { it.id == id }.takeIf { it >= 0 } }
 
         // With the check-in before it gone, say, or with another time in the middle of it. With two, the user
         // has worked in the break.
