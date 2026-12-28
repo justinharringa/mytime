@@ -401,6 +401,11 @@ public class CheckInTimeTest {
         final ZonedDateTime late = newYork(2026, 1, 6, 23, 50, 0);
         final CheckInTime.Custom soon = CheckInTime.confirmed(LocalTime.of(0, 5), late.toLocalDate(), late);
         assertEquals(newYork(2026, 1, 7, 0, 5, 0), soon.whereTheUserWas(ZoneId.of("Asia/Tokyo"), late).at(late));
+        // Set in Tokyo on landing in Honolulu, before the phone knew: that is still that day in Tokyo
+        final ZonedDateTime tokyo = ZonedDateTime.of(2026, 12, 7, 17, 0, 0, 0, ZoneId.of("Asia/Tokyo"));
+        final ZonedDateTime honolulu = tokyo.withZoneSameInstant(ZoneId.of("Pacific/Honolulu"));
+        final CheckInTime.Custom out = CheckInTime.confirmed(LocalTime.of(16, 50), tokyo.toLocalDate(), tokyo);
+        assertEquals(tokyo.minusMinutes(10), out.whereTheUserWas(tokyo.getZone(), honolulu).at(honolulu));
         // The user has chosen the day
         final CheckInTime.Custom chosen = landed.onDay(LocalDate.of(2026, 1, 6), now);
         assertEquals(LocalDateTime.of(2026, 1, 6, 23, 50).atZone(losAngeles), chosen.whereTheUserWas(losAngeles, now).at(now));

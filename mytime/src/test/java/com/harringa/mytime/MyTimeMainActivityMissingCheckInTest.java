@@ -627,6 +627,8 @@ public class MyTimeMainActivityMissingCheckInTest {
     }
 
     private void checkIn(int saved) {
+        // It does nothing until the list has been read again, after a rotation or another time
+        waitUntil("the button to be enabled", () -> screen.isReadyForTheNext());
         screen.checkInButton().click();
         waitUntil("the check-in to be saved", () -> provider.getAll().size() == saved);
         waitUntil("the button", () -> screen.isReadyForTheNext());

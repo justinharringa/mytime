@@ -84,9 +84,9 @@ sealed interface CheckInTime {
 
         /**
          * The same day and time on the clock of [there], where the user was on that day, as far as the
-         * list has it. Not if this has a zone already, or is a guess that is yet to come, or would then
-         * be: 23:50 at 00:40, for someone who landed at that time yesterday, and who was three hours
-         * behind when they checked in.
+         * list has it. Not if this has a zone already, or is a guess that comes within the hour here,
+         * or would be yet to come there: 23:50 at 00:40, for someone who landed at that time yesterday,
+         * and who was three hours behind when they checked in.
          *
          * @param there null for the zone of the phone
          */
@@ -95,7 +95,9 @@ sealed interface CheckInTime {
                 return this
             }
             val then = nearest(picked, now, there).copy(switched = switched)
-            return if (!switched && (at(now).isAfter(now) || then.at(now).isAfter(now))) this else then
+            // Later than that is a day that the phone has gone back from, over the date line
+            val isSoon = at(now).isAfter(now) && Duration.between(now, at(now)) <= SOON
+            return if (!switched && (isSoon || then.at(now).isAfter(now))) this else then
         }
 
         /**
