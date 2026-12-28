@@ -850,6 +850,33 @@ public class MyTimeMainActivityDaySheetTest {
         }
     }
 
+    // It was out of view for a moment, with what comes in under the list
+    @Test
+    @Config(sdk = 36, qualifiers = "w740dp-h360dp-land")
+    public void theLastTimeIsAtTheEndOfTheListWhenItIsDeleted() {
+        try (ActivityScenario<MyTimeMainActivity> scenario = launch(1)) {
+            final DaySheetOnScreen sheet = open(day);
+            sheet.tapIcon("Delete 5:00 PM");
+            final Node last = sheet.icon("Keep 5:00 PM");
+            assertFalse(last.isPartlyHidden());
+            final int below = screen.tagged(TestTags.SHEET_LIST).bounds()[3] - last.bounds()[3];
+            assertTrue("" + below, below < dp(12));
+        }
+    }
+
+    // The list would go with it
+    @Test
+    @Config(sdk = 36, qualifiers = "w740dp-h360dp-land")
+    public void aFirstTimeThatGoesPastTheNextOneDoesNotHideThat() {
+        try (ActivityScenario<MyTimeMainActivity> scenario = launch(1)) {
+            final DaySheetOnScreen sheet = open(day);
+            sheet.tapTime("In, 9:00 AM");
+            sheet.pick(12, 30);
+            assertEquals(List.of("In, 12:00 PM", "Out, 12:30 PM, was 9:00 AM"), sheet.times().subList(0, 2));
+            assertFalse(sheet.time("In, 12:00 PM").isPartlyHidden());
+        }
+    }
+
     // Else it looks as if only half of it is there. The second is for a start that is in view already.
     @Test
     @Config(sdk = 36)

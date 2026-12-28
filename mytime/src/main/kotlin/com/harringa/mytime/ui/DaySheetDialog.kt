@@ -59,6 +59,7 @@ import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -671,7 +672,26 @@ private fun EscapeHandler(onEscape: () -> Unit) {
     }
 }
 
-// Brings the row into view that the user has just changed, added, deleted or changed back. Not when [checkIns] are
+// No further than it takes: a second tap in the same place would be for another time. Where not all of them have
+// room, [first] is at the top.
+private suspend fun LazyListState.bringIntoView(first: Int, last: Int) {
+    fun find(index: Int) = layoutInfo.visibleItemsInfo.find { it.index == index }
+    val isBelow = find(last) == null && layoutInfo.visibleItemsInfo.any { it.index < last }
+    if (isBelow) {
+        // How high it is shows only then
+        scrollToItem(last)
+    }
+    find(last)?.let {
+        val below = it.offset + it.size - layoutInfo.viewportEndOffset
+        scrollBy((if (isBelow) below else below.coerceAtLeast(0)).toFloat())
+    }
+    val start = find(first)
+    if (start == null || start.offset < layoutInfo.viewportStartOffset) {
+        scrollToItem(first)
+    }
+}
+
+// Brings the rows into view that the user has just changed, added, deleted or changed back. Not when [checkIns] are
 // others: that is a save, an undo or an import. The keys go to a new one, as it can push the button out of view
 // that they were on.
 @Composable
@@ -679,6 +699,13 @@ private fun LazyListState.showsWhatHasChanged(rows: List<DaySheet.Row>, before: 
     val inputMode = LocalInputModeManager.current
     val shownRow = remember { ShownRow() }
     val shown = remember { mutableListOf(checkIns to rows) }
+    SideEffect {
+        // The list would go with the row at its top, and hide those that this one goes past
+        val top = shown.single().second.getOrNull(firstVisibleItemIndex - before)
+        if (top != null && rows.any { it.id == top.id && it.moment != top.moment }) {
+            requestScrollToItem(firstVisibleItemIndex, firstVisibleItemScrollOffset)
+        }
+    }
     LaunchedEffect(rows) {
         val (checkInsBefore, rowsBefore) = shown.single()
         val earlier = rowsBefore.associate { it.id to (it.moment to it.isDeleted) }
@@ -690,17 +717,7 @@ private fun LazyListState.showsWhatHasChanged(rows: List<DaySheet.Row>, before: 
         }
         // Once it is laid out, with what is under the list
         repeat(2) { withFrameNanos { } }
-        val item = layoutInfo.visibleItemsInfo.find { it.index == changed + before }
-        if (item == null) {
-            scrollToItem(changed + before)
-        } else {
-            // No further than it takes: a second tap in the same place would be for another time
-            val above = item.offset - layoutInfo.viewportStartOffset
-            // With the end of a new break, which is as high
-            val toShow = rows.indexOfLast { it.hasChanged() } - changed + 1
-            val below = item.offset + item.size * toShow - layoutInfo.viewportEndOffset
-            scrollBy((if (above < 0) above else below.coerceIn(0, above)).toFloat())
-        }
+        bringIntoView(changed + before, rows.indexOfLast { it.hasChanged() } + before)
         val row = rows[changed]
         if (inputMode.inputMode == InputMode.Keyboard && row.isNew && row.id !in earlier) {
             shownRow.id = row.id
