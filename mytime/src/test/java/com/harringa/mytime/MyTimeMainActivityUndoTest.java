@@ -4,6 +4,7 @@ import static com.harringa.mytime.testing.TimePickerDialogKt.checkInDay;
 import static com.harringa.mytime.testing.DatePickerDialogKt.pickDay;
 import static com.harringa.mytime.testing.TimePickerDialogKt.checkInTime;
 import static com.harringa.mytime.testing.TimePickerDialogKt.isForNow;
+import static com.harringa.mytime.testing.DaySheetOnScreenKt.openDay;
 import static com.harringa.mytime.testing.TimePickerDialogKt.pickTime;
 import static com.harringa.mytime.testing.Waits.waitUntil;
 import static com.harringa.mytime.testing.Waits.waitUntilWithTheClockStill;
@@ -27,6 +28,7 @@ import androidx.test.core.app.ApplicationProvider;
 import com.harringa.mytime.repository.CheckInContentProvider;
 import com.harringa.mytime.testing.CheckIns;
 import com.harringa.mytime.testing.Databases;
+import com.harringa.mytime.testing.DaySheetOnScreen;
 import com.harringa.mytime.testing.Node;
 import com.harringa.mytime.testing.ResetCheckInContentProviderRule;
 import com.harringa.mytime.testing.Screen;
@@ -247,22 +249,27 @@ public class MyTimeMainActivityUndoTest {
         }
     }
 
-    // It is still what the user did last with the button
+    // One thing at a time can be undone: what the user did last
     @Test
-    public void staysWhenAnotherCheckInIsDeleted() {
+    public void givesWayToTheUndoOfAChangeToAnotherDay() {
         try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
             pickTime(screen, 17, 0);
             checkIn();
             letPass(1000);
-            screen.row(EARLIER_CHECK_IN.toLocalDate().format(DateTimeFormatter.ofPattern("MM/dd/yy"))).longPress();
-            letPass(ViewConfiguration.getDoubleTapTimeout());
-            screen.latestMessage().button("Delete").click();
+            final LocalDate day = EARLIER_CHECK_IN.toLocalDate();
+            final DaySheetOnScreen sheet = openDay(screen, day.format(DateTimeFormatter.ofPattern("MM/dd/yy")));
+            sheet.tapIcon(sheet.icons().get(0));
+            sheet.tap("Save");
             waitUntil("the delete", () -> provider.getAll().size() == 1);
-            assertEquals("Checked in at 5:00 PM", said());
-
+            waitUntil("the sheet", () -> sheet.has("Undo"));
             letPass(1000);
+            sheet.back();
+            assertTrue(said(), said().endsWith(" is saved"));
+
             undo();
-            waitUntil("the undo", () -> provider.getAll().isEmpty());
+            waitUntil("the undo", () -> provider.getAll().size() == 2);
+            settle();
+            assertNull(said());
         }
     }
 
@@ -418,7 +425,7 @@ public class MyTimeMainActivityUndoTest {
     @Test
     public void canBeUndoneWhenThePhoneWasTurnedBeforeItWasSaved() throws Exception {
         try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
-            final CountDownLatch otherWork = MyTimeMainActivityDeleteTest.occupyTheDatabaseThread();
+            final CountDownLatch otherWork = Databases.occupyTheDatabaseThread();
             try {
                 screen.checkInButton().click();
                 scenario.recreate();
@@ -456,13 +463,12 @@ public class MyTimeMainActivityUndoTest {
             checkIn();
             letPass(1000);
             waitUntil("the list", () -> screen.rowOrNull(today) != null);
-            screen.row(today).longPress();
-            letPass(ViewConfiguration.getDoubleTapTimeout());
+            final DaySheetOnScreen sheet = openDay(screen, today);
             assertTrue(said().startsWith("Checked in at "));
-            screen.latestMessage().button("Delete").click();
-            settle();
-            assertNull(said());
+            sheet.tapIcon("Delete 5:00 PM");
+            sheet.tap("Save");
             waitUntil("the delete", () -> provider.getAll().size() == 1);
+            waitUntil("the bar", () -> "Today is saved".equals(said()));
         }
     }
 
@@ -476,7 +482,7 @@ public class MyTimeMainActivityUndoTest {
             Databases.refuseToDelete(context);
             undo();
             waitUntil("the message", () -> screen.latestMessage() != null);
-            assertTrue(screen.latestMessage().text(), screen.latestMessage().text().contains("could not be deleted"));
+            assertTrue(screen.latestMessage().text(), screen.latestMessage().text().contains("could not be undone"));
             assertEquals(0, ShadowToast.shownToastCount());
             assertEquals(2, provider.getAll().size());
         }

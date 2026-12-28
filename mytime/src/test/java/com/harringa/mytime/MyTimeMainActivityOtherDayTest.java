@@ -30,6 +30,7 @@ import androidx.test.core.app.ActivityScenario;
 import androidx.test.core.app.ApplicationProvider;
 
 import com.harringa.mytime.repository.CheckInContentProvider;
+import com.harringa.mytime.testing.CheckIns;
 import com.harringa.mytime.testing.DatePickerDialog;
 import com.harringa.mytime.testing.Node;
 import com.harringa.mytime.testing.ResetCheckInContentProviderRule;
@@ -50,6 +51,7 @@ import org.robolectric.annotation.Config;
 
 import java.time.Duration;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
@@ -435,7 +437,65 @@ public class MyTimeMainActivityOtherDayTest {
         }
     }
 
+    // ---- The list ----
+
+    // A check-in of today shows at the top of the list, and one of a day further down does not
+    @Test
+    public void theListStaysAtTheDayThatGotTheCheckIn() {
+        final LocalDate newest = today.minusDays(11);
+        final LocalDate further = newest.minusDays(20);
+        for (int day = 0; day < 40; day++) {
+            save(newest.minusDays(day).atTime(9, 0));
+            if (day % 20 != 0) {
+                save(newest.minusDays(day).atTime(17, 0));
+            }
+        }
+        try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
+            waitUntil("the list", () -> screen.rowCount() > 1);
+            final Node list = screen.tagged(TestTags.CHECK_IN_LIST);
+            list.scrollToRow(19, 7);
+            pickDay(screen, further);
+            pickTime(screen, 17, 0);
+            final int top = screen.row(listed(further)).top();
+            checkIn(79);
+            waitUntil("the total", () -> "8h 00m".equals(screen.row(listed(further)).tagged(TestTags.DAY_TOTAL).get(0).text()));
+            settle();
+            assertEquals(top, screen.row(listed(further)).top());
+
+            // Where the list is somewhere else, it goes to the day
+            pickDay(screen, newest);
+            pickTime(screen, 17, 0);
+            list.scrollToRow(30, 0);
+            assertNull(screen.rowOrNull(listed(newest)));
+            checkIn(80);
+            waitUntil("the day", () -> screen.shownDates().contains(listed(newest)));
+
+            // And one of today shows at the top as ever
+            list.scrollToRow(30, 0);
+            screen.button("Now").click();
+            checkIn(81);
+            waitUntil("the top", () -> list.scrolledBy() == 0);
+        }
+    }
+
     // ---- Helpers ----
+
+    private void save(LocalDateTime checkIn) {
+        assertTrue(CheckIns.save(provider, checkIn));
+    }
+
+    private void checkIn(int saved) {
+        // After another day or time has been picked, it does nothing for a moment
+        waitUntil("the button", () -> screen.isReadyForTheNext());
+        screen.checkInButton().click();
+        waitUntil("the check-in", () -> provider.getAll().size() == saved);
+        waitUntil("the button", () -> screen.isReadyForTheNext());
+        readTheDialog();
+    }
+
+    private static String listed(LocalDate day) {
+        return day.format(DateTimeFormatter.ofPattern("MM/dd/yy"));
+    }
 
     private ActivityScenario<MyTimeMainActivity> launch() {
         return ActivityScenario.launch(MyTimeMainActivity.class);

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- A plus sign: on a day that is missing a check-in, which a tap adds. Drawn in the colour of
+<!-- A plus sign: on a day that is missing a check-in, and on the buttons that add one. Drawn in the colour of
      what it is beside. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="18dp"

@@ -44,7 +44,7 @@ import java.time.Duration
  *
  * @param dailyTarget the total at which a day has reached its target
  * @param onDailyTarget called when the user has set another one
- * @param leftHanded whether the minute buttons and Undo are near the left thumb
+ * @param leftHanded whether the minute buttons, Undo and Save are near the left thumb
  * @param onLeftHanded called when the user has switched it on or off
  * @param onUp called for the arrow in the top bar
  */

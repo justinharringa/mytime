@@ -45,6 +45,7 @@ private const val BETWEEN_SPANS = "    "
  * @param isMissingACheckIn whether the day is over and a check-in has no pair: there is one to add
  * @param reachedTarget whether [total] is a total of at least the target
  * @param isOver whether the day is before today, and the user is not checked in on it any more. The total of today is still on its way.
+ * @param spokenTotal [total] in words
  * @param spoken the whole row as one sentence. The visible texts do not read aloud well
  * ("Mon, Jan 5", "8h 30m", "9:00 AM – 5:30 PM"): here the date is spelled out, the total is in words,
  * and each time is one that a speech engine reads as a time of day.
@@ -57,6 +58,7 @@ class Day(
     val isMissingACheckIn: Boolean,
     val reachedTarget: Boolean,
     val isOver: Boolean,
+    val spokenTotal: String,
     val spoken: String,
 ) {
     companion object {
@@ -91,6 +93,8 @@ class Day(
                 isMissingACheckIn = totalTime == null,
                 reachedTarget = totalTime != null && totalTime >= target,
                 isOver = date.isBefore(today) && !isOpen,
+                spokenTotal = totalTime?.let { resources.getString(R.string.totalDescription, it.inWords(resources)) }
+                    ?: resources.getString(R.string.missingCheckInText),
                 spoken = describe(checkIns, totalTime, goesOn, zone, resources, clock),
             )
         }
