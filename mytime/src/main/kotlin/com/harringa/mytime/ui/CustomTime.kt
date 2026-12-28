@@ -322,7 +322,7 @@ internal val FullScreenWindow = DialogProperties(
     decorFitsSystemWindows = false,
 )
 
-// For a day that the user has tapped in the list, which the dialog may cover. Only the day,
+// For a time of a day that is not the clock's: in the sheet of a day, or picked with Day. Only the day,
 // and the zone where the time is in another one than the phone. On one line with large text too, as
 // the dial takes nearly all the room there is: a zone with a long name is then written smaller, but
 // not smaller than without large text. Otherwise as Material's own title is.

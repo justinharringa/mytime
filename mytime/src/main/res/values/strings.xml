@@ -68,7 +68,7 @@
     <string name="missingCheckInText">Missing a time</string>
     <!-- What a tap on a day in the list does, which TalkBack reads after "Double-tap to" -->
     <string name="openDayAction">see and change its times</string>
-    <!-- What TalkBack reads for the title of the time picker for that day, which is the day alone,
+    <!-- What TalkBack reads for the title of the time picker for another day than today, which is the day alone,
          or with its time zone.
          %1$s is the day in full: Monday, January 5, 2026 -->
     <string name="checkInOnDay">Check-in on %1$s</string>

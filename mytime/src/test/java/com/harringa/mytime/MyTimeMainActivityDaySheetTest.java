@@ -457,6 +457,28 @@ public class MyTimeMainActivityDaySheetTest {
         }
     }
 
+    // Escape or Back can have brought it up while Enter was down
+    @Test
+    public void aKeyHeldSinceBeforeTheQuestionDoesNotAnswerIt() {
+        screen.isUsedWithAKeyboard();
+        try (ActivityScenario<MyTimeMainActivity> scenario = launch(1)) {
+            final DaySheetOnScreen sheet = open(day);
+            sheet.tapIcon("Delete 5:00 PM");
+            sheet.back();
+            final Message question = screen.latestMessage();
+            final Node discard = question.button("Discard");
+            discard.focus();
+            discard.getsTheRestOfAHeldKey("Enter");
+            settle();
+            assertTrue(question.isShowing());
+            assertEquals("5:00 PM, deleted", sheet.times().get(3));
+
+            discard.press("Enter");
+            settle();
+            assertNull(daySheet(screen));
+        }
+    }
+
     @Test
     public void cancelClosesItWithoutTheChanges() {
         try (ActivityScenario<MyTimeMainActivity> scenario = launch(1)) {

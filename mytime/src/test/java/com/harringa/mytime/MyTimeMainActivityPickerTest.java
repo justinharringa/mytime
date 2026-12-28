@@ -1314,7 +1314,7 @@ public class MyTimeMainActivityPickerTest {
     }
 
     // An export or import may end while a time is being set. Its message would open under the
-    // finger, and be taken for read. It waits, as it does for a question about a delete.
+    // finger, and be taken for read. It waits, as it does for the sheet of a day.
     @Test
     public void aMessageWaitsUntilTheTimeIsPicked() {
         try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
@@ -1337,6 +1337,31 @@ public class MyTimeMainActivityPickerTest {
             assertTrue(screen.latestMessage().isShowing());
             assertEquals("Export check-ins", screen.latestMessage().title().text());
             assertEquals(LocalTime.of(16, 45), checkInTime(screen));
+        }
+    }
+
+    // Enter may be down when a message opens, held on Check In or on a day. What comes of the key
+    // from then on is no click on the message's button, which would count as having read it.
+    @Test
+    public void aKeyHeldSinceBeforeAMessageOpenedDoesNotReadIt() {
+        screen.isUsedWithAKeyboard();
+        try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
+            anExportFails();
+            waitUntil("the message", () -> screen.latestMessage() != null);
+            final Message message = screen.latestMessage();
+            final Node ok = message.button("OK");
+            ok.focus();
+            assertTrue(ok.hasFocus());
+
+            ok.getsTheRestOfAHeldKey("Enter");
+            settle();
+            assertTrue(message.isShowing());
+            assertEquals(1, TransferOutcomes.of(context).getUnseen().getValue().size());
+
+            // A key that goes down on OK is the user's OK
+            ok.press("Enter");
+            waitUntil("the message to close", () -> !message.isShowing());
+            assertTrue(TransferOutcomes.of(context).getUnseen().getValue().isEmpty());
         }
     }
 

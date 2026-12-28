@@ -213,7 +213,6 @@ public class DaySheetTest {
         assertTrue(sheet.getCanClose());
     }
 
-    // It goes by what the day would be, not by what it is
     // Whoever forgot to check out the day before is not checked in for good
     @Test
     public void aDayBeforeThatIsMissingATimeMakesNoRoomForABreak() {
@@ -244,6 +243,7 @@ public class DaySheetTest {
         assertTrue(sheet.getChanges().getAdded().get(1).getMoment().isBefore(end));
     }
 
+    // It goes by what the day would be, not by what it is
     @Test
     public void aBreakCanGoWhereAnotherOneIsToBeDeleted() {
         save(DAY, "09:00", "12:00", "13:00", "17:00");

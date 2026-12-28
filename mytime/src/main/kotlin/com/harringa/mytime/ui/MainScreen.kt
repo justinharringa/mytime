@@ -226,7 +226,7 @@ class DayWithOneMore(
  *
  * @param checkIns the list, or null until it has been read for the first time
  * @param dailyTarget the total at which a day has reached its target
- * @param leftHanded whether the minute buttons and Undo are near the left thumb
+ * @param leftHanded whether the minute buttons, Undo and Save are near the left thumb
  * @param checkInTime what the user has picked the check-in to be for
  * @param now the clock, which says what time that is
  * @param onNow called when the user picks the check-in to be for now

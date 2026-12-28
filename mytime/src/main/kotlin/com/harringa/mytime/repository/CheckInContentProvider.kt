@@ -187,7 +187,7 @@ class CheckInContentProvider private constructor(context: Context) {
      * By its row, never by its time: two check-ins can be saved at the very same moment (see
      * [saveCheckIns]), and deleting one of them must leave the other. A row that is gone stays
      * gone: the table's AUTOINCREMENT keeps its id from being given to a later check-in, so a
-     * second delete of the same row, from a question that was still on screen, deletes nothing.
+     * second delete of the same row deletes nothing.
      *
      * One statement, so it is done in full or, if it throws, not at all.
      */
