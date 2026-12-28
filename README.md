@@ -37,7 +37,7 @@ On a narrow screen or with large text, the five buttons take two rows. On a phon
 
 When the clocks go back, they show an hour twice. A check-in is saved at the moment it is for, so the two are an hour apart and a day's total is the time that passed. A time that you set in that hour is the one of the two that is nearest to now. The sheet of a day says which of the two each is: 01:30 EDT or 01:30 EST.
 
-What you pick stays for as long as you stay in the app, also through a rotation, and a visit to Settings, Help, About or a file picker.
+What you pick stays for as long as you stay in the app, also through a rotation, and a visit to Totals, Settings, Help, About or a file picker.
 
 ## Changing a day
 

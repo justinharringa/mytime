@@ -154,8 +154,8 @@ class MyTimeMainActivity : ComponentActivity() {
     private var messagesWaitFor: Any? = null
 
     // When what is under the user's finger last became something else at their tap, with no dialog
-    // to wait for: a message was dismissed, a check-in was saved or undone, or something about the sheet
-    // of a day has changed
+    // to wait for: a message was dismissed, a check-in was saved or undone, something about the sheet
+    // of a day has changed, or the totals are about to open
     private var changedAt: Long? = null
 
     // When the button last became one for another check-in at a save or an undo
@@ -258,7 +258,12 @@ class MyTimeMainActivity : ComponentActivity() {
                     // for.
                     ignoresTaps = { messagesWaitFor != null || somethingJustChanged() },
                     ignoresTouch = { wentDownAt -> messagesWaitFor != null || somethingJustChanged(wentDownAt) },
-                    onTotals = { startActivity(Intent(this, TotalsActivity::class.java)) },
+                    onTotals = {
+                        // It reads the check-ins as it opens. A tap here until it is there would save
+                        // one that it does not have.
+                        changedAt = SystemClock.uptimeMillis()
+                        startActivity(Intent(this, TotalsActivity::class.java))
+                    },
                     onExport = ::export,
                     onImport = ::import,
                     onSettings = { startActivity(Intent(this, SettingsActivity::class.java)) },
@@ -343,8 +348,8 @@ class MyTimeMainActivity : ComponentActivity() {
 
     // A check-in is for now whenever the user comes back to the app, so it is one tap. While the
     // app stays in front, what the user picked stays until it is saved, and a picker if it is open: through
-    // a visit to Settings, Help or About, or to the file picker of an export or import, a rotation, and the system
-    // resuming the activity more than once in a row.
+    // a visit to Totals, Settings, Help or About, or to the file picker of an export or import, a rotation,
+    // and the system resuming the activity more than once in a row.
     override fun onResume() {
         super.onResume()
         // The user may be back from the Settings screen

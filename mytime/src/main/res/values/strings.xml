@@ -264,7 +264,7 @@
 
     <!-- What TalkBack reads for the two buttons of the top bars that are icons: the three dots
          that open the menu, and the arrow that goes back from
-         Settings, Help and About -->
+         Totals, Settings, Help and About -->
     <string name="moreOptions">More options</string>
     <string name="navigateUp">Navigate up</string>
 

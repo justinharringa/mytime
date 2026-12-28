@@ -13,6 +13,7 @@ import static org.robolectric.Shadows.shadowOf;
 
 import android.app.Application;
 import android.content.Intent;
+import android.os.SystemClock;
 
 import androidx.lifecycle.Lifecycle;
 import androidx.test.core.app.ActivityScenario;
@@ -180,6 +181,22 @@ public class TotalsActivityTest {
             letADoubleTapPass();
             screen.tagged(TestTags.WEEK_TOTAL).click();
             assertOpened();
+        }
+    }
+
+    // Or it would be saved, and not be in them
+    @Test
+    public void aTapRightAfterTheOneThatOpensTheTotalsSavesNothing() {
+        save(today, 9, 11);
+        try (ActivityScenario<MyTimeMainActivity> scenario = launchMain()) {
+            final long tapped = SystemClock.uptimeMillis();
+            screen.tagged(TestTags.WEEK_TOTAL).click();
+            screen.checkInButton().getsATapMadeAt(tapped + 50, tapped + 90);
+            letADoubleTapPass();
+            screen.settle();
+
+            assertOpened();
+            assertEquals(2, provider.getAll().size());
         }
     }
 
