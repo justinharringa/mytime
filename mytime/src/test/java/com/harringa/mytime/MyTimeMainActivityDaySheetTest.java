@@ -877,6 +877,29 @@ public class MyTimeMainActivityDaySheetTest {
         }
     }
 
+    // Not down by those that come back above it
+    @Test
+    @Config(sdk = 36, qualifiers = "w360dp-h440dp")
+    public void theListStaysWhereItIsWhenAnUndoBringsTimesBack() {
+        save(day.atTime(6, 0), day.atTime(7, 0), day.atTime(18, 0), day.atTime(19, 0), day.atTime(20, 0),
+                day.atTime(21, 0), day.atTime(22, 0), day.atTime(23, 0));
+        try (ActivityScenario<MyTimeMainActivity> scenario = launch(1)) {
+            final DaySheetOnScreen sheet = open(day);
+            sheet.tapIcon("Delete 6:00 AM");
+            sheet.tapIcon("Delete 7:00 AM");
+            sheet.tapTime("Out, 12:00 PM");
+            sheet.pick(12, 5);
+            saveIn(sheet);
+            screen.tagged(TestTags.SHEET_LIST).scrollToRow(1, 0);
+            assertEquals("Out, 12:05 PM", sheet.times().get(0));
+
+            sheet.tap("Undo");
+            waitUntil("the undo", () -> provider.getAll().contains(day.atTime(6, 0)));
+            settle();
+            assertEquals("Out, 12:00 PM", sheet.times().get(0));
+        }
+    }
+
     // Else it looks as if only half of it is there. The second is for a start that is in view already.
     @Test
     @Config(sdk = 36)

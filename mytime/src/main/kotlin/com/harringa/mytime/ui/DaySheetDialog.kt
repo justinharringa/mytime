@@ -701,8 +701,9 @@ private fun LazyListState.showsWhatHasChanged(rows: List<DaySheet.Row>, before: 
     val shown = remember { mutableListOf(checkIns to rows) }
     SideEffect {
         // The list would go with the row at its top, and hide those that this one goes past
-        val top = shown.single().second.getOrNull(firstVisibleItemIndex - before)
-        if (top != null && rows.any { it.id == top.id && it.moment != top.moment }) {
+        val (checkInsBefore, rowsBefore) = shown.single()
+        val top = rowsBefore.getOrNull(firstVisibleItemIndex - before)
+        if (checkIns === checkInsBefore && top != null && rows.any { it.id == top.id && it.moment != top.moment }) {
             requestScrollToItem(firstVisibleItemIndex, firstVisibleItemScrollOffset)
         }
     }
