@@ -317,6 +317,30 @@ public class NextCheckInAfterAFlightTest {
         assertNull(list().zoneOf(LocalDate.of(2026, 1, 6), LOS_ANGELES));
         // And one on the day of landing is where that was, though the list has it with the day before
         assertEquals(TOKYO, list().zoneOf(LocalDate.of(2026, 1, 7), LOS_ANGELES));
+
+        // But not one that landed on a date that has its own, before the flight
+        saved.clear();
+        save("2026-01-06T09:00", TOKYO);
+        save("2026-01-07T00:30", TOKYO);
+        save("2026-01-06T18:00", LOS_ANGELES);
+        assertEquals(TOKYO, list().zoneOf(LocalDate.of(2026, 1, 6), LOS_ANGELES));
+    }
+
+    @Test
+    public void aDayWithoutCheckInsIsWhereTheOnesAroundItWereIfThatIsOnePlace() {
+        save("2026-01-05T09:00", LOS_ANGELES);
+        save("2026-01-05T17:00", LOS_ANGELES);
+        save("2026-01-07T09:00", TOKYO);
+        save("2026-01-07T18:00", TOKYO);
+        save("2026-01-09T09:00", ZoneId.of("Asia/Seoul"));
+        save("2026-01-09T18:00", TOKYO);
+        final CheckInList list = list();
+        assertEquals(TOKYO, list.zoneOf(LocalDate.of(2026, 1, 8), LOS_ANGELES));
+        assertNull(list.zoneOf(LocalDate.of(2026, 1, 8), TOKYO));
+        // It can have been on either side of the flight, or of the trip
+        assertNull(list.zoneOf(LocalDate.of(2026, 1, 6), NEW_YORK));
+        assertNull(list.zoneOf(LocalDate.of(2026, 1, 4), NEW_YORK));
+        assertNull(list.zoneOf(LocalDate.of(2026, 1, 10), NEW_YORK));
     }
 
     private static Duration total(List<ListedCheckIn> day) {

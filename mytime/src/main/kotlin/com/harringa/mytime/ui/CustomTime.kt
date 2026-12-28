@@ -113,7 +113,10 @@ class CustomTime private constructor(
             typed = false,
         )
 
-    /** The day to name, for a time that is one of there and stays on it, or null. */
+    /**
+     * The day to name, for a time that is one of there, or null. It stays on that day, unless it was just
+     * being saved when this opened: see [picked].
+     */
     internal val elsewhere: ZonedDateTime? = openedWith.zone?.let(openedWith.picked::atZone)
 
     /** Whether the user would rather type the time than set it on the dial. */

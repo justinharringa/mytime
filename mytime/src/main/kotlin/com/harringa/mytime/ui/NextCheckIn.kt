@@ -72,7 +72,8 @@ class NextCheckIn private constructor(
          * @param isOver whether the day is before today, and the time changes nothing about today: the
          * user is not checked in on that day any more, and has not checked out of it today
          * @param takesFromAnotherDay whether there is another day before today that has less by it, or
-         * is gone: a check-in that comes after a flight counts for the day before it then
+         * is gone: a check-in that comes after a flight counts for the day before it then. Not if that
+         * is the check-out of this very time, and the day before was missing it.
          * @param isAnotherDay whether [day] is not the one that the time counts for, but one that would
          * be missing a time by it: its first check-in was the check-out of a flight until then
          */

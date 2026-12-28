@@ -100,6 +100,7 @@ import com.harringa.mytime.view.isOnTheClockOf
 import com.harringa.mytime.view.toSpeak
 import java.time.Duration
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.time.temporal.ChronoUnit
@@ -160,14 +161,26 @@ class CheckInList @JvmOverloads constructor(
     fun openDay(now: ZonedDateTime): LocalDate? = dayWith(now.truncatedTo(ChronoUnit.MINUTES)).takeIf { it.isCheckOut }?.day
 
     /**
-     * The zone that a time for [day] is in, if that is not today: where the last check-in of that date
-     * was made. Not that of a check-out after a flight into another date, where it was not [day] any
-     * more. Null if the phone's clock, in [phone], shows the same.
+     * The zone that a time for [day] is in, if that is not today: where its last check-in was made. Not
+     * that of a check-out after a flight into another date, where it was not [day] any more. A day
+     * without check-ins is one of a stay, if the last one before it and the first one after it are on
+     * the same clock. Null if none of that says where it was, or if the phone's clock, in [phone],
+     * shows the same.
      */
-    fun zoneOf(day: LocalDate, phone: ZoneId): ZoneId? =
-        // A check-out after a flight is with the day before
-        (-2L..2L).flatMap { ofDay(day.plusDays(it)) }.filter { it.dateTime.toLocalDate() == day }
-            .maxByOrNull { it.moment.toInstant() }?.moment?.takeUnless { it.isOnTheClockOf(phone) }?.zone
+    fun zoneOf(day: LocalDate, phone: ZoneId): ZoneId? {
+        fun ListedCheckIn.isOf(date: LocalDate) = dateTime.toLocalDate() == date
+        val last = ofDay(day).lastOrNull { it.isOf(day) }
+            // One that checks out after a flight is with the day before
+            ?: (-2L..2L).flatMap { ofDay(day.plusDays(it)) }.filter { it.isOf(day) }.maxByOrNull { it.moment.toInstant() }
+        return (last?.moment ?: inAStay(day))?.takeUnless { it.isOnTheClockOf(phone) }?.zone
+    }
+
+    // Noon of [day], on the clock of the check-ins on both sides of it
+    private fun inAStay(day: LocalDate): ZonedDateTime? {
+        val before = dates.filter { it < day }.maxOrNull()?.let { ofDay(it).last().moment.zone } ?: return null
+        val after = dates.filter { it > day }.minOrNull()?.let { ofDay(it).first().moment.zone } ?: return null
+        return day.atTime(LocalTime.NOON).atZone(before).takeIf { it.isOnTheClockOf(after) }
+    }
 }
 
 /**
