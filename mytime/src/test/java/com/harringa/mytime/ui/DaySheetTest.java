@@ -431,6 +431,39 @@ public class DaySheetTest {
         assertWouldBe("3h59 instead of 7h0, checked in since 17:01!");
     }
 
+    // The last one is gone, and the one before it is put right as well
+    @Test
+    public void whoWouldBeCheckedInAgainIsToldAlsoIfThatTimeIsMoved() {
+        sheet = new DaySheet(TODAY);
+        now = TODAY.atTime(17, 10).atZone(NEW_YORK);
+        save(TODAY, "09:00", "17:00");
+        delete("17:00");
+        assertWouldBe("8h10 instead of 8h0, checked in since 09:00!");
+        change("09:00", "09:20");
+        assertWouldBe("7h50 instead of 8h0, checked in since 09:20!");
+    }
+
+    // By what the rows say after the first of the two: In 13:00 is to be 13:45, and Out 12:30 to be 13:00
+    @Test
+    public void aLunchThatIsMovedLaterIsNoWarningInWhicheverOrder() {
+        save(DAY, "09:00", "12:00", "12:30", "17:00");
+        change("12:00", "13:00");
+        change("13:00", "13:45");
+        change("12:30", "13:00");
+        assertRows("In 09:00", "Out 13:00 was 12:30", "In 13:45 was 12:00", "Out 17:00");
+        assertWouldBe("7h15 instead of 7h30");
+    }
+
+    @Test
+    public void workInABreakIsNoWarning() {
+        save(DAY, "09:00", "17:00");
+        addABreak("12:00", "13:00");
+        add("12:20");
+        assertWouldBe("missing a time instead of 8h0!");
+        add("12:40");
+        assertWouldBe("7h20 instead of 8h0");
+    }
+
     @Test
     public void aTimeInTheMiddleOfANewBreakIsAWarning() {
         sheet = new DaySheet(TODAY);

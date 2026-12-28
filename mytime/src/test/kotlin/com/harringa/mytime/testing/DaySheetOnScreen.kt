@@ -62,7 +62,7 @@ class DaySheetOnScreen internal constructor(private val screen: Screen, private 
     /** Taps it, and leaves it time to be no more than one tap. */
     fun tap(label: String) {
         if (label.startsWith("Add")) {
-            bringIntoView(hasText(label) and hasClickAction())
+            scrollToButton(label)
         }
         button(label).tap()
     }
@@ -76,6 +76,9 @@ class DaySheetOnScreen internal constructor(private val screen: Screen, private 
         bringIntoView(hasContentDescription(description) and hasClickAction())
         icon(description).tap()
     }
+
+    /** For one that scrolls with the times. */
+    fun scrollToButton(label: String) = bringIntoView(hasText(label) and hasClickAction())
 
     // As a finger that scrolls to it
     private fun bringIntoView(what: SemanticsMatcher) = screen.scrollTo(TestTags.SHEET_LIST, what)

@@ -347,6 +347,27 @@ public class MyTimeMainActivityDaySheetTest {
         }
     }
 
+    // The gestures end with the first change, and with them what brings the sheet back
+    @Test
+    @Config(qualifiers = "w360dp-h560dp")
+    public void aChangeWhileTheSheetGoesBackUpDoesNotStopItThere() {
+        save(day.atTime(18, 0), day.atTime(19, 0), day.atTime(20, 0), day.atTime(21, 0), day.atTime(21, 30),
+                day.atTime(22, 0), day.atTime(22, 30), day.atTime(23, 0), day.atTime(23, 15), day.atTime(23, 30));
+        try (ActivityScenario<MyTimeMainActivity> scenario = launch(1)) {
+            final DaySheetOnScreen sheet = open(day);
+            final int top = sheet.titleNode().top();
+            screen.withoutAnimations(() -> {
+                screen.tagged(TestTags.SHEET_LIST).swipeFrom(dp(60), dp(10), dp(150), -dp(85));
+                screen.advanceBy(32);
+                assertTrue(sheet.titleNode().top() > top);
+                sheet.icon("Delete 9:00 AM").click();
+                screen.advanceBy(16);
+            });
+            assertEquals("9:00 AM, deleted", sheet.times().get(0));
+            assertEquals(top, sheet.titleNode().top());
+        }
+    }
+
     // Material moves the sheet with what the list has no use for, and expects a finger to lift after it
     @Test
     public void onlyAFingerMovesTheSheet() {
@@ -702,6 +723,23 @@ public class MyTimeMainActivityDaySheetTest {
             letPass(1_100);
             sheet.icon("Keep 5:00 PM").press("Enter");
             assertEquals("Out, 5:00 PM", sheet.times().get(3));
+        }
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h560dp")
+    public void theKeysGoWithTheListToANewTime() {
+        save(day.atTime(18, 0), day.atTime(19, 0), day.atTime(20, 0), day.atTime(21, 0), day.atTime(21, 30),
+                day.atTime(22, 0), day.atTime(22, 30), day.atTime(23, 0), day.atTime(23, 15), day.atTime(23, 30));
+        screen.isUsedWithAKeyboard();
+        try (ActivityScenario<MyTimeMainActivity> scenario = launch(1)) {
+            final DaySheetOnScreen sheet = open(day);
+            sheet.scrollToButton("Add a time");
+            sheet.button("Add a time").focus();
+            sheet.button("Add a time").press("Enter");
+            waitForADoubleTap();
+            sheet.pick(8, 5);
+            assertTrue(sheet.time("In, 8:05 AM, new").hasFocus());
         }
     }
 

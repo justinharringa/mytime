@@ -209,13 +209,17 @@ internal fun DaySheetDialog(
             }
         }
     }
+    val state = rememberBottomSheetState(SheetValue.Hidden, SheetValues, confirm)
     LaunchedEffect(sheet.changes) {
-        // Only for what there was to lose then
         if (!sheet.canClose) {
+            // Only for what there was to lose then
             isOnItsWay = false
+            // It may be on its way back up after a finger. That ends with the gestures.
+            if (state.isVisible && !isClosing) {
+                state.expand()
+            }
         }
     }
-    val state = rememberBottomSheetState(SheetValue.Hidden, SheetValues, confirm)
     val scope = rememberCoroutineScope()
     val close = {
         if (!isClosing) {
@@ -332,7 +336,7 @@ private fun ColumnScope.SheetContent(
     // What has the focus can go with the click on it. It is then on what stays.
     val titleFocus = remember { FocusRequester() }
     val list = rememberLazyListState()
-    list.ShowsWhatHasChanged(rows, before = if (isTiny) 1 else 0, isEdited = !sheet.changes.isEmpty())
+    val shownRow = list.showsWhatHasChanged(rows, before = if (isTiny) 1 else 0, isEdited = !sheet.changes.isEmpty())
     val scope = rememberCoroutineScope()
     // Without room for the title, the focus goes to the handle, and that is a button
     val passFocus = {
@@ -389,6 +393,7 @@ private fun ColumnScope.SheetContent(
                         { clock.time(it, zone) },
                         leftHanded,
                         titleFocus,
+                        shownRow.focus.takeIf { shownRow.id == row.id },
                         onChange = ifEnabled { actions.change(row.id, row.moment) },
                         onButton = {
                             if (works && !clicks.isSecondOn(row.id)) {
@@ -632,9 +637,18 @@ private fun PhoneClock.time(moment: ZonedDateTime, zone: ZoneOfDay?): String {
     }
 }
 
-// Brings the row into view that the user has just changed or added
+/** The row with this [id] is where the list has gone to. */
+private class ShownRow {
+    var id by mutableStateOf<Long?>(null)
+    val focus = FocusRequester()
+}
+
+// Brings the row into view that the user has just changed or added. The keys go with it: the button that
+// they were on may be out of view then.
 @Composable
-private fun LazyListState.ShowsWhatHasChanged(rows: List<DaySheet.Row>, before: Int, isEdited: Boolean) {
+private fun LazyListState.showsWhatHasChanged(rows: List<DaySheet.Row>, before: Int, isEdited: Boolean): ShownRow {
+    val inputMode = LocalInputModeManager.current
+    val shownRow = remember { ShownRow() }
     val shown = remember { mutableListOf(rows) }
     LaunchedEffect(rows) {
         val earlier = shown.single().associate { it.id to it.moment }
@@ -651,8 +665,14 @@ private fun LazyListState.ShowsWhatHasChanged(rows: List<DaySheet.Row>, before: 
         }
         if (!isInView) {
             scrollToItem(changed + before)
+            if (inputMode.inputMode == InputMode.Keyboard) {
+                shownRow.id = rows[changed].id
+                withFrameNanos { }
+                shownRow.focus.requestFocus()
+            }
         }
     }
+    return shownRow
 }
 
 // Also a button: a swipe is not for everyone, and with a tall sheet there is little to tap beside it
@@ -721,6 +741,7 @@ private fun Title(
  * changed about it.
  *
  * @param focus what gets the focus of the button when the row goes with the click on it
+ * @param ownFocus gives this row the focus, or null
  */
 @Composable
 private fun TimeRow(
@@ -728,6 +749,7 @@ private fun TimeRow(
     write: (ZonedDateTime) -> String,
     leftHanded: Boolean,
     focus: FocusRequester,
+    ownFocus: FocusRequester?,
     onChange: () -> Unit,
     onButton: () -> Unit,
 ) {
@@ -790,6 +812,7 @@ private fun TimeRow(
             Modifier
                 .weight(1f)
                 .testTag(TestTags.SHEET_TIME)
+                .then(if (ownFocus == null) Modifier else Modifier.focusRequester(ownFocus))
                 .clickable(
                     enabled = !row.isDeleted,
                     onClickLabel = stringResource(R.string.changeTimeAction),
