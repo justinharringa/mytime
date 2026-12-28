@@ -58,8 +58,6 @@ private const val TAG = "MyTimeMainActivity"
 
 private const val RELOAD_DEBOUNCE_MILLIS = 100L
 
-// As long as the second of two clicks may take that were meant as one
-
 private const val STATE_CHECK_IN_TIME = "checkInTime"
 private const val STATE_CUSTOM_TIME = "customTime"
 private const val STATE_OTHER_DAY = "otherDay"

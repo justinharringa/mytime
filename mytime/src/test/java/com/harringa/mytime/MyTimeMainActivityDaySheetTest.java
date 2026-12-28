@@ -419,6 +419,24 @@ public class MyTimeMainActivityDaySheetTest {
         }
     }
 
+    // It is after a touch, and nothing has the focus then
+    @Test
+    @Config(sdk = {34, 36})
+    public void escapeIsAsBackAlsoAfterATouch() {
+        try (ActivityScenario<MyTimeMainActivity> scenario = launch(1)) {
+            final DaySheetOnScreen sheet = open(day);
+            sheet.tapIcon("Delete 9:00 AM");
+            sheet.escape();
+            waitForADoubleTap();
+            screen.latestMessage().button("Discard").click();
+            settle();
+            assertNull(daySheet(screen));
+
+            open(day).escape();
+            assertNull(daySheet(screen));
+        }
+    }
+
     // Up to Android 14, and from 15 on
     @Test
     @Config(sdk = {34, 36})
@@ -829,6 +847,25 @@ public class MyTimeMainActivityDaySheetTest {
             final DaySheetOnScreen sheet = open(day);
             sheet.tapIcon("Delete 1:00 PM");
             assertFalse(sheet.icon("Keep 1:00 PM").isPartlyHidden());
+        }
+    }
+
+    // At the end of the list and not at the top of it, where the finger would be on another time
+    @Test
+    @Config(sdk = 36, qualifiers = "w360dp-h640dp")
+    public void theListGoesNoFurtherThanItTakesToShowWhatIsDeleted() {
+        save(day.atTime(18, 0), day.atTime(19, 0), day.atTime(20, 0), day.atTime(21, 0), day.atTime(21, 30),
+                day.atTime(22, 0));
+        try (ActivityScenario<MyTimeMainActivity> scenario = launch(1)) {
+            final DaySheetOnScreen sheet = open(day);
+            for (String time : List.of("7:00 PM", "8:00 PM", "9:00 PM")) {
+                sheet.tapIcon("Delete " + time);
+                final Node deleted = sheet.icon("Keep " + time);
+                assertFalse(time, deleted.isPartlyHidden());
+                final int[] list = screen.tagged(TestTags.SHEET_LIST).bounds();
+                final int[] bounds = deleted.bounds();
+                assertTrue(time, bounds[1] > (list[1] + list[3]) / 2);
+            }
         }
     }
 

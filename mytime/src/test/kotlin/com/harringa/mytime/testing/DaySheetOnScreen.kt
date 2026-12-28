@@ -12,6 +12,9 @@ import androidx.compose.ui.test.hasText
 import com.harringa.mytime.testing.Screen.Companion.isASheet
 import com.harringa.mytime.ui.TestTags
 import org.robolectric.shadows.ShadowDialog
+import org.robolectric.util.ReflectionHelpers.ClassParameter.from
+import org.robolectric.util.ReflectionHelpers.callInstanceMethod
+import org.robolectric.util.ReflectionHelpers.getField
 
 /** Taps the day [date] of the list, written as 01/05/26, and returns its sheet once it takes taps. */
 fun Screen.openDay(date: String): DaySheetOnScreen {
@@ -111,12 +114,21 @@ class DaySheetOnScreen internal constructor(private val screen: Screen, private 
     fun endOfEscape() {
         escape(KeyEvent.ACTION_DOWN, 1)
         escape(KeyEvent.ACTION_UP, 0)
-        screen.settle()
     }
 
     private fun escape(action: Int, repeat: Int) {
         val now = SystemClock.uptimeMillis()
-        checkNotNull(dialog).dispatchKeyEvent(KeyEvent(now, now, action, KeyEvent.KEYCODE_ESCAPE, repeat))
+        val event = KeyEvent(now, now, action, KeyEvent.KEYCODE_ESCAPE, repeat)
+        val window = checkNotNull(dialog)
+        // As Android does before a window gets a key, or who listens for what no view wants hears of none
+        val root = callInstanceMethod<Any?>(checkNotNull(window.window).decorView, "getViewRootImpl")
+            ?: return // it has closed, and hears of no more
+        val unhandled = getField<Any>(root, "mUnhandledKeyManager")
+        callInstanceMethod<Unit>(unhandled, "preDispatch", from(KeyEvent::class.java, event))
+        if (!callInstanceMethod<Boolean>(unhandled, "preViewDispatch", from(KeyEvent::class.java, event))) {
+            window.dispatchKeyEvent(event)
+        }
+        screen.settle()
     }
 
     /** What the time picker over it would set is [hour]:[minute]. */

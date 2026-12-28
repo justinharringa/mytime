@@ -1,6 +1,7 @@
 package com.harringa.mytime.ui
 
 import android.os.SystemClock
+import android.view.KeyEvent
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
@@ -10,6 +11,7 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -55,6 +57,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -71,11 +74,6 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.InputMode
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onKeyEvent
-import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -85,6 +83,7 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.dimensionResource
@@ -103,6 +102,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
+import androidx.core.view.ViewCompat
 import com.harringa.mytime.JustChanged
 import com.harringa.mytime.R
 import com.harringa.mytime.view.PhoneClock
@@ -246,6 +246,7 @@ internal fun DaySheetDialog(
     ) {
         val closeOrAsk = { if (canClose) close() else actions.askToDiscard() }
         BackHandler(onBack = closeOrAsk)
+        EscapeHandler(closeOrAsk)
         SheetContent(
             sheet,
             checkIns,
@@ -364,8 +365,7 @@ private fun ColumnScope.SheetContent(
             .then(clicks.seesTouches)
             .askingWhenPulledDown(!canClose, actions::askToDiscard)
             // The one that opened the sheet
-            .ignoringClickKeysHeldFromBefore()
-            .onEscape(closeOrAsk),
+            .ignoringClickKeysHeldFromBefore(),
     ) {
         Handle(
             if (isTight) 24.dp else 40.dp,
@@ -651,14 +651,24 @@ private class ShownRow {
     val focus = FocusRequester()
 }
 
-// From Android 15 on, Escape is no Back for a dialog any more, and Material's sheet does nothing with it. When it
-// goes down: what is over the sheet may have closed with that, and leave the rest of the press to the sheet.
-private fun Modifier.onEscape(action: () -> Unit) = onKeyEvent {
-    val isEscape = it.key == Key.Escape
-    if (isEscape && it.type == KeyEventType.KeyDown && it.nativeKeyEvent.repeatCount == 0) {
-        action()
+// From Android 15 on, Escape is no Back for a dialog any more, and Material's sheet does nothing with it. This is
+// not onKeyEvent(), which hears of no key while nothing has the focus, as after a touch.
+@Composable
+private fun EscapeHandler(onEscape: () -> Unit) {
+    val view = LocalView.current
+    val action by rememberUpdatedState(onEscape)
+    DisposableEffect(view) {
+        val listener = ViewCompat.OnUnhandledKeyEventListenerCompat { _, event ->
+            val isEscape = event.keyCode == KeyEvent.KEYCODE_ESCAPE
+            // What is over the sheet may have closed when it went down, and leave the rest of the press to the sheet
+            if (isEscape && event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                action()
+            }
+            isEscape
+        }
+        ViewCompat.addOnUnhandledKeyEventListener(view, listener)
+        onDispose { ViewCompat.removeOnUnhandledKeyEventListener(view, listener) }
     }
-    isEscape
 }
 
 // Brings the row into view that the user has just changed, added, deleted or changed back. Not when [checkIns] are
@@ -679,12 +689,14 @@ private fun LazyListState.showsWhatHasChanged(rows: List<DaySheet.Row>, before: 
         }
         // Once it is laid out, with what is under the list
         repeat(2) { withFrameNanos { } }
-        val isInView = layoutInfo.visibleItemsInfo.any {
-            it.index == changed + before && it.offset >= layoutInfo.viewportStartOffset &&
-                it.offset + it.size <= layoutInfo.viewportEndOffset
-        }
-        if (!isInView) {
+        val item = layoutInfo.visibleItemsInfo.find { it.index == changed + before }
+        if (item == null) {
             scrollToItem(changed + before)
+        } else {
+            // No further than it takes: a second tap in the same place would be for another time
+            val above = item.offset - layoutInfo.viewportStartOffset
+            val below = item.offset + item.size - layoutInfo.viewportEndOffset
+            scrollBy((if (above < 0) above else below.coerceIn(0, above)).toFloat())
         }
         val row = rows[changed]
         if (inputMode.inputMode == InputMode.Keyboard && row.isNew && row.id !in earlier) {
