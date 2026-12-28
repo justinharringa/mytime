@@ -106,7 +106,9 @@ sealed interface CheckInTime {
             val before = at(now)
             return when {
                 time == before.toLocalTime() -> this
-                switched -> nearest(before.toLocalDate().atTime(time), now, zone).copy(switched = true)
+                // Also where the picker has just named the day, for its zone
+                switched || zone != null ->
+                    nearest(before.toLocalDate().atTime(time), now, zone).copy(switched = switched)
                 else -> confirmed(time, openedOn, now)
             }
         }

@@ -30,6 +30,10 @@ class JustSaved(val checkIns: List<ListedCheckIn>, val pick: CheckInTime) {
             // Of someone who is still checked in, who has not picked midnight
             checkIns.size > 1 -> pick
             moment.isEqual(pick.at(now)) -> pick
+            // A time of another day stays one of where that was
+            pick is CheckInTime.Custom && moment.toLocalDate() != now.toLocalDate() ->
+                CheckInTime.custom(CheckInTime.NOW, checkIns.last().moment)
+                    .copy(switched = pick.switched, zone = checkIns.last().moment.zone)
             else -> CheckInTime.custom(CheckInTime.NOW, moment)
                 .copy(switched = pick is CheckInTime.Custom && pick.switched)
         }

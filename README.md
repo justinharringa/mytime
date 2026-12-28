@@ -90,7 +90,7 @@ The format is `CheckInCsv` in `mytime/src/main/kotlin/com/harringa/mytime/transf
 
 Each check-in is saved with the time zone that the phone is in (or was in that day, for a time you add to an earlier one: see below), and is shown on the clock of that zone from then on, wherever the phone is later. One from before the app saved the zone (1.5 and older) has none, and is shown on the phone's clock. So is one with a zone that the phone does not know, from an import.
 
-Zones are only named where the list has a time that the phone's clock does not show. Who never travels sees none, and neither does a phone in New York for a day in Toronto, as their clocks are the same.
+Zones are only named where the list has a time that the phone's clock does not show. Who never travels sees none (but for the question before a delete, in the hour that the clocks show twice), and neither does a phone in New York for a day in Toronto, as their clocks are the same.
 
 - **Days in another zone** are under a heading with its name: **Pacific Time**, **Japan Time**. It stays at the top while the list is scrolled through them. The days of the phone's own zone get one only where they come below those of another.
 - **A day in more than one zone**, as with a flight, has no heading and names them itself: 8:00 AM PT – 6:30 PM ET. So does today, once you have landed: 8:00 AM PT – now.

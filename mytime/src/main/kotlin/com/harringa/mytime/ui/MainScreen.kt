@@ -141,19 +141,23 @@ class CheckInList @JvmOverloads constructor(
      * (see [byDay]).
      */
     fun dayWith(moment: ZonedDateTime): DayWithOneMore {
-        // It can only be of the day before or after, and those have what decides that. Older versions
-        // of the app saved seconds as well, and a time is a whole minute.
-        val near = (-2L..2L).flatMap { ofDay(moment.toLocalDate().plusDays(it)) }
-            .map { it.copy(moment = it.moment.truncatedTo(ChronoUnit.MINUTES)) }
         // After any that is saved for the very same moment
         val one = ListedCheckIn(Long.MAX_VALUE, moment)
-        val days = (near + one).byDay()
-        val (day, checkIns) = days.entries.first { one in it.value }
-        return DayWithOneMore(day, checkIns.map { it.moment }, checkIns.indexOf(one), CheckInList(days))
+        // It can only be of the day before or after, and those have what decides that
+        val (day, checkIns) = ((-2L..2L).flatMap { ofDay(moment.toLocalDate().plusDays(it)) }.inMinutes() + one)
+            .byDay().entries.first { one in it.value }
+        return DayWithOneMore(day, checkIns.map { it.moment }, checkIns.indexOf(one)) {
+            // From one flight to the next, that can go on for any number of days, but never back
+            val (after, before) = shown.entries.partition { it.key >= moment.toLocalDate().minusDays(2) }
+            CheckInList(before.associate { it.toPair() } + (after.flatMap { it.value }.inMinutes() + one).byDay())
+        }
     }
 
+    // Older versions of the app saved seconds as well, and a time is a whole minute
+    private fun List<ListedCheckIn>.inMinutes() = map { it.copy(moment = it.moment.truncatedTo(ChronoUnit.MINUTES)) }
+
     /** The day that the user is checked in on at [now], or null: today, or the one that they flew on. */
-    fun openDay(now: ZonedDateTime): LocalDate? = dayWith(now).takeIf { it.isCheckOut }?.day
+    fun openDay(now: ZonedDateTime): LocalDate? = dayWith(now.truncatedTo(ChronoUnit.MINUTES)).takeIf { it.isCheckOut }?.day
 
     /**
      * The zone that a time for [day] is in, if that is not today: where the last check-in of that date
@@ -166,15 +170,17 @@ class CheckInList @JvmOverloads constructor(
 
 /**
  * @param at the place in [checkIns] of the one that is not saved
- * @param list [day] and the ones around it as they would be. Another one can change as well: a check-in
- * that comes after this one may have been the check-out of a flight, and is then the first of its own day.
+ * @param makeList makes the whole list as it would be, in no order. Later days can change as well: a
+ * check-in that comes after this one may have been the check-out of a flight, and is then the first
+ * of its own day.
  */
 class DayWithOneMore(
     val day: LocalDate,
     val checkIns: List<ZonedDateTime>,
     private val at: Int,
-    val list: CheckInList,
+    makeList: () -> CheckInList,
 ) {
+    val list: CheckInList by lazy(LazyThreadSafetyMode.NONE, makeList)
 
     /** In and out take turns. */
     val isCheckOut: Boolean get() = at % 2 == 1

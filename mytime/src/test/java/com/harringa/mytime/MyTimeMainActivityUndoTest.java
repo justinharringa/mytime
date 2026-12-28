@@ -216,6 +216,20 @@ public class MyTimeMainActivityUndoTest {
                 new JustSaved(List.of(checkIn, checkIn), CheckInTime.Now.INSTANCE).toCorrect(moment.plusHours(1)));
     }
 
+    // Saved for a day in New York, and taken back after the flight home
+    @Test
+    public void aTimeOfAnotherDayIsPutRightWhereThatWas() {
+        final ZoneId newYork = ZoneId.of("America/New_York");
+        final ZonedDateTime now = ZonedDateTime.of(2026, 1, 7, 9, 0, 0, 0, ZoneId.of("America/Los_Angeles"));
+        final ZonedDateTime moment = ZonedDateTime.of(2026, 1, 5, 17, 30, 0, 0, newYork);
+        final CheckInTime.Custom pick = new CheckInTime.Custom(moment.toLocalDateTime(), false, true, null);
+
+        final CheckInTime again = new JustSaved(List.of(new ListedCheckIn(1, moment)), pick).toCorrect(now);
+
+        assertEquals(moment, again.at(now));
+        assertEquals(new CheckInTime.Custom(moment.toLocalDateTime(), false, true, newYork), again);
+    }
+
     // Whether the next one is in or out has been shown by then, and it would be the wrong way round
     @Test
     public void thereIsNoUndoWhileTheNextOneIsBeingSaved() throws Exception {

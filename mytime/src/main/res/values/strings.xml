@@ -68,7 +68,8 @@
     <!-- What a tap on a day that is missing a check-in does, which TalkBack reads after
          "Double-tap to" -->
     <string name="addMissingCheckInAction">add the missing check-in</string>
-    <!-- What TalkBack reads for the title of the time picker for that day, which is the day alone.
+    <!-- What TalkBack reads for the title of the time picker for that day, which is the day alone,
+         or with its time zone.
          %1$s is the day in full: Monday, January 5, 2026 -->
     <string name="checkInOnDay">Check-in on %1$s</string>
     <!-- Also the line above the buttons while the user has set such a time -->
@@ -99,8 +100,8 @@
     <!-- Deleting a check-in, which a long press on its day in the list starts. The title of
          the dialogs, and what TalkBack calls the action it offers for a day. -->
     <string name="deleteCheckInTitle">Delete a check-in</string>
-    <!-- %1$s is the check-in's time as the phone shows it, 9:00 AM, and %2$s its day in full:
-         Monday, January 5, 2026 -->
+    <!-- %1$s is the check-in's time as the list shows it, 9:00 AM or 9:00 AM PT,
+         and %2$s its day in full: Monday, January 5, 2026 -->
     <string name="deleteCheckInQuestion">Delete the %1$s check-in on %2$s? This cannot be undone.</string>
     <string name="deleteCheckInButton">Delete</string>
     <string name="checkInNotDeletedMessage">The %1$s check-in on %2$s could not be deleted. It is still saved.</string>

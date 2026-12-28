@@ -246,7 +246,7 @@ public class MyTimeMainActivityTimeZoneTest {
     @Test
     public void aTimeThatFallsOnADayElsewhereIsOnTheClockOfThere() {
         clock.moveToWhereItIs(LocalTime.of(1, 0));
-        // Behind the phone by six hours at least, so a time of yesterday morning has been there
+        // Behind the phone by more than five hours, so a time of yesterday morning has been there
         final ZonedDateTime now = ZonedDateTime.now();
         final LocalDate yesterday = now.toLocalDate().minusDays(1);
         final String there = ZoneId.ofOffset("GMT", ZoneOffset.ofHours(now.getOffset().getTotalSeconds() / 3600 - 6)).getId();

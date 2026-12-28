@@ -242,29 +242,29 @@ class NextCheckIn private constructor(
             val with = dayWith(moment)
             val before = on(with.day)
             val day = with.checkIns
-            // Not the one that the user flew on, and is still checked in on
-            val isOpen = with.day == openDay(minute)
-            val isToday = with.day == minute.toLocalDate() || isOpen
-            val isOver = with.day < minute.toLocalDate() && !isOpen
+            val openNow = openDay(minute)
+            val openThen = with.list.openDay(minute)
+            // Not one that the user flew on, and is still checked in on
+            val isOver = with.day < minute.toLocalDate() && with.day != openThen
             val isMissingATime = isOver && !day.size.isEven()
-            val total = total(day, minute, isOpen)
+            val total = total(day, minute, isOpen = with.day == openThen)
             // A day that is missing a time has none
-            val totalNow = if (before.isEmpty() || isOver && !before.size.isEven()) {
+            val totalNow = if (before.isEmpty() ||
+                with.day < minute.toLocalDate() && with.day != openNow && !before.size.isEven()
+            ) {
                 null
             } else {
-                total(before, minute, isOpen)
+                total(before, minute, isOpen = with.day == openNow)
             }
-            val latest = with.list.latestAt(minute)
-            val latestNow = latestAt(minute)
-            // With a flight, they can be of another day than this one
-            val isAboutNow = isToday || latest?.day == minute.toLocalDate() || latestNow?.day == minute.toLocalDate()
             val mayStillBeCheckedIn = with.day == minute.toLocalDate().minusDays(1) &&
                 on(minute.toLocalDate()).isEmpty() && openSinceYesterday(minute) != null
-            val leaves = latest?.takeIf {
-                (isAboutNow || mayStillBeCheckedIn) && it.moment.isAfter(moment) && it.isCheckOut != latestNow?.isCheckOut
-            }?.let { if (it.isCheckOut) Line.CheckedOutAt(it.moment) else Line.CheckedInSince(it.moment) }
+            val isOut = if (mayStillBeCheckedIn) day.size.isEven() else openThen == null
+            // By a later check-in, which can be of another day than this one after a flight
+            val turnsAround = (openNow == null) != (openThen == null)
+            val leaves = with.list.latestAt(minute)?.takeIf { it.isAfter(moment) && (turnsAround || mayStillBeCheckedIn) }
+                ?.let { if (isOut) Line.CheckedOutAt(it) else Line.CheckedInSince(it) }
             val anotherDay = with.list.dates.firstOrNull {
-                it != with.day && it < minute.toLocalDate() && it != with.list.openDay(minute) &&
+                it != with.day && it != openThen && it < minute.toLocalDate() &&
                     !with.list.on(it).size.isEven() && on(it).size.isEven()
             }
             if (leaves == null && anotherDay != null) {
@@ -286,20 +286,14 @@ class NextCheckIn private constructor(
                 isMissingATime,
                 totalNow = totalNow?.takeIf { day.last().isAfter(moment) || isMissingATime },
                 leaves,
-                isOver = isOver && !(leaves != null && isAboutNow),
+                isOver = isOver && !turnsAround,
             )
         }
 
-        /** @param isCheckOut whether the user is checked out by the check-in at [moment], of [day] */
-        private class Latest(val day: LocalDate, val moment: ZonedDateTime, val isCheckOut: Boolean)
-
         // The last check-in that has been at [minute], if there is one of these days
-        private fun CheckInList.latestAt(minute: ZonedDateTime): Latest? =
-            (-2L..2L).mapNotNull { daysLater ->
-                val day = minute.toLocalDate().plusDays(daysLater)
-                val untilNow = on(day).filterNot { it.isAfter(minute) }
-                untilNow.lastOrNull()?.let { Latest(day, it, isCheckOut = untilNow.size.isEven()) }
-            }.maxByOrNull { it.moment.toInstant() }
+        private fun CheckInList.latestAt(minute: ZonedDateTime): ZonedDateTime? =
+            (-2L..2L).flatMap { on(minute.toLocalDate().plusDays(it)) }
+                .filterNot { it.isAfter(minute) }.maxByOrNull { it.toInstant() }
 
         private fun total(day: List<ZonedDateTime>, now: ZonedDateTime, isOpen: Boolean): Duration =
             if (isOpen && !day.size.isEven()) totalUntil(now.toInstant(), day) else TimeCalculator.totalTime(day, now.toInstant())

@@ -19,6 +19,8 @@ import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Random;
+import java.util.stream.IntStream;
 
 /** The same as {@link NextCheckInTest}, for someone whose phone has been in another time zone since. */
 public class NextCheckInAfterAFlightTest {
@@ -140,7 +142,8 @@ public class NextCheckInAfterAFlightTest {
         final ZonedDateTime in = save("2026-01-07T16:00", TOKYO);
         final Line.WouldBe open = set("2026-01-06T09:30", LOS_ANGELES, "2026-01-07T17:00", TOKYO);
         assertEquals(new Line.CheckedOutAt(in), open.getLeaves());
-        assertTrue(open.isOver() || open.getNeedsALook());
+        assertFalse(open.isOver());
+        assertTrue(open.getNeedsALook());
 
         save("2026-01-07T18:00", TOKYO);
         final Line.WouldBe line = set("2026-01-06T09:30", LOS_ANGELES, "2026-01-12T17:00", TOKYO);
@@ -148,6 +151,91 @@ public class NextCheckInAfterAFlightTest {
         assertTrue(line.isMissingATime());
         assertEquals(Duration.ofHours(2), line.getTotalNow());
         assertTrue(line.getNeedsALook());
+    }
+
+    // Checked in today, and it is about Monday
+    @Test
+    public void aTimeForADayBeforeSaysNothingOfToday() {
+        save("2026-01-05T09:00", NEW_YORK);
+        for (String time : List.of("2026-01-06T09:00", "2026-01-06T17:00", "2026-01-07T09:00", "2026-01-07T17:00", "2026-01-08T09:00")) {
+            save(time, NEW_YORK);
+        }
+        final Line.WouldBe line = set("2026-01-05T17:00", NEW_YORK, "2026-01-08T10:00", NEW_YORK);
+        assertEquals(LocalDate.of(2026, 1, 5), line.getDay());
+        assertEquals(Duration.ofHours(8), line.getTotal());
+        assertNull(line.getLeaves());
+        assertFalse(line.getNeedsALook());
+    }
+
+    // The user forgot to check in again before the flight, and is checked in on that day by it
+    @Test
+    public void aTimeThatTheDayOfTheFlightIsOpenWithIsNotMissingOne() {
+        save("2026-01-06T08:00", LOS_ANGELES);
+        save("2026-01-06T10:00", LOS_ANGELES);
+        final Line.WouldBe line = set("2026-01-06T10:30", LOS_ANGELES, "2026-01-07T16:00", TOKYO);
+        assertFalse(line.isMissingATime());
+        assertEquals(Duration.ofMinutes(2 * 60 + 12 * 60 + 30), line.getTotal());
+        assertFalse(line.getNeedsALook());
+    }
+
+    // What is said of a time must be what the list shows once it is saved. Any few days of someone who
+    // travels, or who does not.
+    @Test
+    public void whatIsSaidOfATimeIsWhatComesOfIt() {
+        final Random random = new Random(113);
+        final List<ZoneId> anywhere = List.of(LOS_ANGELES, NEW_YORK, TOKYO, ZoneId.of("Europe/London"));
+        for (int story = 0; story < 20_000; story++) {
+            final List<ZoneId> zones = story % 4 == 0 ? List.of(NEW_YORK) : anywhere;
+            saved.clear();
+            final ZonedDateTime start = at("2026-03-06T00:00", NEW_YORK);
+            for (int checkIn = random.nextInt(8); checkIn >= 0; checkIn--) {
+                add(start.plusMinutes(random.nextInt(5 * 24 * 60)).withZoneSameInstant(zones.get(random.nextInt(zones.size()))));
+            }
+            final ZonedDateTime now = start.plusMinutes(5 * 24 * 60).withZoneSameInstant(zones.get(random.nextInt(zones.size())));
+            final ZonedDateTime moment = start.plusMinutes(random.nextInt(5 * 24 * 60))
+                    .withZoneSameInstant(zones.get(random.nextInt(zones.size())));
+            final CheckInTime time = new CheckInTime.Custom(moment.toLocalDateTime(), false, true, moment.getZone());
+            final CheckInList before = list();
+            final NextCheckIn next = NextCheckIn.of(time, now, before, null);
+            if (!(next.getLine() instanceof Line.WouldBe line)) {
+                continue;
+            }
+            final String told = saved + " and " + moment + " at " + now + ": " + line;
+
+            final ListedCheckIn added = add(next.getMoment());
+
+            final CheckInList after = list();
+            final int row = IntStream.range(0, after.getDays().size()).filter(day -> after.getDays().get(day).contains(added)).findFirst().orElseThrow();
+            final List<ListedCheckIn> day = after.getDays().get(row);
+            assertEquals(told, day.indexOf(added) % 2 == 1, next.getAction() == Action.CHECK_OUT);
+            final LocalDate open = after.openDay(now);
+            final LocalDate said = line.getDay();
+            assertEquals(told, line.isAnotherDay(), !said.equals(after.getDates().get(row)));
+            final int size = after.ofDay(said).size();
+            assertEquals(told, line.isMissingATime(), size % 2 == 1 && said.isBefore(now.toLocalDate()) && !said.equals(open));
+            // Today can have an open one that is not the last, before a flight into the day before: it has no end
+            if (!line.isMissingATime() && line.getTotal() != null && (size % 2 == 0 || said.equals(open))) {
+                final List<ZonedDateTime> times = new ArrayList<>();
+                after.ofDay(said).forEach(checkIn -> times.add(checkIn.getMoment()));
+                if (times.size() % 2 == 1) {
+                    times.add(now);
+                }
+                Duration total = Duration.ZERO;
+                for (int i = 0; i < times.size(); i += 2) {
+                    total = total.plus(Duration.between(times.get(i), times.get(i + 1)));
+                }
+                assertEquals(told, total, line.getTotal());
+            }
+            // A later check-in turns around whether the user is checked in
+            final boolean isLast = saved.stream().allMatch(checkIn -> !checkIn.getMoment().isAfter(moment));
+            if (!isLast && (before.openDay(now) == null) != (open == null)) {
+                assertEquals(told, open == null, line.getLeaves() instanceof Line.CheckedOutAt);
+                assertEquals(told, open != null, line.getLeaves() instanceof Line.CheckedInSince);
+                assertTrue(told, line.getNeedsALook());
+            } else if (NextCheckIn.of(NOW, now, before, null).getStillOpen() == null) {
+                assertNull(told, line.getLeaves());
+            }
+        }
     }
 
     @Test
@@ -194,8 +282,14 @@ public class NextCheckInAfterAFlightTest {
 
     private ZonedDateTime save(String dateTime, ZoneId zone) {
         final ZonedDateTime moment = at(dateTime, zone);
-        saved.add(new ListedCheckIn(saved.size() + 1, moment));
+        add(moment);
         return moment;
+    }
+
+    private ListedCheckIn add(ZonedDateTime moment) {
+        final ListedCheckIn checkIn = new ListedCheckIn(saved.size() + 1, moment);
+        saved.add(checkIn);
+        return checkIn;
     }
 
     /** What is said of a time that is set, without a check-in for it. */

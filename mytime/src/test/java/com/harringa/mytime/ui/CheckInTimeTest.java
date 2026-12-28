@@ -402,6 +402,20 @@ public class CheckInTimeTest {
         assertEquals(LocalDateTime.of(2026, 1, 6, 23, 50).atZone(losAngeles), chosen.whereTheUserWas(losAngeles, now).at(now));
     }
 
+    // The picker has named the day this time, for its zone, and must not go to another one
+    @Test
+    public void aTimeThatIsCorrectedStaysOnTheDayElsewhereThatThePickerNames() {
+        final ZoneId losAngeles = ZoneId.of("America/Los_Angeles");
+        final ZonedDateTime now = newYork(2026, 1, 12, 10, 0, 0);
+        final CheckInTime.Custom lateYesterday = CheckInTime.confirmed(LocalTime.of(21, 0), now.toLocalDate(), now)
+                .onDay(LocalDate.of(2026, 1, 11), now, losAngeles);
+        final CheckInTime.Custom guessed = new CheckInTime.Custom(lateYesterday.getPicked(), false, false, losAngeles);
+
+        final CheckInTime.Custom corrected = guessed.changedTo(LocalTime.of(8, 0), now.toLocalDate(), now);
+
+        assertEquals(LocalDateTime.of(2026, 1, 11, 8, 0).atZone(losAngeles), corrected.at(now));
+    }
+
     // 01:30 comes twice in New York that night. Seen from later, the second one is nearer.
     @Test
     public void aTimeThatAnotherZoneShowsTwiceIsTheOneNearestToNow() {

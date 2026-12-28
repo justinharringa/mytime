@@ -336,7 +336,8 @@ public class DayTest {
         final ZonedDateTime in = ZonedDateTime.now(ZoneId.of("Asia/Tokyo")).truncatedTo(ChronoUnit.MINUTES).minusHours(14);
         final Day day = dayOf(List.of(in), true);
         assertTrue(day.getTimes(), plain(day.getTimes()).endsWith("M Japan Time – now"));
-        assertEquals("14h 00m", day.getTotal());
+        // The minute may turn while the test is at it
+        assertTrue(day.getTotal(), day.getTotal().matches("14h 0[01]m"));
         assertFalse(day.isOver());
         assertFalse(day.isMissingACheckIn());
         assertTrue(day.getSpoken(), day.getSpoken().endsWith("M Japan Time until now"));
