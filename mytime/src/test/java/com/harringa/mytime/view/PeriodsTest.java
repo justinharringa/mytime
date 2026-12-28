@@ -1,6 +1,7 @@
 package com.harringa.mytime.view;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
 
 import android.content.res.Resources;
 
@@ -45,6 +46,20 @@ public class PeriodsTest {
     public void isInTheLanguageOfThePhone() {
         assertEquals("12–18 jan", week(2026, 1, 12).replace(" – ", "–").replace(".", ""));
         assertEquals("januari 2026", PeriodsKt.monthAndYear(LocalDate.of(2026, 1, 1), resources()));
+    }
+
+    // Where the region counts the years otherwise, or the months: the days of the list have those of here
+    @Test
+    @Config(qualifiers = "en-rTH")
+    public void isInTheCalendarOfTheRestOfTheApp() {
+        assertEquals("Dec 29, 2024 – Jan 4, 2025", week(2024, 12, 29).replace(" AD", ""));
+    }
+
+    @Test
+    @Config(qualifiers = "fa-rIR")
+    public void isInTheMonthsOfTheRestOfTheApp() {
+        final String week = week(2026, 1, 11);
+        assertTrue(week, week.contains("\u0698\u0627\u0646\u0648")); // January
     }
 
     @Test

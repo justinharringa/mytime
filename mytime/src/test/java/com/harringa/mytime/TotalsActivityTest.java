@@ -21,7 +21,10 @@ import com.harringa.mytime.testing.Databases;
 import com.harringa.mytime.testing.Node;
 import com.harringa.mytime.testing.ResetCheckInContentProviderRule;
 import com.harringa.mytime.testing.Screen;
+import com.harringa.mytime.testing.Themes;
 import com.harringa.mytime.testing.TimeZoneRule;
+import com.harringa.mytime.transfer.TransferOutcome;
+import com.harringa.mytime.transfer.TransferOutcomes;
 import com.harringa.mytime.ui.TestTags;
 
 import org.junit.Before;
@@ -33,6 +36,7 @@ import org.robolectric.RuntimeEnvironment;
 import org.robolectric.annotation.Config;
 import org.robolectric.annotation.GraphicsMode;
 
+import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.util.List;
@@ -118,6 +122,27 @@ public class TotalsActivityTest {
         }
     }
 
+    @Test
+    public void theTotalSaysThatADayIsNotInIt() {
+        // One where yesterday is of this week
+        RuntimeEnvironment.setQualifiers(today.getDayOfWeek() == DayOfWeek.SUNDAY ? "+en-rGB" : "+en-rUS");
+        save(today, 9, 11);
+        save(today.minusDays(1), 9);
+        for (float text : new float[] {1f, 2f}) {
+            RuntimeEnvironment.setQualifiers("+" + PickerScreens.SMALL);
+            RuntimeEnvironment.setFontScale(text);
+            try (ActivityScenario<MyTimeMainActivity> scenario = launchMain()) {
+                final Node week = screen.tagged(TestTags.WEEK_TOTAL).texts().get(0);
+                assertEquals("This week 2h 00m", week.text());
+                assertEquals(
+                        "This week 2 hours. 1 day is missing a time and is not counted", week.contentDescription());
+                assertFalse(week.isCutOff());
+                // The sign is before it
+                assertTrue(week.bounds()[0] - screen.tagged(TestTags.WEEK_TOTAL).bounds()[0] > 50);
+            }
+        }
+    }
+
     // With no room for both, the name of the app gives way. Nothing is ever cut off.
     @Test
     @Config(sdk = 36)
@@ -192,7 +217,7 @@ public class TotalsActivityTest {
             screen.button("Year").click();
             waitUntil("the years", () -> lines(0).get(0).equals("This year"));
             assertEquals(
-                    List.of("This year", "10h 00m", String.valueOf(today.getYear()), "1 day before today: 8h 00m"),
+                    List.of("This year", "10h 00m", String.valueOf(today.getYear()), "1 earlier day, 8h 00m"),
                     lines(0));
         }
     }
@@ -219,6 +244,23 @@ public class TotalsActivityTest {
 
             scenario.onActivity(activity -> assertTrue(activity.isFinishing()));
             assertNull(shadowOf(application).getNextStartedActivity());
+        }
+    }
+
+    @Test
+    public void anImportThatEndsMeanwhileIsInTheTotals() {
+        save(today, 9, 11);
+        try (ActivityScenario<TotalsActivity> scenario = launch(1)) {
+            assertEquals("2h 00m", lines(0).get(1));
+            save(today.minusDays(400), 9, 17);
+            scenario.onActivity(activity ->
+                    TransferOutcomes.of(application).add(new TransferOutcome.Imported(2, 0)));
+            waitUntil("the import", () -> screen.allTagged(TestTags.TOTAL).size() == 2);
+            assertEquals("8h 00m", lines(1).get(1));
+        } finally {
+            // No other test is told of it
+            final TransferOutcomes outcomes = TransferOutcomes.of(application);
+            outcomes.getUnseen().getValue().forEach(outcomes::seen);
         }
     }
 
@@ -282,6 +324,7 @@ public class TotalsActivityTest {
             }
             list.press("Tab");
             assertTrue(list.hasFocus());
+            assertTrue(list.hasPixelOf(Themes.ofTheApp(screen).getRoles().get("primary")));
             list.press("PageDown");
             waitUntil("the next page", () -> !lines(0).get(0).equals("This week"));
         }

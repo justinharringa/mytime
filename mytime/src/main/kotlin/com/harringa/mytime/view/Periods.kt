@@ -17,7 +17,9 @@ import java.time.format.DateTimeFormatter
  */
 fun spanOfDates(first: LocalDate, last: LocalDate, resources: Resources, today: LocalDate): String {
     val parts = if (last.isAfter(today.minusMonths(6))) "MMMd" else "yMMMd"
-    val locale = ULocale.forLocale(resources.configuration.locales[0])
+    // By itself it counts the years, and in Iran the months as well, as the region does. The rest of the
+    // app does not.
+    val locale = ULocale.forLocale(resources.configuration.locales[0]).setKeywordValue("calendar", "gregorian")
     // The format writes a moment, and a day in UTC begins at midnight all year
     return DateIntervalFormat.getInstance(parts, locale).apply { timeZone = TimeZone.GMT_ZONE }
         .format(DateInterval(first.inUtc(), last.inUtc()))

@@ -237,16 +237,19 @@
     <string name="thisWeek">This week</string>
     <string name="thisMonth">This month</string>
     <string name="thisYear">This year</string>
-    <!-- Under a total: how many days have one, and their average, %2$s: 7h 42m. For one day it is
-         the total again. -->
+    <!-- Under a total: how many days have one, and their average, %2$s: 7h 42m. For one day that would be
+         the total again: oneDay. -->
+    <string name="oneDay">1 day</string>
     <plurals name="daysWithAverage">
-        <item quantity="one">%1$d day</item>
+        <item quantity="one">%1$d day, average %2$s</item>
         <item quantity="other">%1$d days, average %2$s</item>
     </plurals>
-    <!-- The same where today is in the total: it is not in the average before it is over -->
-    <plurals name="daysBeforeToday">
-        <item quantity="one">%1$d day before today: %2$s</item>
-        <item quantity="other">%1$d days before today, average %2$s</item>
+    <!-- The same for this week, month or year, whose total has today in it: that is not in the average
+         before it is over -->
+    <string name="oneEarlierDay">1 earlier day, %1$s</string>
+    <plurals name="earlierDaysWithAverage">
+        <item quantity="one">%1$d earlier day, average %2$s</item>
+        <item quantity="other">%1$d earlier days, average %2$s</item>
     </plurals>
     <!-- "Missing a time" is what the day itself says: missingCheckInText -->
     <plurals name="daysNotCounted">
@@ -271,7 +274,7 @@
     <!-- The Help screen, and the menu entry that opens it. It names buttons and menu entries by
          their labels above: checkInButton, checkOutButton, dayButton, timeButton,
          minuteBefore, minuteAfter, now, stillCheckedInButton,
-         undoButton, missingCheckInText, deleteCheckInTitle, exportTitle, importTitle, settingsTitle
+         undoButton, missingCheckInText, deleteCheckInTitle, exportTitle, importTitle, settingsTitle,
          leftHandedTitle, and totalsTitle.
          &#160; keeps a label on one line. -->
     <string name="helpTitle">Help</string>

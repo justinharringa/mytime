@@ -1,6 +1,9 @@
 package com.harringa.mytime.ui
 
+import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -26,6 +29,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -34,7 +38,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
@@ -135,9 +141,15 @@ private fun TotalList(period: Period, totals: List<PeriodTotal>, today: LocalDat
     val state = rememberLazyListState()
     val step = with(LocalDensity.current) { KeyboardScrollStep.toPx() }
     val underNavigationBar = with(LocalDensity.current) { bottom.toPx() }
+    val interactions = remember { MutableInteractionSource() }
+    val focused by interactions.collectIsFocusedAsState()
+    // Only to who uses keys, as on the main screen
+    val showsTheFocus = focused && LocalInputModeManager.current.inputMode == InputMode.Keyboard
+    val canScroll by remember { derivedStateOf { state.canScrollForward || state.canScrollBackward } }
     LazyColumn(
         Modifier
             .fillMaxSize()
+            .then(if (showsTheFocus) Modifier.border(2.dp, MaterialTheme.colorScheme.primary) else Modifier)
             .testTag(TestTags.TOTALS)
             .scrolledByKeys(
                 state,
@@ -145,7 +157,8 @@ private fun TotalList(period: Period, totals: List<PeriodTotal>, today: LocalDat
                 step = step,
                 page = { state.layoutInfo.viewportSize.height - underNavigationBar - step },
             )
-            .focusable(),
+            // With nothing to scroll there is nothing for a key to do
+            .focusable(enabled = canScroll, interactionSource = interactions),
         state,
         contentPadding = PaddingValues(bottom = bottom),
     ) {
@@ -163,12 +176,7 @@ private fun TotalRow(period: Period, total: PeriodTotal, today: LocalDate) {
         Period.YEAR -> total.first.year.toString()
     }
     val name = if (total.isCurrent) stringResource(period.current) else dates
-    val days = total.average?.let { average ->
-        // The average of one day says nothing new
-        val shown = if (total.isCurrent) R.plurals.daysBeforeToday else R.plurals.daysWithAverage
-        pluralStringResource(shown, total.daysOver, total.daysOver, average.inShort()) to
-            pluralStringResource(shown, total.daysOver, total.daysOver, average.inWords(resources))
-    }
+    val days = total.average?.let { daysAndAverage(total, it.inShort()) to daysAndAverage(total, it.inWords(resources)) }
     val missing = if (total.daysMissingATime == 0) null else missingDays(total.daysMissingATime)
     val spoken = listOfNotNull(
         name,
@@ -214,6 +222,18 @@ private fun TotalRow(period: Period, total: PeriodTotal, today: LocalDate) {
                 Text(missing, color = LocalTotalColors.current.belowTarget, style = MaterialTheme.typography.bodyMedium)
             }
         }
+    }
+}
+
+// One day is not a plural of its own: in some languages that form is for 21 as well
+@Composable
+private fun daysAndAverage(total: PeriodTotal, average: String): String {
+    val days = total.daysOver
+    return when {
+        days == 1 && total.isCurrent -> stringResource(R.string.oneEarlierDay, average)
+        days == 1 -> stringResource(R.string.oneDay)
+        total.isCurrent -> pluralStringResource(R.plurals.earlierDaysWithAverage, days, days, average)
+        else -> pluralStringResource(R.plurals.daysWithAverage, days, days, average)
     }
 }
 

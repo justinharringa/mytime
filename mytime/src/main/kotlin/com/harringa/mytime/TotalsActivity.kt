@@ -20,6 +20,9 @@ import com.harringa.mytime.ui.MyTimeTheme
 import com.harringa.mytime.ui.TotalsScreen
 import java.time.ZoneId
 import java.time.ZonedDateTime
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 private const val TAG = "TotalsActivity"
@@ -44,12 +47,16 @@ class TotalsActivity : ComponentActivity() {
         val days = CheckInDays(CheckInContentProvider.getInstance(this), outcomes, lifecycleScope, databaseDispatcher)
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
-                // Nothing changes the check-ins while this is in front but an import that was begun
-                // before, and its message is on the main screen
+                // While this is in front, only an import that was begun before can change the check-ins. The
+                // main screen has the message about it.
+                val imports = outcomes.unseen
+                    .map { unseen -> unseen.filter { it.outcome is TransferOutcome.Imported } }
+                    .distinctUntilChanged()
                 var readIn: ZoneId? = null
-                clockByTheMinute().collect { clock ->
+                var readAfter: List<TransferOutcomes.Unseen>? = null
+                combine(clockByTheMinute(), imports, ::Pair).collect { (clock, imported) ->
                     // Each check-in without a zone goes with the phone
-                    if (clock.zone != readIn) {
+                    if (clock.zone != readIn || imported != readAfter) {
                         val read = try {
                             days.load(clock.zone)
                         } catch (e: SQLiteException) {
@@ -63,6 +70,7 @@ class TotalsActivity : ComponentActivity() {
                         }
                         checkIns = CheckInList(read)
                         readIn = clock.zone
+                        readAfter = imported
                     }
                     now = clock
                 }
