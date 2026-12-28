@@ -397,6 +397,10 @@ public class CheckInTimeTest {
 
         final CheckInTime.Custom before = CheckInTime.confirmed(LocalTime.of(15, 0), now.toLocalDate(), now);
         assertEquals(LocalDateTime.of(2026, 1, 6, 15, 0).atZone(losAngeles), before.whereTheUserWas(losAngeles, now).at(now));
+        // Soon, at 00:05, which is tomorrow here. Someone who flew over the date line has had that day in Tokyo.
+        final ZonedDateTime late = newYork(2026, 1, 6, 23, 50, 0);
+        final CheckInTime.Custom soon = CheckInTime.confirmed(LocalTime.of(0, 5), late.toLocalDate(), late);
+        assertEquals(newYork(2026, 1, 7, 0, 5, 0), soon.whereTheUserWas(ZoneId.of("Asia/Tokyo"), late).at(late));
         // The user has chosen the day
         final CheckInTime.Custom chosen = landed.onDay(LocalDate.of(2026, 1, 6), now);
         assertEquals(LocalDateTime.of(2026, 1, 6, 23, 50).atZone(losAngeles), chosen.whereTheUserWas(losAngeles, now).at(now));

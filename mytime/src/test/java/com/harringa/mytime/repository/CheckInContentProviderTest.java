@@ -693,6 +693,14 @@ public class CheckInContentProviderTest {
         assertEquals("Europe/Amsterdam", zoneOfOneAddedAt(NINE_AM.withHour(17)));
     }
 
+    // The button has named that zone, and the ones without have another date on the phone's clock
+    @Test
+    public void aTimeOnTheClockOfElsewhereHasThatZoneAlsoAfterOneWithout() {
+        assertEquals(1, provider.saveCheckIns(withoutZone(moments(NINE_AM))));
+
+        assertEquals("Asia/Tokyo", zoneOfOneAdded(NINE_AM.withHour(18).atZone(ZoneId.of("Asia/Tokyo")), ZonedDateTime.now()));
+    }
+
     // A check-in for now, which the user tapped before midnight, or for today, is made here
     @Test
     public void aTimeOfTodayHasTheZoneOfThePhoneAlsoAfterOneWithout() {

@@ -47,13 +47,14 @@ class CheckInContentProvider private constructor(context: Context) {
 
     /**
      * The zone to save with a check-in at [moment]: the one on whose clock it is, which the screen
-     * has named if that is not the phone's. But for a time that is added to a day that is over, and
+     * has named if that is not the phone's. But for a time on the phone's clock that is added to a day that is over, and
      * has no check-in of which that is known, it is not known either. Those are shown on the clock
      * of the phone, wherever it is by then, and this one would not go with them.
      */
     private fun SQLiteDatabase.zoneFor(moment: ZonedDateTime, now: ZonedDateTime): String? {
         val day = moment.toLocalDate()
-        val others = if (day.isBefore(now.toLocalDate())) checkInsOn(day, moment.zone) else emptyList()
+        val isHere = moment.zone == now.zone
+        val others = if (isHere && day.isBefore(now.toLocalDate())) checkInsOn(day, moment.zone) else emptyList()
         return if (others.isNotEmpty() && others.all { it.knownZone() == null }) others.last().zone else moment.zone.id
     }
 

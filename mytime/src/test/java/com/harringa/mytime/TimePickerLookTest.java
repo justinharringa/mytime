@@ -3,6 +3,7 @@ package com.harringa.mytime;
 import static com.harringa.mytime.ThemeTest.assertReadable;
 import static com.harringa.mytime.testing.TimePickerDialogKt.checkInTime;
 import static com.harringa.mytime.testing.TimePickerDialogKt.openTimePicker;
+import static com.harringa.mytime.testing.TimePickerDialogKt.timePicker;
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -20,6 +21,14 @@ import com.harringa.mytime.testing.SystemInsets;
 import com.harringa.mytime.testing.Themes;
 import com.harringa.mytime.testing.TimePickerDialog;
 
+import androidx.test.core.app.ApplicationProvider;
+import com.harringa.mytime.repository.CheckInContentProvider;
+import com.harringa.mytime.repository.CheckIn;
+import com.harringa.mytime.ui.TestTags;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import static com.harringa.mytime.testing.Waits.waitUntil;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -83,6 +92,40 @@ public class TimePickerLookTest {
         assertAllOfItShows("w360dp-h640dp-port-mdpi", 1.3f, true);
         assertAllOfItShows("w800dp-h360dp-land-mdpi", 1.3f, true);
         assertAllOfItShows("w1280dp-h800dp-land-mdpi", 1f, true);
+    }
+
+    // The day is the title then, with a zone that has a long name
+    @Test
+    @Config(sdk = 36)
+    public void theDialFitsForADayThatWasSpentElsewhere() {
+        final CheckInContentProvider provider = CheckInContentProvider.getInstance(ApplicationProvider.getApplicationContext());
+        final LocalDate day = LocalDate.now().minusDays(400);
+        final Instant nine = day.atTime(9, 0).atZone(ZoneId.of("America/Phoenix")).toInstant();
+        assertEquals(1, provider.saveCheckIns(List.of(new CheckIn(nine, "America/Phoenix"))));
+        for (String size : List.of("w304dp-h560dp-port-mdpi", "w556dp-h300dp-land-mdpi", PickerScreens.SMALL)) {
+            for (float fontScale : new float[] {1f, 2f}) {
+                RuntimeEnvironment.setQualifiers(size);
+                RuntimeEnvironment.setFontScale(fontScale);
+                try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+                    waitUntil("the list", () -> screen.rowCount() > 0);
+                    screen.allTagged(TestTags.DAY).get(0).click();
+                    final TimePickerDialog picker = timePicker(screen);
+                    assertTrue(size, picker.showsTheDial());
+                    for (Node part : picker.parts()) {
+                        assertFalse(size + " at " + fontScale + ": " + part.contentDescription() + " at "
+                                + Arrays.toString(part.bounds()) + " is partly hidden", part.isPartlyHidden());
+                    }
+                    final Node title = picker.texts().stream()
+                            .filter(text -> text.text().endsWith(", Mountain Standard Time")).findFirst().orElseThrow();
+                    assertEquals(1, title.lines());
+                    assertFalse(size + " at " + fontScale + ": the title is cut off", title.isCutOff());
+                    for (Node number : picker.numbersOnTheDial()) {
+                        assertFalse(size + " at " + fontScale + ": " + number.contentDescription() + " is on the title",
+                                ThemeTest.overlap(number.bounds(), title.bounds()));
+                    }
+                }
+            }
+        }
     }
 
     private void assertAllOfItShows(String size, float fontScale, boolean dial) {
