@@ -15,7 +15,7 @@ private class HelpSection(@param:StringRes val title: Int, @param:StringRes vara
 
 // What to do every day first. To add something the app can do: here, or in one of these.
 private val HelpSections = listOf(
-    HelpSection(R.string.helpCheckingInTitle, R.string.helpCheckingIn, R.string.helpTotals),
+    HelpSection(R.string.helpCheckingInTitle, R.string.helpCheckingIn, R.string.helpTotals, R.string.helpPeriods),
     HelpSection(R.string.helpAnotherTimeTitle, R.string.helpAnotherTime, R.string.helpAnotherDay),
     HelpSection(R.string.helpMissingTitle, R.string.helpMissing, R.string.helpInAndOut, R.string.helpMidnight),
     HelpSection(R.string.deleteCheckInTitle, R.string.helpDeleting),

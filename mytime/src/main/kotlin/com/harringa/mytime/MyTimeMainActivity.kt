@@ -1,10 +1,8 @@
 package com.harringa.mytime
 
 import android.content.ActivityNotFoundException
-import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
 import android.database.sqlite.SQLiteException
 import android.net.Uri
 import android.os.Bundle
@@ -47,10 +45,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 
 private const val TAG = "MyTimeMainActivity"
 
@@ -84,7 +80,7 @@ private val IMPORT_MIME_TYPES = arrayOf("*/*")
 // One thread at a time for the whole process, so database work runs in order even across
 // activity recreation (e.g. a save started just before rotation finishes before the new activity
 // reloads the list)
-private val databaseDispatcher = Dispatchers.IO.limitedParallelism(1)
+internal val databaseDispatcher = Dispatchers.IO.limitedParallelism(1)
 
 // For saves and deletes, and for exports and imports. A save belongs to the process, not to the
 // activity that started it: it still happens if the activity is destroyed first, and a failure
@@ -255,6 +251,7 @@ class MyTimeMainActivity : ComponentActivity() {
                     // second one would be for now, which the user has not asked for.
                     ignoresTaps = { messagesWaitFor != null || somethingJustChanged() },
                     ignoresTouch = { wentDownAt -> messagesWaitFor != null || somethingJustChanged(wentDownAt) },
+                    onTotals = { startActivity(Intent(this, TotalsActivity::class.java)) },
                     onExport = ::export,
                     onImport = ::import,
                     onSettings = { startActivity(Intent(this, SettingsActivity::class.java)) },
@@ -280,31 +277,14 @@ class MyTimeMainActivity : ComponentActivity() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 // The button saves the time that it shows, so that has to be right at once
-                val clockIsSet = Channel<Unit>(Channel.CONFLATED)
-                val receiver = object : BroadcastReceiver() {
-                    override fun onReceive(context: Context, intent: Intent) {
-                        clockIsSet.trySend(Unit)
+                clockByTheMinute().collect { clock ->
+                    if (clock.zone != now.zone) {
+                        // Another day may have begun or ended here, and each check-in without a
+                        // zone goes with the phone
+                        phoneHasMoved = true
+                        updateCheckInList(isBehind = true)
                     }
-                }
-                val changes = IntentFilter(Intent.ACTION_TIME_CHANGED).apply { addAction(Intent.ACTION_TIMEZONE_CHANGED) }
-                registerReceiver(receiver, changes)
-                try {
-                    while (true) {
-                        // One look at the clock for both. With a second one, which can be in the
-                        // next minute already, the time would stay a minute behind until the one
-                        // after that.
-                        val clock = ZonedDateTime.now()
-                        if (clock.zone != now.zone) {
-                            // Another day may have begun or ended here, and each check-in without a
-                            // zone goes with the phone
-                            phoneHasMoved = true
-                            updateCheckInList(isBehind = true)
-                        }
-                        now = clock
-                        withTimeoutOrNull(CheckInTime.millisToTheNextMinute(clock)) { clockIsSet.receive() }
-                    }
-                } finally {
-                    unregisterReceiver(receiver)
+                    now = clock
                 }
             }
         }

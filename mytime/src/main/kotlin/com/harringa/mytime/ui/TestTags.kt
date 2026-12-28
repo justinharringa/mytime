@@ -4,6 +4,9 @@ package com.harringa.mytime.ui
 object TestTags {
     const val SCREEN_TITLE = "screenTitle"
     const val CHECK_IN_LIST = "checkInList"
+    const val WEEK_TOTAL = "weekTotal"
+    const val TOTALS = "totals"
+    const val TOTAL = "total"
     const val DAY = "day"
     const val ZONE = "zone"
     const val ZONE_ON_TOP = "zoneOnTop"

@@ -525,14 +525,14 @@ private fun LocalDate.asText(today: LocalDate): String =
 // ---- What changes the day and the time ----
 
 /**
- * One of the five buttons above the big one.
+ * One of the five buttons above the big one, or of those that pick what the totals are of.
  *
  * @param startsAGroup whether its left edge is one of a group of them, and [endsAGroup] its right
  * @param isPicked whether it is why the button says what it does
  * @param isSelected the same for TalkBack, or null for a button that is not one of several to choose
  * from
  */
-private class Control(
+internal class Control(
     val text: String,
     val spoken: String,
     val tag: String?,
@@ -839,7 +839,7 @@ private fun Modifier.fadesWhereItGoesOn(
  * @param textWidth of its text at its full size, in pixels
  */
 @Composable
-private fun Segment(control: Control, textWidth: Int, modifier: Modifier) {
+internal fun Segment(control: Control, textWidth: Int, modifier: Modifier) {
     val colors = MaterialTheme.colorScheme
     val outside = 24.dp
     val inside = 8.dp
@@ -928,7 +928,7 @@ private val LeastPadding = 4.dp
 private const val DISABLED_ALPHA = 0.38f
 
 // StepBased by itself can stop just short of the full size, as its steps begin at the smallest
-private data class FullSizeOrSmaller(private val full: TextUnit) : TextAutoSize {
+internal data class FullSizeOrSmaller(private val full: TextUnit) : TextAutoSize {
     private val smaller = TextAutoSize.StepBased(minFontSize = 4.sp, maxFontSize = full)
 
     override fun TextAutoSizeLayoutScope.getFontSize(constraints: Constraints, text: AnnotatedString): TextUnit =

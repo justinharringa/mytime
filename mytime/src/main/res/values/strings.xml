@@ -222,6 +222,40 @@
     <string name="moreOptions">More options</string>
     <string name="navigateUp">Navigate up</string>
 
+    <!-- The totals by week, month and year, and the menu entry that opens them -->
+    <string name="totalsTitle">Totals</string>
+    <!-- In the top bar of the main screen, a button that opens them. %1$s is the total: 30h 53m, and for
+         TalkBack 30 hours 53 minutes -->
+    <string name="thisWeekTotal">This week %1$s</string>
+    <!-- What it does, which TalkBack reads after "Double-tap to" -->
+    <string name="showTotalsAction">show all totals</string>
+    <!-- What the totals are of: one of these is picked -->
+    <string name="week">Week</string>
+    <string name="month">Month</string>
+    <string name="year">Year</string>
+    <!-- The one that is not over. Those before it are called by their dates. -->
+    <string name="thisWeek">This week</string>
+    <string name="thisMonth">This month</string>
+    <string name="thisYear">This year</string>
+    <!-- Under a total: how many days have one, and their average, %2$s: 7h 42m. For one day it is
+         the total again. -->
+    <plurals name="daysWithAverage">
+        <item quantity="one">%1$d day</item>
+        <item quantity="other">%1$d days, average %2$s</item>
+    </plurals>
+    <!-- The same where today is in the total: it is not in the average before it is over -->
+    <plurals name="daysBeforeToday">
+        <item quantity="one">%1$d day before today: %2$s</item>
+        <item quantity="other">%1$d days before today, average %2$s</item>
+    </plurals>
+    <!-- "Missing a time" is what the day itself says: missingCheckInText -->
+    <plurals name="daysNotCounted">
+        <item quantity="one">%d day is missing a time and is not counted</item>
+        <item quantity="other">%d days are missing a time and are not counted</item>
+    </plurals>
+    <!-- What TalkBack reads for a total: %1$s is 30 hours 53 minutes -->
+    <string name="totalDescription">Total %1$s</string>
+
     <!-- The Settings screen, and the menu entry that opens it -->
     <string name="settingsTitle">Settings</string>
     <!-- What a day's total is measured by. Also the title of the dialog that sets
@@ -238,13 +272,14 @@
          their labels above: checkInButton, checkOutButton, dayButton, timeButton,
          minuteBefore, minuteAfter, now, stillCheckedInButton,
          undoButton, missingCheckInText, deleteCheckInTitle, exportTitle, importTitle, settingsTitle
-         and leftHandedTitle.
+         leftHandedTitle, and totalsTitle.
          &#160; keeps a label on one line. -->
     <string name="helpTitle">Help</string>
     <string name="helpCheckingInTitle">Checking in and out</string>
     <string name="helpCheckingIn">Tap Check In when you start, and Check Out when you stop, as often as you like in a day. My Time adds up the time between. While you are checked in, today\'s total goes up to now.</string>
     <!-- %1$s is the daily target: 8 hours -->
     <string name="helpTotals">A day\'s total is green with a check mark once it reaches your daily target. A day that has ended below it is red. The target is %1$s. To change it, go to Settings in the menu. Left-handed, also there, puts the minute buttons and Undo closer to your left thumb.</string>
+    <string name="helpPeriods">This week\'s total is at the top. Tap it, or Totals in the menu, for every week, month and year. Today counts in a total, but not in its average. A day that is missing a time counts in neither.</string>
     <string name="helpAnotherTimeTitle">Another time</string>
     <string name="helpAnotherTime">Time sets any time, and Day any day up to tomorrow. −1&#160;min and +1&#160;min go back or on by a minute with each tap, and Now goes back to now. The big button says what it saves, and nothing is saved before you tap it.</string>
     <string name="helpAnotherDay">After a check-in, it is for now again. Undo takes back what you have just saved, until you save another time or leave the app. While another time is picked, tap Now to see it.</string>

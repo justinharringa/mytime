@@ -9,6 +9,7 @@ A simple Android time tracking application built with Kotlin.
 - List view of the days, newest first: **Today**, Mon, Jan 5 and, for one more than half a year ago, Jan 5, 2025, in the phone's language. Each check-in is shown with the one that it pairs up with (8:58 AM – 12:04 PM), on the phone's 12 or 24 hours
 - **When you travel**, each time stays what the clock showed where you were, the days of another time zone have its name above them, and a check-out after a flight counts for the day you checked in. See [The time zone of a check-in](#the-time-zone-of-a-check-in)
 - A day's total in green with a check mark once it reaches your daily target, and in red if the day has ended below it. The target is 8 hours, or what you set in **Settings** (in the menu), to the minute
+- **Totals** by week, month and year, each with the average of its days. This week's is in the top bar, and opens the others. See [Totals](#totals)
 - **Left-handed**, in Settings, puts the minute buttons and Undo closer to the left thumb
 - Material 3 design, light or dark with the system setting, in the wallpaper's colours on Android 12+. See [Theme and colours](#theme-and-colours)
 - Add the check-in that an earlier day is missing: tap the day in the list. See [Adding a missing check-in](#adding-a-missing-check-in)
@@ -44,6 +45,17 @@ What you pick stays for as long as you stay in the app, also through a rotation,
 A day before today with a check-in that has no pair says **Missing a time**, with a plus sign, unless you are still checked in on it [after a flight](#the-time-zone-of-a-check-in). Tap the day, however long ago it is: the time picker opens for it, with the day as its title. **OK** picks the time, and the big button then saves it on that day, which the list shows with its new total. The day stays when you correct the time. With TalkBack, double-tap the day; with a keyboard or a D-pad, go to the day with the arrow keys and press **Enter**.
 
 Only a day that is missing a check-in takes one this way. For a day that has none, or that has a pair for each, tap **Day**, pick it, and set the time. A day that had none is then missing its second one, so tap it in the list for that.
+
+## Totals
+
+The top bar of the main screen has the total of this week. A tap on it, or **Totals** in the menu, opens those of every **Week**, **Month** and **Year** that has a check-in, newest first. Where there is no room for the name of the app beside it, as with large text on a phone, the total is there by itself.
+
+- A total is what its days come to in the list, added up, so the same rules hold for it: a time through midnight counts for the days that it is on, a flight for the day that it began on, and the night the clocks change for the time that passed. Today counts up to now.
+- A day that is **missing a time** has no total and is left out. The total says how many there are, and the one in the top bar has a warning sign then.
+- The average is of the days that have a total and are over. Today is not in it, or it would be low every morning, and days off are not either. There is none per week in a month: a month ends in the middle of a week.
+- A week begins as the phone's region has it: on Sunday in the US, on Monday in most of Europe, or on the day that is picked in Android's own settings (from Android 14).
+
+There is no target for a week or a month.
 
 ## Undo
 
@@ -390,7 +402,7 @@ This eliminates the need for manual parsing of build.gradle files and reduces th
 ## Technical Decisions
 
 ### Current Architecture
-- **Jetpack Compose, not Views**: Material Components for Android, the Material library for Views, went into maintenance mode in 2026, and Material 3 Expressive is developed in Compose. The screens are composable functions in `ui/` (`MainScreen`, `SettingsScreen`, `HelpScreen`, `AboutScreen`; the last three are a `TextScreen`), each with an activity that gives it its state. The activities keep everything else: the database, the file pickers, the exports and imports that outlive a rotation.
+- **Jetpack Compose, not Views**: Material Components for Android, the Material library for Views, went into maintenance mode in 2026, and Material 3 Expressive is developed in Compose. The screens are composable functions in `ui/` (`MainScreen`, `TotalsScreen`, `SettingsScreen`, `HelpScreen`, `AboutScreen`; the last three are a `TextScreen`), each with an activity that gives it its state. The activities keep everything else: the database, the file pickers, the exports and imports that outlive a rotation.
 - **The list** is a `LazyColumn`, which composes the rows that are on the screen. A row is read by TalkBack as one sentence (`Day.spoken`).
 - **Keyboard and D-pad**: Compose scrolls only for Page Up and Page Down, and only while something inside has the focus. So the list takes the focus itself, as one stop for Tab, and `ui/KeyboardScroll.kt` does the rest. In the list the arrow keys go from day to day, as in a `ListView`: the day they are on has a border, Page Up and Page Down go by what is in view, **Enter** there is a tap, which adds a missing check-in or shows the hint about deleting, and held down it is the long press that asks to delete one. The texts of Help and About are scrolled by the arrow keys and the Page keys: in About once its link has the focus, in Help, which has nothing else to focus, from the arrow in the top bar.
 - **The time picker** is Material's, in a dialog (`ui/CustomTime.kt`). Its state belongs to the activity and is not made with `rememberTimePickerState`, which would bring a time back by itself after the user has left the app. The dial has one size, so `dialFor` decides whether there is room for it. Its window is the whole screen (`decorFitsSystemWindows = false`), for the dialog to make room for the keyboard: Material's does not by itself. On a low, wide screen, a phone on its side, OK and Cancel are beside the fields, where the keyboard does not cover them, and what still has no room scrolls. The dialog can only be closed with a button or Back, and touches are dropped for the length of a double tap after it opens and after it closes. The dialog of the daily target, in Settings, is the same without the dial, and keeps its state itself.

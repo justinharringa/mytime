@@ -207,7 +207,7 @@ public class MyTimeMainActivityTest {
     @Test
     public void theMenuIsClosedOnceAnItemIsChosen() {
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
-            assertEquals(5, screen.openMenu().size());
+            assertEquals(6, screen.openMenu().size());
 
             screen.button("About").click();
 

@@ -388,17 +388,17 @@ public class ThemeTest {
     private void assertEveryTextOnTheMainScreenCanBeRead() {
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
             waitForListRows(3);
-            // The title in the bar at the top, three texts in each row, the line in the bar at the
+            // The title and the week's total in the bar at the top, three texts in each row, the line in the bar at the
             // bottom, its five buttons, and the two lines on the big one
             final List<Node> texts = screen.texts();
-            assertEquals(1 + 3 * 3 + 1 + 5 + 2, texts.size());
+            assertEquals(2 + 3 * 3 + 1 + 5 + 2, texts.size());
             for (Node text : texts) {
                 assertReadable(text.text(), text.textColor(), text.backgroundColor());
             }
 
             // The menu, which opens on a surface of its own
             final List<Node> menu = screen.openMenu();
-            assertEquals(5, menu.size());
+            assertEquals(6, menu.size());
             for (Node item : menu) {
                 final Node label = item.texts().get(0);
                 assertReadable(label.text(), label.textColor(), label.backgroundColor());
@@ -437,6 +437,26 @@ public class ThemeTest {
     @Config(qualifiers = "night")
     public void everyTextOnTheSettingsScreenCanBeReadByNight() {
         assertEveryTextOnTheSettingsScreenCanBeRead();
+    }
+
+    @Test
+    public void everyTextOnTheTotalsScreenCanBeRead() {
+        assertEveryTextOnTheTotalsScreenCanBeRead();
+    }
+
+    @Test
+    @Config(qualifiers = "night")
+    public void everyTextOnTheTotalsScreenCanBeReadByNight() {
+        assertEveryTextOnTheTotalsScreenCanBeRead();
+    }
+
+    private void assertEveryTextOnTheTotalsScreenCanBeRead() {
+        try (ActivityScenario<TotalsActivity> scenario = ActivityScenario.launch(TotalsActivity.class)) {
+            waitUntil("the totals", () -> !screen.allTagged(TestTags.TOTAL).isEmpty());
+            for (Node text : screen.texts()) {
+                assertReadable(text.text(), text.textColor(), text.backgroundColor());
+            }
+        }
     }
 
     @Test
