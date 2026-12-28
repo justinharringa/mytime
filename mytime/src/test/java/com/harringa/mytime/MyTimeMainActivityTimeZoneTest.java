@@ -1,0 +1,312 @@
+package com.harringa.mytime;
+
+import static com.harringa.mytime.testing.DatePickerDialogKt.pickDay;
+import static com.harringa.mytime.testing.TimePickerDialogKt.pickTime;
+import static com.harringa.mytime.testing.Waits.waitUntil;
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
+
+import androidx.test.core.app.ActivityScenario;
+import androidx.test.core.app.ApplicationProvider;
+
+import com.harringa.mytime.repository.CheckIn;
+import com.harringa.mytime.repository.CheckInContentProvider;
+import com.harringa.mytime.testing.CheckIns;
+import com.harringa.mytime.testing.Message;
+import com.harringa.mytime.testing.Node;
+import com.harringa.mytime.testing.ResetCheckInContentProviderRule;
+import com.harringa.mytime.testing.Screen;
+import com.harringa.mytime.testing.TimePickerDialogKt;
+import com.harringa.mytime.testing.TimeZoneRule;
+import com.harringa.mytime.ui.TestTags;
+
+import org.junit.Before;
+import org.junit.Rule;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.RuntimeEnvironment;
+import org.robolectric.annotation.Config;
+import org.robolectric.annotation.GraphicsMode;
+
+import java.time.Duration;
+import java.time.LocalDate;
+import java.time.LocalTime;
+import java.time.ZoneId;
+import java.time.ZonedDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.stream.Collectors;
+
+/** The list and the bar for someone who has been in another time zone. The phone is in New York. */
+@RunWith(RobolectricTestRunner.class)
+@Config(qualifiers = PickerScreens.PHONE)
+public class MyTimeMainActivityTimeZoneTest {
+
+    private static final String LOS_ANGELES = "America/Los_Angeles";
+    private static final String NEW_YORK = "America/New_York";
+    private static final String TOKYO = "Asia/Tokyo";
+
+    @Rule
+    public final ResetCheckInContentProviderRule resetProvider = new ResetCheckInContentProviderRule();
+
+    @Rule
+    public final Screen screen = new Screen();
+
+    @Rule
+    public final TimeZoneRule clock = new TimeZoneRule(NEW_YORK);
+
+    private CheckInContentProvider provider;
+
+    // Everything is of days that are over everywhere
+    private LocalDate last;
+
+    @Before
+    public void findTheDay() {
+        provider = CheckInContentProvider.getInstance(ApplicationProvider.getApplicationContext());
+        last = LocalDate.now().minusDays(3);
+    }
+
+    @Test
+    public void whoStaysInOneZoneSeesNoneNamed() {
+        saveDays(last, 3, NEW_YORK);
+        try (ActivityScenario<MyTimeMainActivity> scenario = launch(3)) {
+            assertEquals(List.of(), screen.headings());
+            assertEquals(List.of(), screen.allTagged(TestTags.ZONE_ON_TOP));
+        }
+    }
+
+    @Test
+    public void theDaysOfATripAreUnderTheNameOfTheirZone() {
+        saveDays(last, 1, NEW_YORK);
+        final LocalDate flight = last.minusDays(1);
+        save(flight.atTime(8, 0).atZone(ZoneId.of(LOS_ANGELES)));
+        save(flight.atTime(18, 30).atZone(ZoneId.of(NEW_YORK)));
+        saveDays(last.minusDays(2), 2, LOS_ANGELES);
+        saveDays(last.minusDays(4), 1, NEW_YORK);
+        try (ActivityScenario<MyTimeMainActivity> scenario = launch(5)) {
+            final List<Node> headings = screen.allTagged(TestTags.ZONE);
+            assertEquals(List.of("Pacific Time", "Eastern Time"), headings.stream().map(Node::text).collect(Collectors.toList()));
+            assertEquals(2, screen.headings().size());
+            assertTrue(headings.get(0).isHeading());
+
+            // Right above the first of its days, and none above the flight
+            assertEquals(row(last.minusDays(2)).bounds()[1], headings.get(0).bounds()[3]);
+            assertEquals(row(flight).bounds()[3], headings.get(0).bounds()[1]);
+            assertEquals(row(last.minusDays(4)).bounds()[1], headings.get(1).bounds()[3]);
+            assertEquals(row(last).bounds()[3], row(flight).bounds()[1]);
+
+            assertEquals("8:00 AM PT – 6:30 PM ET", times(flight));
+            assertEquals("7h 30m", row(flight).tagged(TestTags.DAY_TOTAL).get(0).text());
+            assertEquals("9:00 AM – 5:00 PM", times(last.minusDays(2)));
+            assertTrue(row(last.minusDays(2)).contentDescription().endsWith("Times in Pacific Time: 9:00 AM, 5:00 PM"));
+            // Nothing is on top of the list while it is at its start
+            assertEquals(List.of(), screen.allTagged(TestTags.ZONE_ON_TOP));
+        }
+    }
+
+    @Test
+    public void theNameStaysAtTheTopUntilTheNextOnePushesItOut() {
+        saveDays(last, 15, LOS_ANGELES);
+        saveDays(last.minusDays(15), 25, NEW_YORK);
+        try (ActivityScenario<MyTimeMainActivity> scenario = launch(1)) {
+            final Node list = screen.tagged(TestTags.CHECK_IN_LIST);
+            final int height = screen.tagged(TestTags.ZONE).height();
+
+            list.scrollToRow(5, 0);
+            assertEquals("Pacific Time", onTop().text());
+            assertEquals(list.bounds()[1], onTop().bounds()[1]);
+            assertEquals(height, onTop().height());
+            assertTrue(onTop().isHiddenFromTalkBack());
+
+            // Half of it is out of the way for the next one
+            list.scrollToRow(15, -height / 2);
+            assertEquals("Pacific Time", onTop().text());
+            assertEquals(list.bounds()[1] + height / 2, screen.tagged(TestTags.ZONE).top());
+            assertEquals(screen.tagged(TestTags.ZONE).top(), onTop().top() + height);
+
+            // That has its own place, and then stays too
+            list.scrollToRow(15, 0);
+            assertEquals(List.of(), screen.allTagged(TestTags.ZONE_ON_TOP));
+            assertEquals("Eastern Time", screen.tagged(TestTags.ZONE).text());
+            list.scrollDownBy(10);
+            assertEquals("Eastern Time", onTop().text());
+        }
+    }
+
+    // Where a long name takes two lines, the one that stays at the top is still one
+    @Test
+    @Config(sdk = 36, qualifiers = PickerScreens.SMALL)
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    public void aLongNameIsNotCutOffWithLargeText() {
+        RuntimeEnvironment.setFontScale(2f);
+        saveDays(last, 10, "America/Phoenix");
+        try (ActivityScenario<MyTimeMainActivity> scenario = launch(1)) {
+            final Node heading = screen.tagged(TestTags.ZONE);
+            assertEquals("Mountain Standard Time", heading.text());
+            assertEquals(2, heading.lines());
+            assertFalse(heading.isCutOff());
+
+            final Node list = screen.tagged(TestTags.CHECK_IN_LIST);
+            list.scrollToRow(3, 0);
+            assertEquals(1, onTop().lines());
+            assertEquals(list.bounds()[1], onTop().bounds()[1]);
+        }
+    }
+
+    // The name says nothing of the day that is under it, and must not do what a tap there does
+    @Test
+    public void aTapOnTheNameAtTheTopIsNotOneOnTheDayUnderIt() {
+        for (int day = 0; day < 20; day++) {
+            save(last.minusDays(day).atTime(9, 0).atZone(ZoneId.of(LOS_ANGELES)));
+        }
+        try (ActivityScenario<MyTimeMainActivity> scenario = launch(1)) {
+            final Node list = screen.tagged(TestTags.CHECK_IN_LIST);
+            list.scrollToRow(5, 0);
+            final int height = onTop().height();
+
+            list.clickAt(100, height / 2f);
+            assertNull(TimePickerDialogKt.timePicker(screen));
+            assertNull(screen.latestMessage());
+
+            list.clickAt(100, height + 5);
+            assertTrue(TimePickerDialogKt.timePicker(screen).isShowing());
+        }
+    }
+
+    // The day that the keys are on is all in view, and not half under the name
+    @Test
+    public void theKeysNeverGoToADayThatIsUnderTheName() {
+        saveDays(last, 30, LOS_ANGELES);
+        screen.isUsedWithAKeyboard();
+        try (ActivityScenario<MyTimeMainActivity> scenario = launch(1)) {
+            final Node list = screen.tagged(TestTags.CHECK_IN_LIST);
+            final int rowHeight = screen.allTagged(TestTags.DAY).get(0).height();
+            list.focus();
+            for (int press = 0; press < 20; press++) {
+                list.press("Down");
+            }
+            assertEquals(listed(last.minusDays(20)), screen.chosenDays().get(0));
+            for (int day = 19; day >= 0; day--) {
+                list.press("Up");
+                assertEquals(List.of(listed(last.minusDays(day))), screen.chosenDays());
+                final Node chosen = row(last.minusDays(day));
+                assertEquals(rowHeight, chosen.bounds()[3] - chosen.bounds()[1]);
+                final List<Node> onTop = screen.allTagged(TestTags.ZONE_ON_TOP);
+                final int coveredTo = onTop.isEmpty() ? list.bounds()[1] : onTop.get(0).bounds()[3];
+                assertTrue(day + ": " + chosen.bounds()[1] + " is under " + coveredTo, chosen.bounds()[1] >= coveredTo);
+            }
+            // At the first day its name has its own place again
+            assertEquals(0, list.scrolledBy());
+
+            // A page: the day that was cut off by the name is whole now
+            for (String key : List.of("PageDown", "PageDown", "PageUp")) {
+                list.press(key);
+                final Node chosen = screen.row(screen.chosenDays().get(0));
+                assertEquals(key, rowHeight, chosen.bounds()[3] - chosen.bounds()[1]);
+                assertTrue(key, chosen.bounds()[1] >= onTop().bounds()[3]);
+            }
+        }
+    }
+
+    // It has just landed, and the clock shows another time and perhaps another day
+    @Test
+    public void whoIsCheckedInSinceBeforeTheFlightChecksOutOfThatDay() {
+        clock.moveToWhereItIs(LocalTime.NOON);
+        final ZonedDateTime in = ZonedDateTime.now(ZoneId.of(TOKYO)).withSecond(0).withNano(0).minusHours(11);
+        save(in);
+        try (ActivityScenario<MyTimeMainActivity> scenario = launch(1)) {
+            assertEquals("Check Out", screen.checkInAction());
+            assertTrue(screen.status(), screen.status().startsWith("Checked in since "));
+            assertTrue(screen.status(), screen.status().endsWith("M Japan Time"));
+            final Node row = screen.allTagged(TestTags.DAY).get(0);
+            assertTrue(plain(row.tagged(TestTags.DAY_TIMES).get(0).text()).endsWith("M Japan Time – now"));
+            assertEquals("11h 00m", row.tagged(TestTags.DAY_TOTAL).get(0).text());
+            assertEquals(List.of(), screen.headings());
+
+            screen.checkInButton().click();
+            waitUntil("the check-out", () -> provider.getAll().size() == 2 && screen.isReadyForTheNext());
+
+            assertEquals("Checked out at 12:00 PM", screen.status());
+            assertEquals(1, screen.rowCount());
+            assertEquals("11h 00m", screen.allTagged(TestTags.DAY).get(0).tagged(TestTags.DAY_TOTAL).get(0).text());
+        }
+        assertEquals(ZoneId.systemDefault().getId(), CheckIns.allOf(provider).get(0).getZone());
+    }
+
+    // A day that was spent there and is picked in the calendar, for a time to add
+    @Test
+    public void aDayThatIsPickedIsOnTheClockOfWhereItWasSpent() {
+        saveDays(last, 1, TOKYO);
+        try (ActivityScenario<MyTimeMainActivity> scenario = launch(1)) {
+            pickTime(screen, 17, 30);
+            pickDay(screen, last);
+            assertTrue(screen.checkInWhen(), screen.checkInWhen().endsWith(", 5:30 PM Japan Time"));
+            assertTrue(screen.button("Time").contentDescription(), screen.button("Time").contentDescription().endsWith(" Japan Time"));
+            pickDay(screen, last.minusDays(1));
+            assertTrue(screen.checkInWhen(), screen.checkInWhen().endsWith(", 5:30 PM"));
+        }
+    }
+
+    // The day has a time of each place. Each is told with the one it is of.
+    @Test
+    public void whatIsDeletedIsNamedWithItsZone() {
+        save(last.atTime(8, 0).atZone(ZoneId.of(LOS_ANGELES)));
+        save(last.atTime(18, 30).atZone(ZoneId.of(NEW_YORK)));
+        try (ActivityScenario<MyTimeMainActivity> scenario = launch(1)) {
+            row(last).longPress();
+            final Message which = screen.latestMessage();
+            assertEquals(List.of("8:00 AM PT", "6:30 PM"),
+                    which.choices().stream().map(choice -> plain(choice.text())).collect(Collectors.toList()));
+            which.choices().get(0).click();
+            assertEquals(
+                    "Delete the 8:00 AM PT check-in on " + last.format(DateTimeFormatter.ofPattern("EEEE, MMMM d, yyyy"))
+                            + "? This cannot be undone.",
+                    plain(screen.latestMessage().text()));
+        }
+    }
+
+    private ActivityScenario<MyTimeMainActivity> launch(int atLeast) {
+        final ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class);
+        waitUntil("the list", () -> screen.rowCount() >= atLeast);
+        return scenario;
+    }
+
+    // Nine to five
+    private void saveDays(LocalDate newest, int days, String zone) {
+        final List<CheckIn> checkIns = new ArrayList<>();
+        for (int day = 0; day < days; day++) {
+            final ZonedDateTime in = newest.minusDays(day).atTime(9, 0).atZone(ZoneId.of(zone));
+            checkIns.add(new CheckIn(in.toInstant(), zone));
+            checkIns.add(new CheckIn(in.plus(Duration.ofHours(8)).toInstant(), zone));
+        }
+        assertEquals(checkIns.size(), provider.saveCheckIns(checkIns));
+    }
+
+    private void save(ZonedDateTime moment) {
+        assertEquals(1, provider.saveCheckIns(List.of(new CheckIn(moment.toInstant(), moment.getZone().getId()))));
+    }
+
+    private Node onTop() {
+        return screen.tagged(TestTags.ZONE_ON_TOP);
+    }
+
+    private Node row(LocalDate day) {
+        return screen.row(listed(day));
+    }
+
+    private String times(LocalDate day) {
+        return plain(row(day).tagged(TestTags.DAY_TIMES).get(0).text());
+    }
+
+    private static String listed(LocalDate day) {
+        return day.format(DateTimeFormatter.ofPattern("MM/dd/yy"));
+    }
+
+    private static String plain(String text) {
+        return text.replaceAll("[\u00a0\u202f\u2009]", " ").replace("\u2060", "");
+    }
+}

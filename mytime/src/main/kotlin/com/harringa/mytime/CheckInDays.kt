@@ -3,12 +3,14 @@ package com.harringa.mytime
 import android.database.sqlite.SQLiteException
 import android.util.Log
 import com.harringa.mytime.math.TimeCalculator
+import com.harringa.mytime.repository.CheckIn
 import com.harringa.mytime.repository.CheckInContentProvider
 import com.harringa.mytime.transfer.TransferOutcome
 import com.harringa.mytime.transfer.TransferOutcomes
 import com.harringa.mytime.view.ListedCheckIn
-import com.harringa.mytime.view.earliestFirst
+import com.harringa.mytime.view.byDay
 import java.time.Duration
+import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZonedDateTime
@@ -61,16 +63,19 @@ class CheckInDays(
     }
 
     /**
-     * Every day that has a check-in, the newest day first, with its check-ins as a row shows
-     * them: on the clock of [zone], [earliestFirst].
+     * Every day that has a check-in, as [byDay] has them. Each check-in is on the clock where it was
+     * made, or on that of [zone] if that is not known.
      */
     suspend fun load(zone: ZoneId = ZoneId.systemDefault()): Map<LocalDate, List<ListedCheckIn>> =
         withContext(databaseDispatcher) {
-            // Read newest first, and groupBy keeps that order for the days
+            // Many check-ins, and few zones
+            val zones = HashMap<String, ZoneId>()
             checkIns.getAllSaved()
-                .map { ListedCheckIn(it.id, it.moment.atZone(zone)) }
-                .groupBy { it.dateTime.toLocalDate() }
-                .mapValues { (_, day) -> day.earliestFirst() }
+                .map { saved ->
+                    val madeIn = saved.zone?.let { id -> zones.getOrPut(id) { CheckIn.zoneOrNull(id) ?: zone } } ?: zone
+                    ListedCheckIn(saved.id, saved.moment.atZone(madeIn))
+                }
+                .byDay()
         }
 }
 
@@ -80,10 +85,22 @@ class CheckInDays(
  * check-in of today can be one that is still open. So can one of tomorrow, which there can be
  * just before midnight.
  *
+ * @param isOpen whether the user is still checked in on [day], whatever its date: they have flown
+ * since, and it is another one where they are
  * @throws NoSuchElementException if [day] is empty
  */
-fun dayTotal(day: List<ZonedDateTime>, today: LocalDate = LocalDate.now()): Duration? {
-    val missingCheckIn = day.first().toLocalDate().isBefore(today) &&
-        TimeCalculator.hasAnInstantWithoutAPair(day)
-    return if (missingCheckIn) null else TimeCalculator.totalTime(day)
+@JvmOverloads
+fun dayTotal(day: List<ZonedDateTime>, today: LocalDate = LocalDate.now(), isOpen: Boolean = false): Duration? {
+    val hasOneLeft = TimeCalculator.hasAnInstantWithoutAPair(day)
+    return when {
+        hasOneLeft && isOpen -> totalUntil(TimeCalculator.now(), day)
+        hasOneLeft && day.first().toLocalDate().isBefore(today) -> null
+        else -> TimeCalculator.totalTime(day)
+    }
+}
+
+/** The total of [day], of which the last check-in is open, if they checked out at [now]. */
+fun totalUntil(now: Instant, day: List<ZonedDateTime>): Duration = day.last().let { last ->
+    // Midnight may have passed where that one was made, and it goes on all the same
+    TimeCalculator.totalTime(if (last.toInstant().isBefore(now)) day + now.atZone(last.zone) else day, now)
 }

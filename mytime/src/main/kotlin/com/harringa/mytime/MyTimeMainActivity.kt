@@ -40,6 +40,7 @@ import com.harringa.mytime.view.PhoneClock
 import com.harringa.mytime.view.fullDate
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.util.Locale
 import kotlinx.coroutines.CompletableDeferred
@@ -484,7 +485,13 @@ class MyTimeMainActivity : ComponentActivity() {
     private fun openCustomTime() = open { now, is24Hour -> CustomTime(checkInTime, now, is24Hour) }
 
     // The same for [day], which the list shows as missing a check-in
-    private fun openCustomTimeFor(day: LocalDate) = open { now, is24Hour -> CustomTime(day, now, is24Hour) }
+    private fun openCustomTimeFor(day: LocalDate) =
+        open { now, is24Hour -> CustomTime(day, zoneOf(day, now), now, is24Hour) }
+
+    // A time that is set for a day that was spent elsewhere is one of there, as the list shows them.
+    // Today is where the phone is.
+    private fun zoneOf(day: LocalDate, now: ZonedDateTime): ZoneId? =
+        if (day == now.toLocalDate()) null else checkIns?.zoneOf(day, now.zone)
 
     private fun open(picker: (now: ZonedDateTime, is24Hour: Boolean) -> CustomTime) {
         if (aPickerCanOpen()) {
@@ -523,7 +530,9 @@ class MyTimeMainActivity : ComponentActivity() {
     // The user has confirmed the time that is set in [custom]
     private fun pick(custom: CustomTime) {
         if (customTime === custom) {
-            pick(custom.picked(ZonedDateTime.now(), usedPicks::contains))
+            val now = ZonedDateTime.now()
+            val picked = custom.picked(now, usedPicks::contains)
+            pick(picked.inZone(picked.zone ?: zoneOf(picked.picked.toLocalDate(), now), now))
             close(custom)
         }
     }
@@ -536,7 +545,7 @@ class MyTimeMainActivity : ComponentActivity() {
             close(other)
             val now = ZonedDateTime.now()
             when (val picked = checkInTime) {
-                is CheckInTime.Custom -> pick(picked.onDay(day, now))
+                is CheckInTime.Custom -> pick(picked.onDay(day, now, zoneOf(day, now)))
                 CheckInTime.Now -> if (day != picked.at(now).toLocalDate()) openCustomTimeFor(day)
             }
         }
@@ -684,7 +693,7 @@ class MyTimeMainActivity : ComponentActivity() {
                 ).show()
             }
             // One of an earlier day is not at the top, where a new check-in shows
-            val day = moments.last().toLocalDate()
+            val day = checkIns?.dayWith(moments.last())?.day ?: moments.last().toLocalDate()
             updateCheckInList(showing = day.takeIf { it.isBefore(LocalDate.now().minusDays(1)) }, isBehind = true)
             isSaving = false
             updateCheckInEnabled()

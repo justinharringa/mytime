@@ -3,7 +3,10 @@ package com.harringa.mytime.ui
 import android.content.res.Resources
 import android.view.ViewConfiguration
 import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -18,6 +21,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -51,12 +56,14 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -71,11 +78,14 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.hideFromAccessibility
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import com.harringa.mytime.JustSaved
@@ -84,11 +94,15 @@ import com.harringa.mytime.transfer.TransferOutcomes
 import com.harringa.mytime.transfer.describe
 import com.harringa.mytime.transfer.title
 import com.harringa.mytime.view.ListedCheckIn
-import com.harringa.mytime.view.toSpeak
+import com.harringa.mytime.view.byDay
 import com.harringa.mytime.view.earliestFirst
+import com.harringa.mytime.view.isOnTheClockOf
+import com.harringa.mytime.view.toSpeak
 import java.time.Duration
 import java.time.LocalDate
+import java.time.ZoneId
 import java.time.ZonedDateTime
+import java.time.temporal.ChronoUnit
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
@@ -121,6 +135,38 @@ class CheckInList @JvmOverloads constructor(
 
     /** The check-ins of [day], in the order of [days]: none if it has no row. */
     fun ofDay(day: LocalDate): List<ListedCheckIn> = shown[day].orEmpty()
+
+    /**
+     * The day that one more check-in at [moment] would count for, with it: that need not be its date
+     * (see [byDay]).
+     */
+    fun dayWith(moment: ZonedDateTime): DayWithOneMore {
+        // It can only be of the day before or after, and those have what decides that. Older versions
+        // of the app saved seconds as well, and a time is a whole minute.
+        val near = (-2L..2L).flatMap { ofDay(moment.toLocalDate().plusDays(it)) }
+            .map { it.copy(moment = it.moment.truncatedTo(ChronoUnit.MINUTES)) }
+        // After any that is saved for the very same moment
+        val one = ListedCheckIn(Long.MAX_VALUE, moment)
+        val (day, checkIns) = (near + one).byDay().entries.first { one in it.value }
+        return DayWithOneMore(day, checkIns.map { it.moment }, checkIns.indexOf(one))
+    }
+
+    /** The day that the user is checked in on at [now], or null: today, or the one that they flew on. */
+    fun openDay(now: ZonedDateTime): LocalDate? = dayWith(now).takeIf { it.isCheckOut }?.day
+
+    /**
+     * The zone that a time for [day] is in, if that is not today: where the last check-in of the day
+     * was made. Null if the phone's clock, in [phone], shows the same.
+     */
+    fun zoneOf(day: LocalDate, phone: ZoneId): ZoneId? =
+        ofDay(day).lastOrNull()?.moment?.takeUnless { it.isOnTheClockOf(phone) }?.zone
+}
+
+/** @param at the place in [checkIns] of the one that is not saved */
+class DayWithOneMore(val day: LocalDate, val checkIns: List<ZonedDateTime>, private val at: Int) {
+
+    /** In and out take turns. */
+    val isCheckOut: Boolean get() = at % 2 == 1
 }
 
 /**
@@ -344,22 +390,45 @@ private fun DayList(
     onDeleteFrom: (List<ListedCheckIn>) -> Unit,
 ) {
     val state = rememberLazyListState()
+    val clock = phoneClock()
+    // The day that the user is checked in on, which need not be today: they may have flown since
+    val openDay = remember(checkIns, now) { checkIns.openDay(now) }
+    val today = now.toLocalDate()
+    val headings = remember(checkIns, openDay, today, now.zone, clock) {
+        ZoneHeadings(
+            checkIns.dates.zip(checkIns.days) { date, day ->
+                ZoneOfDay.of(day.map { it.moment }, goesOn = date == today || date == openDay, now.zone, clock)
+            },
+            here = clock.zoneInFull(now),
+        )
+    }
+    // The one on top is one line, however long the name and large the text. In the list it can be more.
+    val headingLine = MaterialTheme.typography.labelLarge.lineHeight
+    val headingHeight = with(LocalDensity.current) {
+        // Each by itself, as it is laid out
+        headingLine.roundToPx() + HeadingPadding.calculateTopPadding().roundToPx() +
+            HeadingPadding.calculateBottomPadding().roundToPx()
+    }
+    val headingHeightNow by rememberUpdatedState(headingHeight)
+    val headingsNow by rememberUpdatedState(headings)
+    // How much of the list's top the heading on top covers, when [row] is the first under it
+    fun covered(row: Int) = if (headingsNow.of(row) != null && headingsNow.above(row) == null) headingHeightNow else 0
     // Whenever the list has been read again, it shows its start: the newest day, which is
     // where a check-in just made has gone. Not after a delete, or for one of an earlier day.
     LaunchedEffect(checkIns) {
         val row = checkIns.dates.indexOf(checkIns.showing)
         if (row >= 0) {
-            if (!state.showsAllOf(checkIns.dates[row].toEpochDay())) {
-                state.scrollToItem(row)
+            if (!state.showsAllOf(row, covered(row))) {
+                state.scrollToItem(row, -covered(row))
             }
         } else if (!checkIns.keepsItsPlace) {
             state.scrollToItem(0)
         }
     }
-    val clock = phoneClock()
     // Each row's day as it shows it, worked out when the row comes into view
-    fun dayOf(row: Int, resources: Resources) =
-        Day.of(checkIns.days[row].map { it.moment }, dailyTarget, resources, clock)
+    fun dayOf(row: Int, resources: Resources) = Day.of(
+        checkIns.days[row].map { it.moment }, dailyTarget, resources, clock, isOpen = checkIns.dates[row] == openDay,
+    )
     val listDescription = stringResource(R.string.checkInListDescription)
     val resources = LocalResources.current
     // For a keyboard or a D-pad the list is one stop, as the old list was: it takes the focus,
@@ -368,64 +437,132 @@ private fun DayList(
     val interactions = remember { MutableInteractionSource() }
     val focused by interactions.collectIsFocusedAsState()
     var chosen by remember { mutableIntStateOf(0) }
-    val rowForKeys by remember { derivedStateOf { state.rowForKeys(chosen) } }
+    val rowForKeys by remember { derivedStateOf { state.rowForKeys(chosen, ::covered) } }
     // Only to who uses keys. The list keeps the focus when the user goes on with a finger,
     // and in touch mode the system may hand it the focus that something else gave up.
     val showsItsRow = focused && LocalInputModeManager.current.inputMode == InputMode.Keyboard
     val step = with(LocalDensity.current) { KeyboardScrollStep.toPx() }
     val press = remember { KeyPress() }
-    LazyColumn(
-        modifier = Modifier
-            // Between the bars, not behind them: what is under the list is under it for a
-            // D-pad too
-            .padding(padding)
-            .fillMaxSize()
-            .testTag(TestTags.CHECK_IN_LIST)
-            .semantics { contentDescription = listDescription }
-            .rowsChosenByKeys(
-                state,
-                step = step,
-                chosen = { rowForKeys },
-                choose = { chosen = it },
-                press = press,
-                onClick = { row ->
-                    if (row in checkIns.days.indices) {
-                        if (dayOf(row, resources).isMissingACheckIn) onAddTo(checkIns.dates[row]) else onNothingToAdd()
+    val onTop by remember { derivedStateOf { state.headingOnTop(headingsNow, headingHeightNow) } }
+    // Between the bars, not behind them: what is under the list is under it for a D-pad too
+    Box(Modifier.padding(padding).fillMaxSize().clipToBounds()) {
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                // The heading on top is not the row under it, but the list can be scrolled by it
+                .notTappedAbove { onTop?.let { it.offset + headingHeightNow } ?: 0 }
+                .testTag(TestTags.CHECK_IN_LIST)
+                .semantics { contentDescription = listDescription }
+                .rowsChosenByKeys(
+                    state,
+                    step = step,
+                    chosen = { rowForKeys },
+                    choose = { chosen = it },
+                    covered = ::covered,
+                    press = press,
+                    onClick = { row ->
+                        if (row in checkIns.days.indices) {
+                            if (dayOf(row, resources).isMissingACheckIn) onAddTo(checkIns.dates[row]) else onNothingToAdd()
+                        }
+                    },
+                    onLongPress = { row -> checkIns.days.getOrNull(row)?.let(onDeleteFrom) },
+                )
+                // With no row there is nothing to show the focus, and nothing for a key to do
+                .focusable(enabled = checkIns.days.isNotEmpty(), interactionSource = interactions),
+            state = state,
+        ) {
+            // A row is its day's for as long as the day is in the list, whatever is read anew or
+            // deleted around it. So TalkBack stays on the day it was reading, and a finger that
+            // is held on a row while the list changes is still on that day, or on none.
+            itemsIndexed(checkIns.days, key = { row, _ -> checkIns.dates[row].toEpochDay() }) { row, checkInsOfTheDay ->
+                // Again when the list has been read again. And today's with every minute, as its total
+                // counts up to now, and all when midnight has passed: what was open yesterday is
+                // missing then.
+                val minute = now.takeIf { checkIns.dates[row].let { it == today || it == openDay } }
+                val day = remember(
+                    checkIns, checkInsOfTheDay, dailyTarget, resources, clock, today, openDay, now.zone, minute,
+                ) {
+                    dayOf(row, resources)
+                }
+                Column {
+                    headings.above(row)?.let { zone ->
+                        ZoneHeading(zone, Modifier.testTag(TestTags.ZONE).semantics { heading() })
                     }
-                },
-                onLongPress = { row -> checkIns.days.getOrNull(row)?.let(onDeleteFrom) },
-            )
-            // With no row there is nothing to show the focus, and nothing for a key to do
-            .focusable(enabled = checkIns.days.isNotEmpty(), interactionSource = interactions),
-        state = state,
-    ) {
-        // A row is its day's for as long as the day is in the list, whatever is read anew or
-        // deleted around it. So TalkBack stays on the day it was reading, and a finger that
-        // is held on a row while the list changes is still on that day, or on none.
-        itemsIndexed(checkIns.days, key = { row, _ -> checkIns.dates[row].toEpochDay() }) { row, checkInsOfTheDay ->
-            // Again when the list has been read again. And today's with every minute, as its total
-            // counts up to now, and all when midnight has passed: what was open yesterday is
-            // missing then.
-            val today = now.toLocalDate()
-            val minute = now.takeIf { checkIns.dates[row] == today }
-            val day = remember(checkIns, checkInsOfTheDay, dailyTarget, resources, clock, today, minute) {
-                dayOf(row, resources)
+                    DayRow(
+                        day,
+                        chosenByKeys = showsItsRow && row == rowForKeys,
+                        ignoresTaps = ignoresTaps,
+                        onTap = { if (day.isMissingACheckIn) onAddTo(day.date) else onNothingToAdd() },
+                        onDelete = { onDeleteFrom(checkInsOfTheDay) },
+                    )
+                }
             }
-            DayRow(
-                day,
-                chosenByKeys = showsItsRow && row == rowForKeys,
-                ignoresTaps = ignoresTaps,
-                onTap = { if (day.isMissingACheckIn) onAddTo(day.date) else onNothingToAdd() },
-                onDelete = { onDeleteFrom(checkInsOfTheDay) },
+        }
+        onTop?.let { (zone, offset) ->
+            ZoneHeading(
+                zone,
+                Modifier
+                    .offset { IntOffset(0, offset) }
+                    .height(with(LocalDensity.current) { headingHeight.toDp() })
+                    .background(MaterialTheme.colorScheme.background)
+                    .testTag(TestTags.ZONE_ON_TOP)
+                    // It has the one in the list
+                    .semantics { hideFromAccessibility() },
+                maxLines = 1,
             )
         }
     }
 }
 
-// Whether all of the row with this key is in view
-private fun LazyListState.showsAllOf(key: Any): Boolean = layoutInfo.visibleItemsInfo.any {
-    it.key == key &&
-        it.offset >= layoutInfo.viewportStartOffset && it.offset + it.size <= layoutInfo.viewportEndOffset
+/** What the time zone of the days under it is called. */
+@Composable
+private fun ZoneHeading(zone: String, modifier: Modifier, maxLines: Int = Int.MAX_VALUE) {
+    Text(
+        zone,
+        modifier
+            .fillMaxWidth()
+            .padding(horizontal = dimensionResource(R.dimen.activity_horizontal_margin))
+            .padding(HeadingPadding),
+        color = MaterialTheme.colorScheme.primary,
+        overflow = TextOverflow.Ellipsis,
+        maxLines = maxLines,
+        style = MaterialTheme.typography.labelLarge,
+    )
+}
+
+private val HeadingPadding = PaddingValues(top = 12.dp, bottom = 4.dp)
+
+/** The heading that stays at the top of the list while days under it are there, [offset] from there. */
+private data class HeadingOnTop(val zone: String, val offset: Int)
+
+// Only once its own place is out of view, or partly. The next days push it out, if it is not theirs.
+private fun LazyListState.headingOnTop(headings: ZoneHeadings, height: Int): HeadingOnTop? {
+    val start = layoutInfo.viewportStartOffset
+    val inView = layoutInfo.visibleItemsInfo.filter { it.offset + it.size > start }
+    val first = inView.firstOrNull() ?: return null
+    val zone = headings.of(first.index)
+    if (zone == null || headings.above(first.index) != null && first.offset >= start) {
+        return null
+    }
+    val next = inView.firstOrNull { it.index > first.index && headings.of(it.index) != zone }
+    return HeadingOnTop(zone, minOf(0, (next?.offset ?: height) - start - height))
+}
+
+// Drops a tap or a long press that begins less than this far from the top. Not a finger that goes on
+// to scroll.
+private fun Modifier.notTappedAbove(bottom: () -> Int): Modifier = pointerInput(Unit) {
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        if (down.position.y < bottom()) {
+            down.consume()
+        }
+    }
+}
+
+// Whether all of the row is in view, under what is [covered] at the top
+private fun LazyListState.showsAllOf(row: Int, covered: Int): Boolean = layoutInfo.visibleItemsInfo.any {
+    it.index == row &&
+        it.offset >= layoutInfo.viewportStartOffset + covered && it.offset + it.size <= layoutInfo.viewportEndOffset
 }
 
 /**

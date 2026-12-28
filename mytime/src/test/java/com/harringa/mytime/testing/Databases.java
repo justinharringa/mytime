@@ -42,6 +42,13 @@ public final class Databases {
                 + " = " + DatabaseHelper.CHECKIN_DATETIME + " - " + by.toMillis());
     }
 
+    /** Makes every check-in one without a time zone, if there are any. */
+    public static void forgetTheZones(Context context) {
+        if (context.getDatabasePath(DatabaseHelper.DATABASE_NAME).exists()) {
+            execute(context, "UPDATE " + DatabaseHelper.CHECKIN_TABLE + " SET " + DatabaseHelper.CHECKIN_ZONE + " = NULL");
+        }
+    }
+
     /** Makes every read and write of the check-ins fail from now on. The database must exist already. */
     public static void loseTheCheckIns(Context context) {
         execute(context, "DROP TABLE " + DatabaseHelper.CHECKIN_TABLE);

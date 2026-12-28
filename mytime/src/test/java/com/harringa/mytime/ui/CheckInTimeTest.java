@@ -363,6 +363,37 @@ public class CheckInTimeTest {
         return LocalDateTime.of(year, month, day, hour, minute, second).atZone(NEW_YORK);
     }
 
+    // One of a day that was spent elsewhere, on whatever clock the phone is by now
+    @Test
+    public void aTimeOfAnotherZoneStaysOneOfThereUntilItIsForAnotherDay() {
+        final ZoneId tokyo = ZoneId.of("Asia/Tokyo");
+        final ZonedDateTime now = newYork(2026, 1, 12, 9, 5, 0);
+        final LocalDate day = LocalDate.of(2026, 1, 6);
+        final CheckInTime.Custom inTokyo = CheckInTime.onDay(day, now, tokyo);
+        assertEquals(day.atTime(9, 5).atZone(tokyo), inTokyo.at(now));
+
+        final CheckInTime.Custom changed = inTokyo.changedTo(LocalTime.of(17, 30), day, now);
+        assertEquals(day.atTime(17, 30).atZone(tokyo), changed.at(now));
+        assertEquals(day.atTime(17, 31).atZone(tokyo), changed.movedBy(1, now).at(now));
+        assertEquals(day.plusDays(1).atTime(17, 30).atZone(tokyo), changed.onDay(day.plusDays(1), now, tokyo).at(now));
+        assertEquals(newYork(2026, 1, 11, 17, 30, 0), changed.onDay(LocalDate.of(2026, 1, 11), now).at(now));
+
+        for (CheckInTime time : new CheckInTime[] {inTokyo, changed, changed.movedBy(1, now), changed.inZone(null, now)}) {
+            assertEquals(time, CheckInTime.fromSaved(time.toSaved()));
+        }
+        assertEquals(newYork(2026, 1, 6, 17, 30, 0), changed.inZone(null, now).at(now));
+        assertEquals(changed, changed.inZone(null, now).inZone(tokyo, now));
+    }
+
+    // 01:30 comes twice in New York that night. Seen from later, the second one is nearer.
+    @Test
+    public void aTimeThatAnotherZoneShowsTwiceIsTheOneNearestToNow() {
+        final ZonedDateTime now = ZonedDateTime.of(2026, 11, 3, 9, 0, 0, 0, ZoneId.of("Asia/Tokyo"));
+        final CheckInTime.Custom time = new CheckInTime.Custom(LocalDateTime.of(2026, 11, 1, 1, 30)).inZone(NEW_YORK, now);
+        assertEquals(newYork(2026, 11, 1, 1, 30, 0).withLaterOffsetAtOverlap(), time.at(now));
+        assertEquals(time, CheckInTime.fromSaved(time.toSaved()));
+    }
+
     private static String at(CheckInTime time, ZonedDateTime now) {
         return time.at(now).toLocalDateTime().toString();
     }

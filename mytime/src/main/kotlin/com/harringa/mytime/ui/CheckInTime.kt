@@ -4,12 +4,14 @@ import java.time.Duration
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
+import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.time.temporal.ChronoUnit
 
 private const val SAVED_NOW = "now"
 private const val SAVED_SECOND = "second"
 private const val SAVED_SWITCHED = "switched"
+private const val SAVED_ZONE = "zone="
 private const val MILLIS_IN_A_MINUTE = 60_000L
 private val SOON: Duration = Duration.ofHours(1)
 private val HALF_A_DAY: Duration = Duration.ofHours(12)
@@ -39,7 +41,7 @@ sealed interface CheckInTime {
         return if (moment.isEqual(NOW.at(now))) {
             NOW
         } else {
-            setTo(moment).copy(switched = this is Custom && switched)
+            setTo(moment).copy(switched = this is Custom && switched, zone = (this as? Custom)?.zone)
         }
     }
 
@@ -59,22 +61,30 @@ sealed interface CheckInTime {
      * at, when it goes back. Any other time has only one, and there this says nothing.
      * @param switched whether its day is one that the user has chosen, in the date picker or in
      * the list, and not the guess of [confirmed]. Then it is the day of another time as well: see [changedTo].
+     * @param zone the zone that it is in, or null for the one that the phone is in. It is another one
+     * for a day whose check-ins were made elsewhere: see [CheckInList.zoneOf].
      */
     data class Custom @JvmOverloads constructor(
         val picked: LocalDateTime,
         val second: Boolean = false,
         val switched: Boolean = false,
+        val zone: ZoneId? = null,
     ) : CheckInTime {
 
         // The clock skips an hour in spring. A time in it is saved as the moment that the clock
         // calls an hour later, so that is what it is from here on: on the screen, in the
         // database and in a message.
         override fun at(now: ZonedDateTime): ZonedDateTime =
-            picked.atZone(now.zone).let { if (second) it.withLaterOffsetAtOverlap() else it }
+            picked.atZone(zone ?: now.zone).let { if (second) it.withLaterOffsetAtOverlap() else it }
 
-        /** The same time on [day], which the user has chosen at [now]. */
-        fun onDay(day: LocalDate, now: ZonedDateTime): Custom =
-            nearest(day.atTime(picked.toLocalTime()), now).copy(switched = true)
+        /** The same time on [day], which the user has chosen at [now], in the [zone] of that day. */
+        @JvmOverloads
+        fun onDay(day: LocalDate, now: ZonedDateTime, zone: ZoneId? = null): Custom =
+            nearest(day.atTime(picked.toLocalTime()), now, zone).copy(switched = true)
+
+        /** The same day and time on the clock of [zone]. */
+        fun inZone(zone: ZoneId?, now: ZonedDateTime): Custom =
+            if (zone == this.zone) this else nearest(picked, now, zone).copy(switched = switched)
 
         /**
          * What this is once the user confirms [time] at [now], in a picker that opened with this
@@ -84,14 +94,15 @@ sealed interface CheckInTime {
             val before = at(now)
             return when {
                 time == before.toLocalTime() -> this
-                switched -> nearest(before.toLocalDate().atTime(time), now).copy(switched = true)
+                switched -> nearest(before.toLocalDate().atTime(time), now, zone).copy(switched = true)
                 else -> confirmed(time, openedOn, now)
             }
         }
 
         override fun toSaved(): String =
-            listOfNotNull(picked, SAVED_SECOND.takeIf { second }, SAVED_SWITCHED.takeIf { switched })
-                .joinToString(" ")
+            listOfNotNull(
+                picked, SAVED_SECOND.takeIf { second }, SAVED_SWITCHED.takeIf { switched }, zone?.let { SAVED_ZONE + it.id },
+            ).joinToString(" ")
     }
 
     companion object {
@@ -144,20 +155,22 @@ sealed interface CheckInTime {
         private fun setTo(moment: ZonedDateTime) =
             Custom(moment.toLocalDateTime(), second = moment != moment.withEarlierOffsetAtOverlap())
 
-        /** The time that it is at [now], on [day], which the user has chosen. */
+        /** The time that it is at [now], on [day], which the user has chosen, in the [zone] of that day. */
         @JvmStatic
-        fun onDay(day: LocalDate, now: ZonedDateTime): Custom =
-            nearest(day.atTime(now.toLocalTime().truncatedTo(ChronoUnit.MINUTES)), now).copy(switched = true)
+        @JvmOverloads
+        fun onDay(day: LocalDate, now: ZonedDateTime, zone: ZoneId? = null): Custom =
+            nearest(day.atTime(now.toLocalTime().truncatedTo(ChronoUnit.MINUTES)), now, zone).copy(switched = true)
 
         // When the clocks go back, they show an hour twice. The one of the two that is nearest to
         // now, as with the day: at 01:30 the second time, 01:20 is ten minutes ago.
-        private fun nearest(picked: LocalDateTime, now: ZonedDateTime): Custom {
+        private fun nearest(picked: LocalDateTime, now: ZonedDateTime, zone: ZoneId? = null): Custom {
             val minute = now.truncatedTo(ChronoUnit.MINUTES)
-            val first = picked.atZone(now.zone)
+            val first = picked.atZone(zone ?: now.zone)
             val second = first.withLaterOffsetAtOverlap()
             return Custom(
                 picked,
                 second = first != second && Duration.between(first, minute) > Duration.between(minute, second),
+                zone = zone,
             )
         }
 
@@ -173,6 +186,7 @@ sealed interface CheckInTime {
                     LocalDateTime.parse(parts.first()),
                     second = SAVED_SECOND in parts,
                     switched = SAVED_SWITCHED in parts,
+                    zone = parts.firstOrNull { it.startsWith(SAVED_ZONE) }?.let { ZoneId.of(it.removePrefix(SAVED_ZONE)) },
                 )
             }
     }

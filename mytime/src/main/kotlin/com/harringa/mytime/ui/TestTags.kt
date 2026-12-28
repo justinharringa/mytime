@@ -5,6 +5,8 @@ object TestTags {
     const val SCREEN_TITLE = "screenTitle"
     const val CHECK_IN_LIST = "checkInList"
     const val DAY = "day"
+    const val ZONE = "zone"
+    const val ZONE_ON_TOP = "zoneOnTop"
     const val DAY_DATE = "dayDate"
     const val DAY_TOTAL = "dayTotal"
     const val DAY_TIMES = "dayTimes"

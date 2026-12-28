@@ -7,6 +7,7 @@ A simple Android time tracking application built with Kotlin.
 - Check in with one tap, and out with the next. The button says which it is, and the time that it saves. Or pick another time first: a minute more or less with each tap, or any time and any day. See [The time of a check-in](#the-time-of-a-check-in)
 - **Undo** the check-in that you have just made, until you make another. See [Undo](#undo)
 - List view of the days, newest first: **Today**, Mon, Jan 5 and, for one more than half a year ago, Jan 5, 2025, in the phone's language. Each check-in is shown with the one that it pairs up with (8:58 AM – 12:04 PM), on the phone's 12 or 24 hours
+- **When you travel**, each time stays what the clock showed where you were, the days of another time zone have its name above them, and a check-out after a flight counts for the day you checked in. See [The time zone of a check-in](#the-time-zone-of-a-check-in)
 - A day's total in green with a check mark once it reaches your daily target, and in red if the day has ended below it. The target is 8 hours, or what you set in **Settings** (in the menu), to the minute
 - **Left-handed**, in Settings, puts the minute buttons and Undo closer to the left thumb
 - Material 3 design, light or dark with the system setting, in the wallpaper's colours on Android 12+. See [Theme and colours](#theme-and-colours)
@@ -30,7 +31,7 @@ With another time than now, the line says what the day would come to ("Not saved
 
 After a check-in, it is **Now** again: the next one is most likely for that. Two check-ins cannot be saved in the same minute, so the button says **Saved** and from when the next one can be: a minute later, or two after **+1 min**. **−1 min** and **Now** are off until then.
 
-Each day is added up by itself. On the day after one that ended with you checked in, **Still checked in** saves a check-in in its last minute and one in the first of today, as long as the last check-in is no more than 16 hours ago. It is there until today has a check-in, so tap it before you save the time at which you left.
+Each day is added up by itself. On the day after one that ended with you checked in, **Still checked in** saves a check-in in its last minute and one in the first of today, as long as the last check-in is no more than 16 hours ago. It is there until today has a check-in, so tap it before you save the time at which you left. Nobody needs it after a flight: see [The time zone of a check-in](#the-time-zone-of-a-check-in).
 
 On a narrow screen or with large text, the five buttons take two rows. On a phone on its side, they are beside the big button where that fits. On a low screen with large text they are in one row that scrolls, and the line is only there when it has something new to say. In a strip of a split screen there may only be room for the big button.
 
@@ -87,15 +88,18 @@ The format is `CheckInCsv` in `mytime/src/main/kotlin/com/harringa/mytime/transf
 
 ## The time zone of a check-in
 
-Each check-in is saved with the time zone that the phone is in. The user may have travelled by the time they add one that they forgot. So once its day is over, that gets the zone of the first of these that there is, or none if that has none:
+Each check-in is saved with the time zone that the phone is in, and is shown on the clock of that zone from then on, wherever the phone is later. One from before the app saved the zone (1.5 and older) has none, and is shown on the phone's clock. So is one with a zone that the phone does not know, from an import.
 
-1. The check-in before it, if that is still open and at most 16 hours earlier: this is its check-out, also after midnight. Open is as the list has it, which counts each day by itself.
-2. The next time of its day.
-3. The last time before it on its day, but only once the day is over on the phone.
+A zone is only named where its clock shows another time than the phone's. Who never travels sees none, and Toronto is not named on a phone in New York.
 
-Without any of them it gets the phone's zone. The day is that of the clock where the other time was made, and it is over once it is over there or on the phone. From nine to six in Tokyo is one day, also when the check-out is added in New York. All this is a guess where the app cannot know: the time is saved right in any case, and only the zone can be another one.
+- **Days in another zone** are under a heading with its name: **Pacific Time**, **Japan Time**. It stays at the top while the list is scrolled through them. The days of the phone's own zone get one only where they come below those of another.
+- **A day in more than one zone**, as with a flight, has no heading and names them itself: 8:00 AM PT – 6:30 PM ET. So does today, once you have landed: 8:00 AM PT – now.
+- The names are Android's, in the phone's language. They are the ones for all year (PT, and not PST or PDT). Most zones have no short one, and then it is the country or the city.
+- TalkBack says the zone with each such day, as it can get to a day without its heading. The line above the buttons, the big button and the question before a delete name it with the time.
 
-The app does not show the zone yet: all times are on the phone's clock ([#113](https://github.com/justinharringa/mytime/issues/113)). Check-ins from before the app saved it have none.
+**A check-out after a flight** counts for the day of its check-in, also where it is another day by then: from Los Angeles in the morning, you land in Tokyo the next afternoon. It is one if the check-in before it is open and at most 16 hours earlier, and the clocks of the two zones differ. This follows from the times and the zones whenever the list is read, and is not saved (`CheckInsByDay.kt`). In one zone, a shift through midnight is two days as before.
+
+**A time for a day that is not today** is one on the clock of that day's last check-in, whether you tap the day in the list, pick it with **Day**, or it is the day that a time you pick falls on. The time picker for a day in the list and the big button say which zone that is, and it is saved with the time. A day without check-ins is on the phone's clock. A time that is added to a day without zones is saved without one as well, or the two of a pair could end up on two clocks.
 
 The table is in `DatabaseHelper`. It also has a column each for #115 and #116, which nothing uses yet. An older version of the app does not open a newer database, and leaves it as it is. A phone without the space for the new columns shows a message instead of the list, and tries again the next time the app opens. Nothing is lost by that.
 

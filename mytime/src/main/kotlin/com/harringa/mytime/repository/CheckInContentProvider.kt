@@ -5,7 +5,6 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.util.Log
 import androidx.core.database.sqlite.transaction
-import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -26,10 +25,9 @@ class CheckInContentProvider private constructor(context: Context) {
         get() = databaseHelper.writableDatabase
 
     /**
-     * Saves a check-in for each of [moments], which are on the phone's clock, or none of them if one
-     * is a duplicate of one that is saved, as [saveCheckIns] has it: then it returns null. They
-     * belong together, and one of them without the others would turn checking in into checking out for
-     * the rest of the day.
+     * Saves a check-in for each of [moments], or none of them if one is a duplicate of one that is
+     * saved, as [saveCheckIns] has it: then it returns null. They belong together, and one of them
+     * without the others would turn checking in into checking out for the rest of the day.
      *
      * What is saved is the moment, not what the clock shows then: when the clocks go back, that is
      * the same for two moments, an hour apart. With it goes the time zone, see [zoneFor].
@@ -48,60 +46,25 @@ class CheckInContentProvider private constructor(context: Context) {
     }
 
     /**
-     * The zone to save with a check-in at [moment]: the phone's, but not for a time that is added
-     * later, once its day is over. The user may have travelled since, and nothing on the screen
-     * asks where they were. So it is where the check-in that it belongs with was made, or not known
-     * if that is not: see [belongsWith].
+     * The zone to save with a check-in at [moment]: the one on whose clock it is, which the screen
+     * has named if that is not the phone's. But for a time that is added to a day that is over, and
+     * has no check-in of which that is known, it is not known either. Those are shown on the clock
+     * of the phone, wherever it is by then, and this one would not go with them.
      */
     private fun SQLiteDatabase.zoneFor(moment: ZonedDateTime, now: ZonedDateTime): String? {
-        val other = belongsWith(moment, now) ?: return moment.zone.id
-        val there = other.knownZone() ?: moment.zone
-        // Over there, or here. Until then the user may have landed since, and mean a time of here.
-        val isOver = moment.dayIn(there).isBefore(now.dayIn(there)) || moment.toLocalDate().isBefore(now.toLocalDate())
-        return if (isOver) other.zone else moment.zone.id
+        val day = moment.toLocalDate()
+        val others = if (day.isBefore(now.toLocalDate())) checkInsOn(day, moment.zone) else emptyList()
+        return if (others.isNotEmpty() && others.all { it.knownZone() == null }) others.last().zone else moment.zone.id
     }
 
-    /**
-     * The check-in whose zone one at [moment] has, or null if there is none:
-     *
-     * - The one before it, if that is still open: this one checks out of it, also after midnight. It is
-     *   open as the list has it, which counts each day by itself.
-     * - Or else the next one of the day: this one checks in to it.
-     * - Or else, for a day that is over here, the last one of that day.
-     *
-     * A day is one on the clock where the other check-in was made. Nine to six in Tokyo is from one
-     * evening to the next morning in New York, and still one day.
-     */
-    private fun SQLiteDatabase.belongsWith(moment: ZonedDateTime, now: ZonedDateTime): CheckIn? {
-        fun CheckIn.isOnTheDayOf(other: Instant): Boolean {
-            val there = knownZone() ?: moment.zone
-            return this.moment.atZone(there).toLocalDate() == other.atZone(there).toLocalDate()
-        }
-        val (before, after) = checkInsAround(moment.toInstant()).partition { it.moment <= moment.toInstant() }
-        val last = before.lastOrNull()
-        val next = after.firstOrNull()
-        return when {
-            last != null && before.count { last.isOnTheDayOf(it.moment) } % 2 == 1 &&
-                Duration.between(last.moment, moment) <= LONGEST_SHIFT -> last
-            next != null && next.isOnTheDayOf(moment.toInstant()) -> next
-            last != null && last.isOnTheDayOf(moment.toInstant()) &&
-                moment.toLocalDate().isBefore(now.toLocalDate()) -> last
-            else -> null
-        }
-    }
-
-    private fun ZonedDateTime.dayIn(zone: ZoneId): LocalDate = withZoneSameInstant(zone).toLocalDate()
-
-    // Earliest first, and all that are on the same day as [moment] in any zone: a day has 25 hours
-    // at most
-    private fun SQLiteDatabase.checkInsAround(moment: Instant): List<CheckIn> = query(
+    private fun SQLiteDatabase.checkInsOn(day: LocalDate, zone: ZoneId): List<CheckIn> = query(
         DatabaseHelper.CHECKIN_TABLE,
         arrayOf(DatabaseHelper.CHECKIN_DATETIME, DatabaseHelper.CHECKIN_ZONE),
-        "${DatabaseHelper.CHECKIN_DATETIME} BETWEEN ? AND ?",
-        arrayOf(moment.minus(A_DAY_OR_MORE), moment.plus(A_DAY_OR_MORE)).map { it.toEpochMilli().toString() }.toTypedArray(),
+        "${DatabaseHelper.CHECKIN_DATETIME} >= ? AND ${DatabaseHelper.CHECKIN_DATETIME} < ?",
+        arrayOf(day, day.plusDays(1)).map { it.atStartOfDay(zone).toInstant().toEpochMilli().toString() }.toTypedArray(),
         null,
         null,
-        "${DatabaseHelper.CHECKIN_DATETIME}, ${DatabaseHelper.CHECKIN_ID}",
+        DatabaseHelper.CHECKIN_DATETIME,
     ).use { cursor ->
         List(cursor.count) {
             cursor.moveToNext()
@@ -278,11 +241,6 @@ class CheckInContentProvider private constructor(context: Context) {
     companion object {
         private const val TAG = "CheckInContentProvider"
         private const val ONE_MINUTE_IN_MILLIS = 60_000L
-        private val A_DAY_OR_MORE = Duration.ofHours(48)
-
-        // As the question whether the user is still checked in has it
-        private val LONGEST_SHIFT = Duration.ofHours(16)
-
         // ResetCheckInContentProviderRule clears this field by name between tests.
         private var instance: CheckInContentProvider? = null
 

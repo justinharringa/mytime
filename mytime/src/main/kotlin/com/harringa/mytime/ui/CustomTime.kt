@@ -52,6 +52,7 @@ import com.harringa.mytime.view.fullDate
 import com.harringa.mytime.view.shortDate
 import java.time.LocalDate
 import java.time.LocalTime
+import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.util.UUID
 
@@ -97,9 +98,9 @@ class CustomTime private constructor(
             typed = false,
         )
 
-    /** Opens at [now] for a check-in on [day], with the time that it is. */
-    constructor(day: LocalDate, now: ZonedDateTime, is24Hour: Boolean) :
-        this(CheckInTime.onDay(day, now), day, now, is24Hour)
+    /** Opens at [now] for a check-in on [day], with the time that it is, to be one in [zone]. */
+    constructor(day: LocalDate, zone: ZoneId?, now: ZonedDateTime, is24Hour: Boolean) :
+        this(CheckInTime.onDay(day, now, zone), day, now, is24Hour)
 
     private constructor(shown: CheckInTime.Custom, isFor: LocalDate, now: ZonedDateTime, is24Hour: Boolean) :
         this(
@@ -110,6 +111,9 @@ class CustomTime private constructor(
             state = stateOf(shown, now, is24Hour),
             typed = false,
         )
+
+    /** The day and the zone to name, for a time that the phone's clock does not show then, or null. */
+    internal val elsewhere: ZonedDateTime? = openedWith.zone?.let(openedWith.picked::atZone)
 
     /** Whether the user would rather type the time than set it on the dial. */
     internal var typed by mutableStateOf(typed)
@@ -227,7 +231,8 @@ internal fun CustomTimeDialog(custom: CustomTime, onPick: () -> Unit, onClose: (
             .inTheRoomAboveTheKeyboard(scrolls = mode == TimePickerDisplayMode.Input),
         properties = FullScreenWindow,
         title = {
-            if (custom.isFor == null) TimePickerDialogDefaults.Title(mode) else TitleWithTheDay(custom.isFor)
+            val day = custom.isFor ?: custom.elsewhere?.toLocalDate()
+            if (day == null) TimePickerDialogDefaults.Title(mode) else TitleWithTheDay(day, custom.elsewhere)
         },
         modeToggleButton = {
             if (dial != null) {
@@ -280,13 +285,16 @@ internal val FullScreenWindow = DialogProperties(
 
 // For a day that the user has tapped in the list, which the dialog may cover. Only the day, to
 // fit on one line with large text too: the dial takes nearly all the room there is. Otherwise as
-// Material's own title is.
+// Material's own title is. And the zone, where the time is in another one than the phone.
 @Composable
-private fun TitleWithTheDay(day: LocalDate) {
+private fun TitleWithTheDay(day: LocalDate, elsewhere: ZonedDateTime?) {
     val resources = LocalResources.current
-    val inFull = stringResource(R.string.checkInOnDay, day.fullDate(resources))
+    val zone = elsewhere?.let(phoneClock()::zoneInFull)
+    @Composable
+    fun withTheZone(day: String) = if (zone == null) day else stringResource(R.string.dayAndTime, day, zone)
+    val inFull = stringResource(R.string.checkInOnDay, withTheZone(day.fullDate(resources)))
     Text(
-        day.shortDate(resources, LocalDate.now()),
+        withTheZone(day.shortDate(resources, LocalDate.now())),
         Modifier.padding(bottom = 20.dp).semantics { contentDescription = inFull },
         style = MaterialTheme.typography.labelMedium,
     )
