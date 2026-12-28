@@ -233,7 +233,7 @@ public class MyTimeMainActivityTest {
     private List<String> menuItemsShown() {
         final List<String> shown = new ArrayList<>();
         for (Node text : screen.texts()) {
-            if (List.of(EXPORT, IMPORT, "Settings", "Help", "About").contains(text.text())) {
+            if (List.of("Totals", EXPORT, IMPORT, "Settings", "Help", "About").contains(text.text())) {
                 shown.add(text.text());
             }
         }
