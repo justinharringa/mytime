@@ -40,8 +40,8 @@ import java.util.regex.Pattern
  *    is known, and where the export was made if not.
  * 2. The ID of the time zone it was made in, or nothing if that is not known. The offset does not
  *    say which one it was: several have the same.
- * 3. For shifts through midnight: the day it counts for, where that is not the date of its local
- *    time. This version writes none.
+ * 3. For shifts through midnight: the day it counts for, or nothing where that is the date of its
+ *    local time. This version writes none.
  * 4. For separate lists: the name of the list it is in, or nothing for the one that is open when
  *    the file is read. This version writes none.
  *

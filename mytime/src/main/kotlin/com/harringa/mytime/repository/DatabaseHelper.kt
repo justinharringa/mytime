@@ -22,7 +22,9 @@ class DatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         Log.d(TAG, "Upgrading database from $oldVersion to $newVersion")
         // SQLiteOpenHelper runs this in a transaction, with the change of the version number. A
-        // column is only added: no row is copied or rewritten, so no check-in can get lost.
+        // column is only added: no row is copied or rewritten, so no check-in can get lost. SQLite
+        // on Android 8 to 10 cannot rename or drop a column, and the tests run a newer SQLite, so
+        // they would not tell.
         if (oldVersion < 2) {
             db.execSQL("ALTER TABLE $CHECKIN_TABLE ADD COLUMN $CHECKIN_ZONE TEXT")
             db.execSQL("ALTER TABLE $CHECKIN_TABLE ADD COLUMN $CHECKIN_DAY TEXT")
@@ -48,8 +50,10 @@ class DatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME
         // stays as it is: this one would open the database, and leave them out without a word.
 
         /**
-         * Not used yet. For a shift through midnight: the day the check-in counts for, 2026-01-05,
-         * where that is not the date it had on the clock of its zone. NULL where it is.
+         * Not used yet. For a shift through midnight: the day the check-in counts for, 2026-01-05.
+         * NULL where that is the date it has on the clock of its zone. Such a shift needs it on
+         * each of its times, also on one whose date it is: without a zone, the date of that one changes
+         * with the zone of the phone, and the shift would come apart.
          */
         const val CHECKIN_DAY = "day"
 
