@@ -419,6 +419,26 @@ public class MyTimeMainActivityDaySheetTest {
         }
     }
 
+    // Up to Android 14, and from 15 on
+    @Test
+    @Config(sdk = {34, 36})
+    public void escapeOnAKeyboardIsAsBack() {
+        screen.isUsedWithAKeyboard();
+        try (ActivityScenario<MyTimeMainActivity> scenario = launch(1)) {
+            open(day).escape();
+            assertNull(daySheet(screen));
+
+            final DaySheetOnScreen sheet = open(day);
+            sheet.endOfEscape();
+            assertNotNull(daySheet(screen));
+            sheet.tapIcon("Delete 9:00 AM");
+            sheet.escape();
+            assertEquals("Discard the changes?", screen.latestMessage().title().text());
+            screen.latestMessage().button("Keep editing").click();
+            assertTrue(sheet.has("Save"));
+        }
+    }
+
     @Test
     public void cancelClosesItWithoutTheChanges() {
         try (ActivityScenario<MyTimeMainActivity> scenario = launch(1)) {
@@ -798,6 +818,17 @@ public class MyTimeMainActivityDaySheetTest {
             sheet.icon("Delete 6:00 AM").press("Enter");
             assertEquals("In, 6:00 AM", sheet.times().get(0));
             assertEquals("Nothing to save", sheet.statusNode().contentDescription());
+        }
+    }
+
+    // What the day would be comes in under the list then, and takes the room
+    @Test
+    @Config(sdk = 36, qualifiers = "w740dp-h360dp-land")
+    public void aTimeThatIsDeletedStaysInView() {
+        try (ActivityScenario<MyTimeMainActivity> scenario = launch(1)) {
+            final DaySheetOnScreen sheet = open(day);
+            sheet.tapIcon("Delete 1:00 PM");
+            assertFalse(sheet.icon("Keep 1:00 PM").isPartlyHidden());
         }
     }
 

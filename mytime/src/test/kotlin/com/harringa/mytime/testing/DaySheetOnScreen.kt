@@ -1,6 +1,8 @@
 package com.harringa.mytime.testing
 
 import android.app.Dialog
+import android.os.SystemClock
+import android.view.KeyEvent
 import androidx.activity.ComponentDialog
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasClickAction
@@ -97,6 +99,24 @@ class DaySheetOnScreen internal constructor(private val screen: Screen, private 
         screen.settle()
         letADoubleTapPass()
         screen.settle()
+    }
+
+    /** Presses Escape on a keyboard. */
+    fun escape() {
+        escape(KeyEvent.ACTION_DOWN, 0)
+        endOfEscape()
+    }
+
+    /** What is left of a press of Escape, held a while, that has closed what was over it. */
+    fun endOfEscape() {
+        escape(KeyEvent.ACTION_DOWN, 1)
+        escape(KeyEvent.ACTION_UP, 0)
+        screen.settle()
+    }
+
+    private fun escape(action: Int, repeat: Int) {
+        val now = SystemClock.uptimeMillis()
+        checkNotNull(dialog).dispatchKeyEvent(KeyEvent(now, now, action, KeyEvent.KEYCODE_ESCAPE, repeat))
     }
 
     /** What the time picker over it would set is [hour]:[minute]. */

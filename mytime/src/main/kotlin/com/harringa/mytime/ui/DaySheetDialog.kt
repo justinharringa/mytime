@@ -71,6 +71,11 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -239,7 +244,8 @@ internal fun DaySheetDialog(
         // after a tap, which is for a second one beside it. Back is no such tap.
         properties = ModalBottomSheetProperties(shouldDismissOnBackPress = false),
     ) {
-        BackHandler { if (canClose) close() else actions.askToDiscard() }
+        val closeOrAsk = { if (canClose) close() else actions.askToDiscard() }
+        BackHandler(onBack = closeOrAsk)
         SheetContent(
             sheet,
             checkIns,
@@ -252,7 +258,7 @@ internal fun DaySheetDialog(
             canCancel = !isClosing && (enabled || !isSaving),
             canClose,
             actions,
-            onHandle = { if (canClose) close() else actions.askToDiscard() },
+            closeOrAsk,
             onCancel = close,
         )
     }
@@ -309,7 +315,7 @@ private fun ColumnScope.SheetContent(
     canCancel: Boolean,
     canClose: Boolean,
     actions: DaySheetActions,
-    onHandle: () -> Unit,
+    closeOrAsk: () -> Unit,
     onCancel: () -> Unit,
 ) {
     val density = LocalDensity.current
@@ -358,7 +364,8 @@ private fun ColumnScope.SheetContent(
             .then(clicks.seesTouches)
             .askingWhenPulledDown(!canClose, actions::askToDiscard)
             // The one that opened the sheet
-            .ignoringClickKeysHeldFromBefore(),
+            .ignoringClickKeysHeldFromBefore()
+            .onEscape(closeOrAsk),
     ) {
         Handle(
             if (isTight) 24.dp else 40.dp,
@@ -368,7 +375,7 @@ private fun ColumnScope.SheetContent(
             } else {
                 Modifier
             },
-            onClick = { if (!clicks.isSecondOn(HANDLE)) onHandle() },
+            onClick = { if (!clicks.isSecondOn(HANDLE)) closeOrAsk() },
         )
         if (!isTiny) {
             title()
@@ -644,7 +651,17 @@ private class ShownRow {
     val focus = FocusRequester()
 }
 
-// Brings the row into view that the user has just changed, added or changed back. Not when [checkIns] are
+// From Android 15 on, Escape is no Back for a dialog any more, and Material's sheet does nothing with it. When it
+// goes down: what is over the sheet may have closed with that, and leave the rest of the press to the sheet.
+private fun Modifier.onEscape(action: () -> Unit) = onKeyEvent {
+    val isEscape = it.key == Key.Escape
+    if (isEscape && it.type == KeyEventType.KeyDown && it.nativeKeyEvent.repeatCount == 0) {
+        action()
+    }
+    isEscape
+}
+
+// Brings the row into view that the user has just changed, added, deleted or changed back. Not when [checkIns] are
 // others: that is a save, an undo or an import. The keys go to a new one, as it can push the button out of view
 // that they were on.
 @Composable
@@ -654,9 +671,9 @@ private fun LazyListState.showsWhatHasChanged(rows: List<DaySheet.Row>, before: 
     val shown = remember { mutableListOf(checkIns to rows) }
     LaunchedEffect(rows) {
         val (checkInsBefore, rowsBefore) = shown.single()
-        val earlier = rowsBefore.associate { it.id to it.moment }
+        val earlier = rowsBefore.associate { it.id to (it.moment to it.isDeleted) }
         shown[0] = checkIns to rows
-        val changed = rows.indexOfFirst { earlier[it.id] != it.moment }
+        val changed = rows.indexOfFirst { earlier[it.id] != it.moment to it.isDeleted }
         if (checkIns !== checkInsBefore || changed < 0) {
             return@LaunchedEffect
         }
