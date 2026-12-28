@@ -37,6 +37,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipe
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.TextLayoutResult
@@ -350,6 +351,12 @@ class Node internal constructor(
     /** A tap at this place in it, in pixels from its top left corner. */
     fun clickAt(x: Float, y: Float) {
         interaction.performTouchInput { click(Offset(x, y)) }
+        screen.settle()
+    }
+
+    /** A finger that goes down at this place in it, moves down by so many pixels, and lifts. */
+    fun dragDownFrom(x: Float, y: Float, pixels: Float) {
+        interaction.performTouchInput { swipe(Offset(x, y), Offset(x, y + pixels)) }
         screen.settle()
     }
 

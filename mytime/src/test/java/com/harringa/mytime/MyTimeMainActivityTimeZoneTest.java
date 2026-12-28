@@ -176,6 +176,13 @@ public class MyTimeMainActivityTimeZoneTest {
             assertNull(TimePickerDialogKt.timePicker(screen));
             assertNull(screen.latestMessage());
 
+            // The list still scrolls by it
+            final int scrolled = list.scrolledBy();
+            list.dragDownFrom(100, height / 2f, 200);
+            assertTrue(list.scrolledBy() < scrolled);
+            assertNull(TimePickerDialogKt.timePicker(screen));
+
+            list.scrollToRow(5, 0);
             list.clickAt(100, height + 5);
             assertTrue(TimePickerDialogKt.timePicker(screen).isShowing());
         }
@@ -213,6 +220,24 @@ public class MyTimeMainActivityTimeZoneTest {
                 assertEquals(key, rowHeight, chosen.bounds()[3] - chosen.bounds()[1]);
                 assertTrue(key, chosen.bounds()[1] >= onTop().bounds()[3]);
             }
+        }
+    }
+
+    // The first day of a zone holds the name itself, and is under the one on top once it is scrolled that far
+    @Test
+    public void theKeysDoNotStayOnTheFirstDayOnceTheNameIsAllThatIsThere() {
+        saveDays(last, 30, LOS_ANGELES);
+        screen.isUsedWithAKeyboard();
+        try (ActivityScenario<MyTimeMainActivity> scenario = launch(1)) {
+            final Node list = screen.tagged(TestTags.CHECK_IN_LIST);
+            final int rowHeight = screen.allTagged(TestTags.DAY).get(0).height();
+            final int height = screen.tagged(TestTags.ZONE).height();
+            list.focus();
+            assertEquals(List.of(listed(last)), screen.chosenDays());
+
+            list.scrollDownBy(rowHeight + height / 2);
+
+            assertEquals(List.of(listed(last.minusDays(2))), screen.chosenDays());
         }
     }
 

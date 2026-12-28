@@ -199,7 +199,7 @@ internal fun LazyListState.rowForKeys(
 ): Int {
     // Not one of which there is only the heading, or that is all under the one on top
     val inView = layoutInfo.visibleItemsInfo.filter {
-        it.offset + it.size > layoutInfo.viewportStartOffset + covered(it.index) &&
+        it.offset + it.size > layoutInfo.viewportStartOffset + covered(it.index) + heading(it.index) &&
             it.offset + heading(it.index) < layoutInfo.viewportEndOffset
     }
     if (inView.any { it.index == chosen }) {

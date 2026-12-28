@@ -63,7 +63,7 @@ class NextCheckIn private constructor(
          * @param total the day's total, or null if there is none
          * @param isMissingATime whether the day is over and would have a check-in without a pair
          * @param totalNow the day's total without it, if the day has one and either would lose it or
-         * has later check-ins. Each of those that was in would be out, and the other way round, so
+         * has later check-ins, also where those are of the next day with it. Each of those that was in would be out, and the other way round, so
          * the total can be far from the one it was.
          * @param leaves how things would be, if it turns that around: today has later check-ins that
          * have been, and who is checked in by the last of them would be checked out, or the other
@@ -71,6 +71,8 @@ class NextCheckIn private constructor(
          * 9:00 AM, makes that one a check-out. Also yesterday, for who may still be checked in since.
          * @param isOver whether the day is before today, and the time changes nothing about today: the
          * user is not checked in on that day any more, and has not checked out of it today
+         * @param takesFromAnotherDay whether there is another day before today that has less by it, or
+         * is gone: a check-in that comes after a flight counts for the day before it then
          * @param isAnotherDay whether [day] is not the one that the time counts for, but one that would
          * be missing a time by it: its first check-in was the check-out of a flight until then
          */
@@ -82,6 +84,7 @@ class NextCheckIn private constructor(
             val totalNow: Duration?,
             val leaves: Line?,
             val isOver: Boolean,
+            val takesFromAnotherDay: Boolean,
             val isAnotherDay: Boolean = false,
         ) : Line {
 
@@ -91,7 +94,7 @@ class NextCheckIn private constructor(
              * as well, and for yesterday it most likely is.
              */
             val needsALook: Boolean
-                get() = isAnotherDay || leaves != null && !isOver || totalNow != null && (isMissingATime || (total ?: Duration.ZERO) < totalNow)
+                get() = isAnotherDay || takesFromAnotherDay || leaves != null && !isOver || totalNow != null && (isMissingATime || (total ?: Duration.ZERO) < totalNow)
         }
 
         data class CheckedInSince(val moment: ZonedDateTime) : Line
@@ -263,9 +266,15 @@ class NextCheckIn private constructor(
             val turnsAround = (openNow == null) != (openThen == null)
             val leaves = with.list.latestAt(minute)?.takeIf { it.isAfter(moment) && (turnsAround || mayStillBeCheckedIn) }
                 ?.let { if (isOut) Line.CheckedOutAt(it) else Line.CheckedInSince(it) }
-            val anotherDay = with.list.dates.firstOrNull {
-                it != with.day && it != openThen && it < minute.toLocalDate() &&
-                    !with.list.on(it).size.isEven() && on(it).size.isEven()
+            val isBeforeOthers = (before + day).any { it.isAfter(moment) }
+            val otherDays = dates.union(with.list.dates).filter { it != with.day && it < minute.toLocalDate() }
+            val anotherDay = otherDays.firstOrNull {
+                it != openThen && !with.list.on(it).size.isEven() && on(it).size.isEven()
+            }
+            // With nothing after it on its own day, it has the check-out that it was missing
+            val takesFromAnotherDay = before.any { it.isAfter(moment) } && otherDays.any { it !in with.list.dates } || otherDays.any {
+                val then = with.list.on(it)
+                then.size.isEven() && on(it).size.isEven() && totalOfAll(then) < totalOfAll(on(it))
             }
             if (leaves == null && anotherDay != null) {
                 return Line.WouldBe(
@@ -276,6 +285,7 @@ class NextCheckIn private constructor(
                     totalNow = on(anotherDay).takeIf { it.isNotEmpty() }?.let { TimeCalculator.totalTime(it) },
                     leaves = null,
                     isOver = true,
+                    takesFromAnotherDay = true,
                     isAnotherDay = true,
                 )
             }
@@ -284,9 +294,10 @@ class NextCheckIn private constructor(
                 with.day,
                 total = total.takeUnless { isMissingATime || it.isZero },
                 isMissingATime,
-                totalNow = totalNow?.takeIf { day.last().isAfter(moment) || isMissingATime },
+                totalNow = totalNow?.takeIf { isBeforeOthers || isMissingATime },
                 leaves,
                 isOver = isOver && !turnsAround,
+                takesFromAnotherDay,
             )
         }
 
@@ -294,6 +305,8 @@ class NextCheckIn private constructor(
         private fun CheckInList.latestAt(minute: ZonedDateTime): ZonedDateTime? =
             (-2L..2L).flatMap { on(minute.toLocalDate().plusDays(it)) }
                 .filterNot { it.isAfter(minute) }.maxByOrNull { it.toInstant() }
+
+        private fun totalOfAll(day: List<ZonedDateTime>) = if (day.isEmpty()) Duration.ZERO else TimeCalculator.totalTime(day)
 
         private fun total(day: List<ZonedDateTime>, now: ZonedDateTime, isOpen: Boolean): Duration =
             if (isOpen && !day.size.isEven()) totalUntil(now.toInstant(), day) else TimeCalculator.totalTime(day, now.toInstant())

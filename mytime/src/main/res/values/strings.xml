@@ -34,7 +34,8 @@
     <!-- What a tap on the first two does, which TalkBack reads after "Double-tap to" -->
     <string name="changeTimeAction">change the time</string>
     <string name="changeDayAction">change the day</string>
-    <!-- The line above them, which says how things are. %1$s is a time: 5:22 PM -->
+    <!-- The line above them, which says how things are. %1$s is a time: 5:22 PM,
+         or Tue, Jan 6, 11:00 AM PT after a flight -->
     <string name="notCheckedInToday">Not checked in today</string>
     <string name="checkedInSince">Checked in since %1$s</string>
     <string name="checkedOutAt">Checked out at %1$s</string>

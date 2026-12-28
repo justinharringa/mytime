@@ -165,7 +165,9 @@ class CheckInList @JvmOverloads constructor(
      * more. Null if the phone's clock, in [phone], shows the same.
      */
     fun zoneOf(day: LocalDate, phone: ZoneId): ZoneId? =
-        ofDay(day).lastOrNull { it.dateTime.toLocalDate() == day }?.moment?.takeUnless { it.isOnTheClockOf(phone) }?.zone
+        // A check-out after a flight is with the day before
+        (-2L..2L).flatMap { ofDay(day.plusDays(it)) }.filter { it.dateTime.toLocalDate() == day }
+            .maxByOrNull { it.moment.toInstant() }?.moment?.takeUnless { it.isOnTheClockOf(phone) }?.zone
 }
 
 /**

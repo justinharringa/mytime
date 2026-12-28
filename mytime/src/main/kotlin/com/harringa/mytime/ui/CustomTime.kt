@@ -49,6 +49,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import com.harringa.mytime.R
 import com.harringa.mytime.view.fullDate
+import com.harringa.mytime.view.isOnTheClockOf
 import com.harringa.mytime.view.shortDate
 import java.time.LocalDate
 import java.time.LocalTime
@@ -112,7 +113,7 @@ class CustomTime private constructor(
             typed = false,
         )
 
-    /** The day and the zone to name, for a time that the phone's clock does not show then, or null. */
+    /** The day to name, for a time that is one of there and stays on it, or null. */
     internal val elsewhere: ZonedDateTime? = openedWith.zone?.let(openedWith.picked::atZone)
 
     /** Whether the user would rather type the time than set it on the dial. */
@@ -289,7 +290,8 @@ internal val FullScreenWindow = DialogProperties(
 @Composable
 private fun TitleWithTheDay(day: LocalDate, elsewhere: ZonedDateTime?) {
     val resources = LocalResources.current
-    val zone = elsewhere?.let(phoneClock()::zoneInFull)
+    // The phone may have come back there
+    val zone = elsewhere?.takeUnless { it.isOnTheClockOf(ZoneId.systemDefault()) }?.let(phoneClock()::zoneInFull)
     @Composable
     fun withTheZone(day: String) = if (zone == null) day else stringResource(R.string.dayAndTime, day, zone)
     val inFull = stringResource(R.string.checkInOnDay, withTheZone(day.fullDate(resources)))

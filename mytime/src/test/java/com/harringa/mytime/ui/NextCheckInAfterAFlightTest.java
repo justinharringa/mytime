@@ -167,6 +167,36 @@ public class NextCheckInAfterAFlightTest {
         assertFalse(line.getNeedsALook());
     }
 
+    // The check-out after the flight is then the check-in of the next day, and that one's check-out
+    @Test
+    public void anEarlierCheckOutOfTheDayOfTheFlightHasBothTotals() {
+        final ZoneId london = ZoneId.of("Europe/London");
+        save("2026-01-06T09:00", LOS_ANGELES);
+        save("2026-01-07T08:00", london);
+        save("2026-01-07T13:00", london);
+        final Line.WouldBe line = set("2026-01-07T06:00", london, "2026-01-08T12:00", london);
+        assertEquals(LocalDate.of(2026, 1, 6), line.getDay());
+        assertEquals(Duration.ofHours(13), line.getTotal());
+        assertEquals(Duration.ofHours(15), line.getTotalNow());
+        assertTrue(line.getNeedsALook());
+    }
+
+    @Test
+    public void aTimeThatTakesTheNextDaysOnlyCheckInHasASignButNotOneThatWasMissing() {
+        final ZoneId london = ZoneId.of("Europe/London");
+        save("2026-01-06T09:00", LOS_ANGELES);
+        save("2026-01-06T17:00", LOS_ANGELES);
+        save("2026-01-07T08:00", london);
+        final Line.WouldBe lunch = set("2026-01-06T12:00", LOS_ANGELES, "2026-01-08T12:00", london);
+        assertEquals(Duration.ofHours(10), lunch.getTotal());
+        assertTrue(lunch.getNeedsALook());
+
+        // In at the airport, for the check-out after the flight
+        final Line.WouldBe airport = set("2026-01-06T18:00", LOS_ANGELES, "2026-01-08T12:00", london);
+        assertEquals(Duration.ofHours(8 + 6), airport.getTotal());
+        assertFalse(airport.getNeedsALook());
+    }
+
     // The user forgot to check in again before the flight, and is checked in on that day by it
     @Test
     public void aTimeThatTheDayOfTheFlightIsOpenWithIsNotMissingOne() {
@@ -226,6 +256,13 @@ public class NextCheckInAfterAFlightTest {
                 }
                 assertEquals(told, total, line.getTotal());
             }
+            // No day that is over has less by it, or is gone with others after the time, without a sign
+            for (LocalDate over : before.getDates()) {
+                if (over.isBefore(now.toLocalDate()) && !over.equals(open) && before.ofDay(over).size() % 2 == 0
+                        && (after.ofDay(over).size() % 2 == 1 || total(after.ofDay(over)).compareTo(total(before.ofDay(over))) < 0)) {
+                    assertTrue(over + " of " + told, line.getNeedsALook());
+                }
+            }
             // A later check-in turns around whether the user is checked in
             final boolean isLast = saved.stream().allMatch(checkIn -> !checkIn.getMoment().isAfter(moment));
             if (!isLast && (before.openDay(now) == null) != (open == null)) {
@@ -278,6 +315,16 @@ public class NextCheckInAfterAFlightTest {
         save("2026-01-07T16:00", TOKYO);
         assertEquals(LOS_ANGELES, list().zoneOf(LocalDate.of(2026, 1, 6), TOKYO));
         assertNull(list().zoneOf(LocalDate.of(2026, 1, 6), LOS_ANGELES));
+        // And one on the day of landing is where that was, though the list has it with the day before
+        assertEquals(TOKYO, list().zoneOf(LocalDate.of(2026, 1, 7), LOS_ANGELES));
+    }
+
+    private static Duration total(List<ListedCheckIn> day) {
+        Duration total = Duration.ZERO;
+        for (int i = 0; i < day.size(); i += 2) {
+            total = total.plus(Duration.between(day.get(i).getMoment(), day.get(i + 1).getMoment()));
+        }
+        return total;
     }
 
     private ZonedDateTime save(String dateTime, ZoneId zone) {
