@@ -133,8 +133,7 @@ public class MyTimeMainActivityDaySheetTest {
             assertEquals("Not saved yet. " + inShort(day) + " would go from 7h 00m to 8h 10m.", sheet.status());
             assertDay(LocalTime.of(9, 0), LocalTime.of(12, 0), LocalTime.of(13, 0), LocalTime.of(17, 0));
 
-            sheet.tap("Save");
-            waitUntil("the save", () -> sheet.has("Undo"));
+            saveIn(sheet);
             assertEquals(inShort(day) + " is saved", sheet.status());
             assertEquals(List.of("In, 9:00 AM", "Out, 3:00 PM", "In, 3:20 PM", "Out, 5:30 PM"), sheet.times());
             assertEquals(inFull(day) + ". Total 8 hours 10 minutes", sheet.title());
