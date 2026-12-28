@@ -9,8 +9,9 @@ import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 
 /**
- * A check-in as the list shows it: the [moment] it is for, on the phone's clock, and the [id] of
- * the row it is saved in. The row is what tells two check-ins at the same time apart.
+ * A check-in as the list shows it: the [moment] it is for, on the clock where it was made, or on the
+ * phone's if that is not known, and the [id] of the row it is saved in. The row is what tells two
+ * check-ins at the same time apart.
  */
 data class ListedCheckIn(val id: Long, val moment: ZonedDateTime) {
 

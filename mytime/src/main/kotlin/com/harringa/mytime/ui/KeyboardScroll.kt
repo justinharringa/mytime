@@ -69,6 +69,8 @@ internal fun Modifier.scrolledByKeys(
  *
  * @param chosen the row the keys act on: see [rowForKeys]
  * @param choose called with the row that is chosen from now on
+ * @param covered how many pixels at the top of what is in view are not seen, when that row is the
+ * first under them: a heading stays there
  * @param press the same one for as long as the list is there
  */
 internal fun Modifier.rowsChosenByKeys(
@@ -76,6 +78,7 @@ internal fun Modifier.rowsChosenByKeys(
     step: Float,
     chosen: () -> Int,
     choose: (Int) -> Unit,
+    covered: (row: Int) -> Int,
     press: KeyPress,
     onClick: (Int) -> Unit,
     onLongPress: (Int) -> Unit,
@@ -106,13 +109,13 @@ internal fun Modifier.rowsChosenByKeys(
     when (event.key) {
         Key.DirectionDown, Key.DirectionUp -> {
             val direction = if (event.key == Key.DirectionDown) 1 else -1
-            val hidden = state.hiddenOf(row, direction)
+            val hidden = state.hiddenOf(row, direction, covered(row))
             val next = row + direction
             when {
                 // The rest of this row first
                 hidden > 0 -> state.dispatchRawDelta(direction * minOf(step, hidden.toFloat()))
                 next in 0 until rows -> {
-                    state.bringIntoView(next, direction)
+                    state.bringIntoView(next, direction, covered(next))
                     choose(next)
                 }
                 else -> return@onPreviewKeyEvent false
@@ -125,9 +128,9 @@ internal fun Modifier.rowsChosenByKeys(
             val end = if (direction > 0) rows - 1 else 0
             when {
                 canScroll -> {
-                    val page = state.layoutInfo.viewportSize.height - step
+                    val page = state.layoutInfo.viewportSize.height - covered(row) - step
                     state.dispatchRawDelta(direction * page.coerceAtLeast(step))
-                    choose(state.rowAfterAPage(row))
+                    choose(state.rowAfterAPage(row, covered))
                 }
                 row != end -> choose(end)
                 else -> return@onPreviewKeyEvent false
@@ -186,49 +189,59 @@ private val Key.isAClickKey: Boolean
 /**
  * The row that keys act on, and that shows it: [chosen] while any of it is in view. A list that
  * a finger has scrolled since may show none of it, and the row is then the first that is in
- * view from its top on.
+ * view from its top on, under what is [covered]. The top of a row can be a [heading], which is not
+ * what the keys act on.
  */
-internal fun LazyListState.rowForKeys(chosen: Int): Int {
-    val inView = layoutInfo.visibleItemsInfo
+internal fun LazyListState.rowForKeys(
+    chosen: Int,
+    covered: (row: Int) -> Int,
+    heading: (row: Int) -> Int = { 0 },
+): Int {
+    // Not one of which there is only the heading, or that is all under the one on top
+    val inView = layoutInfo.visibleItemsInfo.filter {
+        it.offset + it.size > layoutInfo.viewportStartOffset + covered(it.index) + heading(it.index) &&
+            it.offset + heading(it.index) < layoutInfo.viewportEndOffset
+    }
     if (inView.any { it.index == chosen }) {
         return chosen
     }
-    val fromItsTop = inView.firstOrNull { it.offset >= layoutInfo.viewportStartOffset }
+    val fromItsTop = inView.firstOrNull { it.offset >= layoutInfo.viewportStartOffset + covered(it.index) }
     // A list without rows has no such row, and nothing asks it for one
     return (fromItsTop ?: inView.firstOrNull())?.index ?: 0
 }
 
 // The chosen row if all of it is still in view, or else the first that is. If none fits, as
 // rowForKeys has it.
-private fun LazyListState.rowAfterAPage(chosen: Int): Int {
+private fun LazyListState.rowAfterAPage(chosen: Int, covered: (row: Int) -> Int): Int {
     val whole = layoutInfo.visibleItemsInfo.filter {
-        it.offset >= layoutInfo.viewportStartOffset && it.offset + it.size <= layoutInfo.viewportEndOffset
+        it.offset >= layoutInfo.viewportStartOffset + covered(it.index) &&
+            it.offset + it.size <= layoutInfo.viewportEndOffset
     }
-    return if (whole.any { it.index == chosen }) chosen else whole.firstOrNull()?.index ?: rowForKeys(chosen)
+    return if (whole.any { it.index == chosen }) chosen else whole.firstOrNull()?.index ?: rowForKeys(chosen, covered)
 }
 
 // The one that the list knows the row by
 private fun LazyListState.keyOf(row: Int): Any? = layoutInfo.visibleItemsInfo.firstOrNull { it.index == row }?.key
 
 // How many pixels of the row are out of view at the end that [direction] goes to
-private fun LazyListState.hiddenOf(row: Int, direction: Int): Int {
+private fun LazyListState.hiddenOf(row: Int, direction: Int, covered: Int): Int {
     val item = layoutInfo.visibleItemsInfo.firstOrNull { it.index == row } ?: return 0
     return if (direction > 0) {
         item.offset + item.size - layoutInfo.viewportEndOffset
     } else {
-        layoutInfo.viewportStartOffset - item.offset
+        layoutInfo.viewportStartOffset + covered - item.offset
     }
 }
 
 // Scrolls no further than it takes to show the row. If not all of it fits, the end of it that
 // comes first on the way there: the arrow keys bring up the rest.
-private fun LazyListState.bringIntoView(row: Int, direction: Int) {
+private fun LazyListState.bringIntoView(row: Int, direction: Int, covered: Int) {
     if (layoutInfo.visibleItemsInfo.none { it.index == row }) {
         // It begins right where the view ends: a pixel of it tells how high it is
         dispatchRawDelta(direction.toFloat())
     }
     val item = layoutInfo.visibleItemsInfo.firstOrNull { it.index == row } ?: return
-    val above = layoutInfo.viewportStartOffset - item.offset
+    val above = layoutInfo.viewportStartOffset + covered - item.offset
     val below = item.offset + item.size - layoutInfo.viewportEndOffset
     if (direction > 0 && below > 0) {
         dispatchRawDelta(minOf(below, -above).toFloat())

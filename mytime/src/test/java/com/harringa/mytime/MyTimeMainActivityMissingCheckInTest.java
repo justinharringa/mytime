@@ -112,17 +112,21 @@ public class MyTimeMainActivityMissingCheckInTest {
         }
     }
 
-    // The user was in Tokyo that day and is not now. The list shows both times on the phone's clock, and
-    // that is where the picker takes it too; what is saved with it is where that day was.
+    // The user was in Tokyo that day and is not now. The list shows the day as it was there, and a time
+    // that is added is one of there too: the picker says so.
     @Test
     public void theTimeThatWasMissingHasTheTimeZoneOfItsDayAndACheckInForNowThatOfThePhone() {
         final LocalDate inTokyo = missing.minusDays(1);
-        final Instant nine = inTokyo.atTime(9, 0).atZone(ZoneId.systemDefault()).toInstant();
+        final Instant nine = inTokyo.atTime(9, 0).atZone(ZoneId.of("Asia/Tokyo")).toInstant();
         assertEquals(1, provider.saveCheckIns(List.of(new CheckIn(nine, "Asia/Tokyo"))));
         try (ActivityScenario<MyTimeMainActivity> scenario = launch(2)) {
             final TimePickerDialog picker = tap(inTokyo);
+            final List<Node> titles = titles(inShort(inTokyo) + ", Japan Time");
+            assertEquals(1, titles.size());
+            assertEquals("Check-in on " + inFull(inTokyo) + ", Japan Time", titles.get(0).contentDescription());
             picker.set(17, 30);
             picker.ok();
+            assertEquals(inShort(inTokyo) + ", 5:30 PM Japan Time", screen.tagged(TestTags.CHECK_IN_WHEN).text());
             checkIn(3);
             waitUntil("the total", () -> "8h 30m".equals(total(inTokyo)));
             waitUntil("the button", screen::isReadyForTheNext);
@@ -623,6 +627,8 @@ public class MyTimeMainActivityMissingCheckInTest {
     }
 
     private void checkIn(int saved) {
+        // It does nothing until the list has been read again, after a rotation or another time
+        waitUntil("the button to be enabled", () -> screen.isReadyForTheNext());
         screen.checkInButton().click();
         waitUntil("the check-in to be saved", () -> provider.getAll().size() == saved);
         waitUntil("the button", () -> screen.isReadyForTheNext());

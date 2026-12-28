@@ -12,8 +12,10 @@ import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ScaffoldDefaults
@@ -44,14 +46,19 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.window.DialogProperties
 import com.harringa.mytime.R
 import com.harringa.mytime.view.fullDate
+import com.harringa.mytime.view.isOnTheClockOf
 import com.harringa.mytime.view.shortDate
 import java.time.LocalDate
 import java.time.LocalTime
+import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.util.UUID
 
@@ -97,9 +104,9 @@ class CustomTime private constructor(
             typed = false,
         )
 
-    /** Opens at [now] for a check-in on [day], with the time that it is. */
-    constructor(day: LocalDate, now: ZonedDateTime, is24Hour: Boolean) :
-        this(CheckInTime.onDay(day, now), day, now, is24Hour)
+    /** Opens at [now] for a check-in on [day], with the time that it is, to be one in [zone]. */
+    constructor(day: LocalDate, zone: ZoneId?, now: ZonedDateTime, is24Hour: Boolean) :
+        this(CheckInTime.onDay(day, now, zone), day, now, is24Hour)
 
     private constructor(shown: CheckInTime.Custom, isFor: LocalDate, now: ZonedDateTime, is24Hour: Boolean) :
         this(
@@ -110,6 +117,12 @@ class CustomTime private constructor(
             state = stateOf(shown, now, is24Hour),
             typed = false,
         )
+
+    /**
+     * The day to name, for a time that is one of there, or null. It stays on that day, unless it was just
+     * being saved when this opened: see [picked].
+     */
+    internal val elsewhere: ZonedDateTime? = openedWith.zone?.let(openedWith.picked::atZone)
 
     /** Whether the user would rather type the time than set it on the dial. */
     internal var typed by mutableStateOf(typed)
@@ -227,7 +240,13 @@ internal fun CustomTimeDialog(custom: CustomTime, onPick: () -> Unit, onClose: (
             .inTheRoomAboveTheKeyboard(scrolls = mode == TimePickerDisplayMode.Input),
         properties = FullScreenWindow,
         title = {
-            if (custom.isFor == null) TimePickerDialogDefaults.Title(mode) else TitleWithTheDay(custom.isFor)
+            val day = custom.isFor ?: custom.elsewhere?.toLocalDate()
+            if (day == null) {
+                TimePickerDialogDefaults.Title(mode)
+            } else {
+                val isBesideTheDial = mode == TimePickerDisplayMode.Picker && dial == TimePickerLayoutType.Horizontal
+                TitleWithTheDay(day, custom.elsewhere, if (isBesideTheDial) RoomBesideTheDial else Dp.Unspecified)
+            }
         },
         modeToggleButton = {
             if (dial != null) {
@@ -278,17 +297,32 @@ internal val FullScreenWindow = DialogProperties(
     decorFitsSystemWindows = false,
 )
 
-// For a day that the user has tapped in the list, which the dialog may cover. Only the day, to
-// fit on one line with large text too: the dial takes nearly all the room there is. Otherwise as
-// Material's own title is.
+// For a day that the user has tapped in the list, which the dialog may cover. Only the day,
+// and the zone where the time is in another one than the phone. On one line with large text too, as
+// the dial takes nearly all the room there is: a zone with a long name is then written smaller, but
+// not smaller than without large text. Otherwise as Material's own title is.
 @Composable
-private fun TitleWithTheDay(day: LocalDate) {
+private fun TitleWithTheDay(day: LocalDate, elsewhere: ZonedDateTime?, maxWidth: Dp) {
     val resources = LocalResources.current
-    val inFull = stringResource(R.string.checkInOnDay, day.fullDate(resources))
+    // The phone may have come back there
+    val zone = elsewhere?.takeUnless { it.isOnTheClockOf(ZoneId.systemDefault()) }?.let(phoneClock()::zoneInFull)
+    @Composable
+    fun withTheZone(day: String) = if (zone == null) day else stringResource(R.string.dayAndTime, day, zone)
+    val inFull = stringResource(R.string.checkInOnDay, withTheZone(day.fullDate(resources)))
+    // The space between the letters gets smaller with them
+    val style = MaterialTheme.typography.labelMedium.let {
+        it.copy(letterSpacing = (it.letterSpacing.value / it.fontSize.value).em)
+    }
     Text(
-        day.shortDate(resources, LocalDate.now()),
-        Modifier.padding(bottom = 20.dp).semantics { contentDescription = inFull },
-        style = MaterialTheme.typography.labelMedium,
+        withTheZone(day.shortDate(resources, LocalDate.now())),
+        Modifier.padding(bottom = 20.dp).widthIn(max = maxWidth).semantics { contentDescription = inFull },
+        autoSize = TextAutoSize.StepBased(
+            minFontSize = with(LocalDensity.current) { style.fontSize.value.dp.toSp() },
+            maxFontSize = style.fontSize,
+        ),
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        style = style,
     )
 }
 
@@ -333,6 +367,10 @@ internal fun DpSize.isLowButWide(): Boolean =
 // What Material's picker and the dialog around it take: the dial under the time, or beside it
 private val DialUnderTheTime = DpSize(304.dp, 560.dp)
 private val DialBesideTheTime = DpSize(556.dp, TimePickerDialogDefaults.MinHeightForTimePicker)
+
+// Where the dial is beside the time, it goes up as far as the title. Material has the time 216 dp wide
+// there, and 36 dp between the two.
+private val RoomBesideTheDial = 240.dp
 
 /** How the dial fits into [room], or null if it does not and the time has to be typed. */
 private fun dialFor(room: DpSize): TimePickerLayoutType? = when {

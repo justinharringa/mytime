@@ -5,6 +5,8 @@ import static org.junit.Assert.assertEquals;
 import org.junit.rules.ExternalResource;
 import org.robolectric.util.ReflectionHelpers;
 
+import androidx.test.core.app.ApplicationProvider;
+
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -59,10 +61,12 @@ public class TimeZoneRule extends ExternalResource {
 
     /**
      * Sets the clock forward from {@link #moveToWhereItIs}, over midnight if it comes to that. What
-     * is already saved goes forward with it, unless {@link Databases#makeOlder} puts it back.
+     * is already saved goes forward with it, unless {@link Databases#makeOlder} puts it back. The user
+     * has not travelled, so it is no longer known to be from another time zone.
      * By 6 hours at most: no zone is more than 18 ahead, and that one can be 12 already.
      */
     public void letPassOnTheClock(Duration time) {
+        Databases.forgetTheZones(ApplicationProvider.getApplicationContext());
         setOffset(Math.toIntExact(TimeZone.getDefault().getRawOffset() / 1_000 + time.getSeconds()));
     }
 

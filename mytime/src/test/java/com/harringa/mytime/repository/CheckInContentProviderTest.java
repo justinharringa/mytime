@@ -658,119 +658,16 @@ public class CheckInContentProviderTest {
                 zonesOf(inTheOrderTheyWereSaved));
     }
 
-    // At home again, the user adds what is missing on a day abroad
+    // At home again, the user adds what is missing on a day abroad. The screen has asked for a time of
+    // there, and that is what is saved, whatever the phone's zone is by now.
     @Test
-    public void aTimeAddedToAnEarlierDayHasTheZoneOfTheOneItBelongsWith() {
-        // Not in the order they were made in, as after an import
-        assertEquals(3, provider.saveCheckIns(List.of(
-                new CheckIn(moment(NINE_AM.withHour(17)), "Europe/London"),
-                new CheckIn(moment(NINE_AM), "Europe/Athens"),
-                new CheckIn(moment(NINE_AM.withHour(12)), "Europe/Paris"))));
-
-        // Out
-        assertEquals("Europe/Athens", zoneOfOneAddedAt(NINE_AM.withHour(11)));
-        assertEquals("Europe/London", zoneOfOneAddedAt(NINE_AM.withHour(23).withMinute(59)));
-        assertEquals("Europe/London", zoneOfOneAddedAt(NINE_AM.plusDays(1).withHour(1).withMinute(0)));
-        // In
-        assertEquals("Europe/London", zoneOfOneAddedAt(NINE_AM.withHour(16)));
-        assertEquals("Europe/Athens", zoneOfOneAddedAt(NINE_AM.withHour(0).withMinute(0)));
-        // In again, with nothing after it
-        assertTrue(CheckIns.save(provider, NINE_AM.withHour(18)));
-        assertEquals("Europe/London", zoneOfOneAddedAt(NINE_AM.withHour(19)));
-        // Of the days next to it, nothing
-        assertEquals("Europe/Amsterdam", zoneOfOneAddedAt(NINE_AM.minusDays(1).withHour(22).withMinute(59)));
-        assertEquals("Europe/Amsterdam", zoneOfOneAddedAt(NINE_AM.plusDays(1).withHour(1).withMinute(0)));
-    }
-
-    // A late shift in Tokyo, from six to half past two: one day on the clock here, and two there
-    @Test
-    public void aCheckOutAfterMidnightHasTheZoneOfItsCheckIn() {
-        final ZonedDateTime in = NINE_AM.withHour(18).atZone(ZoneId.of("Asia/Tokyo"));
-        assertEquals(1, provider.saveCheckIns(List.of(new CheckIn(in.toInstant(), "Asia/Tokyo"))));
-
-        assertEquals("Asia/Tokyo", zoneOfOneAdded(in.plusMinutes(510).withZoneSameInstant(ZoneId.systemDefault()), ZonedDateTime.now()));
-        assertEquals("Asia/Tokyo", zoneOfOneAdded(in.plusHours(16).withZoneSameInstant(ZoneId.systemDefault()), ZonedDateTime.now()));
-        // Too long for one shift
-        assertEquals("Europe/Amsterdam", zoneOfOneAdded(in.plusHours(17).withZoneSameInstant(ZoneId.systemDefault()), ZonedDateTime.now()));
-    }
-
-    // Eight to ten here, then by plane, and from two to half past five there. The check-in there is the
-    // one that was forgotten.
-    @Test
-    public void aCheckInAfterAFlightOnTheSameDayHasTheZoneOfItsCheckOut() {
-        assertTrue(CheckIns.save(provider, NINE_AM.withHour(8)));
-        assertTrue(CheckIns.save(provider, NINE_AM.withHour(10)));
-        timeZone.moveTo("America/New_York");
-        final ZonedDateTime in = NINE_AM.withHour(14).atZone(ZoneId.systemDefault());
-
-        // On the same day, which is over in Amsterdam by then
-        assertEquals("America/New_York", zoneOfOneAdded(in, in.withHour(19)));
-
-        // The check-out was not forgotten
-        final ZonedDateTime out = in.plusMinutes(210);
-        assertEquals("America/New_York", provider.saveAllNew(List.of(out), out).get(0).getZone());
-        assertEquals("America/New_York", zoneOfOneAdded(in, in.plusDays(1)));
-    }
-
-    // Nine to six in Tokyo, looked at from New York: from the evening before to the early morning
-    @Test
-    public void aTimeAddedToADayFarAwayHasTheZoneOfThatDayAlsoWhereThatIsTwoDays() {
+    public void aTimeHasTheZoneOfTheClockThatItIsOn() {
         final ZoneId tokyo = ZoneId.of("Asia/Tokyo");
-        final Instant in = NINE_AM.atZone(tokyo).toInstant();
-        final Instant out = NINE_AM.withHour(18).atZone(tokyo).toInstant();
-        timeZone.moveTo("America/New_York");
-        assertEquals(1, provider.saveCheckIns(List.of(new CheckIn(in, "Asia/Tokyo"))));
+        assertEquals(1, provider.saveCheckIns(List.of(new CheckIn(NINE_AM.atZone(tokyo).toInstant(), "Asia/Tokyo"))));
 
-        final LocalDateTime outHere = LocalDateTime.ofInstant(out, ZoneId.systemDefault());
-        assertEquals(NINE_AM.toLocalDate().minusDays(1), LocalDate.ofInstant(in, ZoneId.systemDefault()));
-        assertEquals(NINE_AM.toLocalDate(), outHere.toLocalDate());
-        assertEquals("Asia/Tokyo", zoneOfOneAddedAt(outHere));
-        // The next morning there
-        assertEquals("America/New_York", zoneOfOneAddedAt(outHere.plusHours(15)));
-
-        // And the check-in to a check-out
-        provider.deleteCheckIn(provider.getAllSaved().get(0).getId());
-        assertEquals(1, provider.saveCheckIns(List.of(new CheckIn(out, "Asia/Tokyo"))));
-        assertEquals("Asia/Tokyo", zoneOfOneAddedAt(LocalDateTime.ofInstant(in, ZoneId.systemDefault())));
-    }
-
-    // That evening's flight leaves New York at half past midnight, by the clock here. The day after it is
-    // one of here, with no time of its own yet.
-    @Test
-    public void aDayAfterAFlightIsOneOfHere() {
-        final LocalDateTime outThere = NINE_AM.withHour(0).withMinute(30);
-        assertEquals(2, provider.saveCheckIns(List.of(
-                new CheckIn(moment(outThere.minusHours(9)), "America/New_York"),
-                new CheckIn(moment(outThere), "America/New_York"))));
-
-        assertEquals("Europe/Amsterdam", zoneOfOneAddedAt(NINE_AM));
-    }
-
-    // The user forgot to check out, and adds that where they have just landed
-    @Test
-    public void aTimeAddedRightAfterAFlightHasTheZoneOfItsDayIfThatIsOver() {
-        final ZoneId tokyo = ZoneId.of("Asia/Tokyo");
-        final ZoneId losAngeles = ZoneId.of("America/Los_Angeles");
-        final ZonedDateTime inTokyo = NINE_AM.atZone(tokyo);
-        final ZonedDateTime inLosAngeles = NINE_AM.plusDays(9).atZone(losAngeles);
-        assertEquals(2, provider.saveCheckIns(List.of(
-                new CheckIn(inTokyo.toInstant(), "Asia/Tokyo"),
-                new CheckIn(inLosAngeles.toInstant(), "America/Los_Angeles"))));
-
-        // East: 6 PM in Tokyo is 1 AM in Los Angeles, on the day that it still is there at 6 PM
-        final ZonedDateTime outOfTokyo = inTokyo.withHour(18).withZoneSameInstant(losAngeles);
-        final ZonedDateTime landed = outOfTokyo.withHour(18);
-        assertEquals(NINE_AM.toLocalDate(), landed.toLocalDate());
-        assertEquals("Asia/Tokyo", zoneOfOneAdded(outOfTokyo, landed));
-        // Now, and a few minutes ago
-        assertEquals("America/Los_Angeles", zoneOfOneAdded(landed, landed));
-        assertEquals("America/Los_Angeles", zoneOfOneAdded(landed.minusMinutes(5), landed));
-
-        // West: at 2 PM in Tokyo it is still the evening before in Los Angeles. A time of today is more
-        // likely one of here, until the day there is over as well.
-        final ZonedDateTime outOfLosAngeles = inLosAngeles.withHour(17).withZoneSameInstant(tokyo);
-        assertEquals("Asia/Tokyo", zoneOfOneAdded(outOfLosAngeles, outOfLosAngeles.withHour(14)));
-        assertEquals("America/Los_Angeles", zoneOfOneAdded(outOfLosAngeles, outOfLosAngeles.withHour(18)));
+        assertEquals("Asia/Tokyo", zoneOfOneAdded(NINE_AM.withHour(17).atZone(tokyo), ZonedDateTime.now()));
+        assertEquals("Europe/Amsterdam", zoneOfOneAddedAt(NINE_AM.withHour(17)));
+        assertEquals("Europe/Amsterdam", zoneOfOneAddedAt(NINE_AM.plusDays(1)));
     }
 
     // One of another phone's, from an import. Its day is then taken by the clock here.
@@ -788,31 +685,32 @@ public class CheckInContentProviderTest {
 
         assertNull(zoneOfOneAddedAt(NINE_AM.withHour(17)));
         assertNull(zoneOfOneAddedAt(NINE_AM.withHour(8)));
+        // Other days have one
+        assertEquals("Europe/Amsterdam", zoneOfOneAddedAt(NINE_AM.minusDays(1).withHour(23).withMinute(59)));
+        assertEquals("Europe/Amsterdam", zoneOfOneAddedAt(NINE_AM.plusDays(1).withHour(0).withMinute(0)));
+        // And this one, where one of the others has
+        assertEquals(1, provider.saveCheckIns(List.of(new CheckIn(moment(NINE_AM.withHour(12)), "Europe/Paris"))));
+        assertEquals("Europe/Amsterdam", zoneOfOneAddedAt(NINE_AM.withHour(17)));
     }
 
-    // The day is over for the clock, but not for the user, who tapped the button before midnight
+    // The button has named that zone
     @Test
-    public void whichDayItIsForTheUserCountsAndNotTheClock() {
-        assertEquals(1, provider.saveCheckIns(List.of(new CheckIn(moment(NINE_AM), "Asia/Tokyo"))));
+    public void aTimeOnTheClockOfElsewhereHasThatZoneAlsoAfterOneWithout() {
+        assertEquals(1, provider.saveCheckIns(withoutZone(moments(NINE_AM))));
+
+        assertEquals("Asia/Tokyo", zoneOfOneAdded(NINE_AM.withHour(18).atZone(ZoneId.of("Asia/Tokyo")), ZonedDateTime.now()));
+    }
+
+    // A check-in for now, which the user tapped before midnight, or for today, is made here
+    @Test
+    public void aTimeOfTodayHasTheZoneOfThePhoneAlsoAfterOneWithout() {
+        assertEquals(1, provider.saveCheckIns(withoutZone(moments(NINE_AM))));
         final ZonedDateTime evening = NINE_AM.withHour(23).withMinute(59).atZone(ZoneId.systemDefault());
 
-        final List<SavedCheckIn> saved = provider.saveAllNew(List.of(evening), evening);
-
-        assertEquals("Europe/Amsterdam", saved.get(0).getZone());
+        assertEquals("Europe/Amsterdam", zoneOfOneAdded(evening, evening));
     }
 
-    // "Still checked in": the last minute of yesterday belongs to yesterday, the first of today is here
-    @Test
-    public void ofTheTwoAroundMidnightEachHasTheZoneOfItsDay() {
-        final LocalDate today = NINE_AM.toLocalDate().plusDays(1);
-        assertEquals(1, provider.saveCheckIns(List.of(new CheckIn(moment(NINE_AM.withHour(22)), "Europe/London"))));
-        final ZonedDateTime midnight = today.atStartOfDay(ZoneId.systemDefault());
 
-        final List<SavedCheckIn> two = provider.saveAllNew(List.of(midnight.minusMinutes(1), midnight), midnight);
-
-        assertEquals(Arrays.asList("Europe/London", "Europe/Amsterdam"), zonesOf(two));
-        assertEquals(two.get(1), provider.getAllSaved().get(0));
-    }
 
     // One zone all year, also where the clock shows a time twice or not at all
     @Test

@@ -2,11 +2,13 @@ package com.harringa.mytime.view
 
 import android.content.Context
 import android.icu.text.DateIntervalFormat
+import android.icu.text.SimpleDateFormat
 import android.icu.util.DateInterval
 import android.icu.util.TimeZone
 import android.icu.util.ULocale
 import android.text.format.DateFormat
 import java.time.LocalDateTime
+import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.ZonedDateTime
 import java.util.Date
@@ -29,6 +31,9 @@ private val ANY_DASH = Regex("[-\u2010-\u2015\u301C\uFF5E]")
  */
 fun String.inOnePiece(): String =
     replace(ANY_SPACE, NO_BREAK_SPACE).replace(ANY_DASH) { it.value + NO_BREAK }
+
+/** This time with [zone] after it. A line may end in the name of a zone, but not before it. */
+fun String.withZone(zone: String): String = inOnePiece() + NO_BREAK_SPACE + zone
 
 /** This text with ordinary spaces only: a speech engine may not know another one for a space. */
 fun String.toSpeak(): String = replace(ANY_SPACE, " ").replace(NO_BREAK, "")
@@ -55,13 +60,50 @@ class PhoneClock(private val context: Context) {
     // elsewhere there are times that it goes over.
     private fun LocalDateTime.inUtc(): Long = toInstant(ZoneOffset.UTC).toEpochMilli()
 
+    /** With its zone where the phone's clock, in [phone], shows another time then: 9:00 AM PT. */
+    fun timeThere(moment: ZonedDateTime, phone: ZoneId = ZoneId.systemDefault()): String =
+        if (moment.isOnTheClockOf(phone)) time(moment) else timeAndZone(moment).toSpeak()
+
+    /** 9:00 AM PT, and 9:00 AM Japan Time. A line can only end in the name of the zone. */
+    fun timeAndZone(moment: ZonedDateTime): String = time(moment).withZone(zoneInShort(moment))
+
+    /**
+     * The zone that [moment] is on the clock of, in as few letters as there are for it all year: PT,
+     * and not PST, which is PDT in summer. Most zones have none in most languages. Then it is the
+     * country or the city: Japan Time.
+     */
+    fun zoneInShort(moment: ZonedDateTime): String =
+        zonesInShort.getOrPut(moment.zoneAndOffset()) { zone(moment, "v") }
+
+    /** The same where there is more room, and nothing beside it that says what it is: Pacific Time. */
+    fun zoneInFull(moment: ZonedDateTime): String = zonesInFull.getOrPut(moment.zoneAndOffset()) {
+        // Capitals only, or GMT+9. Japanese has no spaces to tell a name by, nor capitals.
+        zoneInShort(moment).let { name ->
+            val isAnAbbreviation = name.all { it.isUpperCase() || !it.isLetter() }
+            if (isAnAbbreviation) zone(moment, "vvvv") else name
+        }
+    }
+
+    // A zone that has no name is called by its offset, and that is another one in summer
+    private fun ZonedDateTime.zoneAndOffset() = zone.id + offset
+
+    private val zonesInShort = HashMap<String, String>()
+    private val zonesInFull = HashMap<String, String>()
+
+    private fun zone(moment: ZonedDateTime, pattern: String): String {
+        val known = TimeZone.getTimeZone(moment.zone.id)
+        // Java may know a zone that Android's formats do not, and has offsets as zones: +09:00
+        val zone = if (known.id == TimeZone.UNKNOWN_ZONE_ID) TimeZone.getTimeZone("GMT${moment.offset}") else known
+        return SimpleDateFormat(pattern, locale).apply { timeZone = zone }.format(Date.from(moment.toInstant()))
+    }
+
     /**
      * With its time zone where a clock shows the time twice, as one that goes back does: 1:30 AM EDT
-     * and 1:30 AM EST.
+     * and 1:30 AM EST. And as [timeThere] has it.
      */
     fun timeOnce(moment: ZonedDateTime): String {
         if (moment.withEarlierOffsetAtOverlap() == moment.withLaterOffsetAtOverlap()) {
-            return time(moment)
+            return timeThere(moment)
         }
         val withZone = IcuDateFormat.getInstanceForSkeleton(if (has24Hours) "Hmz" else "hmz", locale)
         withZone.timeZone = TimeZone.getTimeZone(moment.zone.id)

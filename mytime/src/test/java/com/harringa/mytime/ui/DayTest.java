@@ -4,6 +4,9 @@ import com.harringa.mytime.view.PhoneClock;
 import android.provider.Settings;
 import android.icu.text.BreakIterator;
 import java.time.format.DateTimeFormatter;
+import java.time.ZonedDateTime;
+import java.time.temporal.ChronoUnit;
+import java.util.List;
 import java.util.Locale;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -16,6 +19,8 @@ import androidx.test.core.app.ApplicationProvider;
 
 import com.harringa.mytime.Preferences;
 
+import com.harringa.mytime.testing.TimeZoneRule;
+import org.junit.Rule;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
@@ -35,6 +40,9 @@ public class DayTest {
 
     // A past day, so totals don't depend on the current time
     private static final LocalDate PAST_DAY = LocalDate.of(2026, 1, 5);
+
+    @Rule
+    public final TimeZoneRule timeZone = new TimeZoneRule("America/New_York");
 
     private final Context context = ApplicationProvider.getApplicationContext();
 
@@ -281,8 +289,106 @@ public class DayTest {
         }
     }
 
+    // ---- Elsewhere ----
+
+    // The heading above the day says which zone that is, and TalkBack can get to the day without it
+    @Test
+    public void aDayElsewhereHasItsTimesOfThereAndTalkBackSaysWhereThatIs() {
+        final Day day = dayOf(
+                List.of(at("2026-01-06T09:00", "Asia/Tokyo"), at("2026-01-06T17:30", "Asia/Tokyo")), false);
+        assertEquals("9:00 AM – 5:30 PM", plain(day.getTimes()));
+        assertEquals("8h 30m", day.getTotal());
+        assertEquals(LocalDate.of(2026, 1, 6), day.getDate());
+        assertEquals(
+                "Tuesday, January 6, 2026. Total 8 hours 30 minutes. Times in Japan Time: 9:00 AM, 5:30 PM",
+                day.getSpoken());
+        assertEquals(
+                "Tuesday, January 6, 2026. Missing a time. Times in Pacific Time: 9:00 AM",
+                dayOf(List.of(at("2026-01-06T09:00", "America/Los_Angeles")), false).getSpoken());
+    }
+
+    @Test
+    public void theDayOfAFlightNamesTheZonesItself() {
+        final Day day = dayOf(
+                List.of(
+                        at("2026-01-06T06:00", "America/Los_Angeles"), at("2026-01-06T07:00", "America/Los_Angeles"),
+                        at("2026-01-06T08:00", "America/Los_Angeles"), at("2026-01-06T18:30", "America/New_York")),
+                false);
+        assertEquals("6:00 – 7:00 AM PT    8:00 AM PT – 6:30 PM ET", plain(day.getTimes()));
+        assertEquals("8h 30m", day.getTotal());
+        assertEquals(
+                "Tuesday, January 6, 2026. Total 8 hours 30 minutes. Times: 6:00 AM PT, 7:00 AM PT, 8:00 AM PT, 6:30 PM ET",
+                day.getSpoken());
+    }
+
+    // In New York and Toronto the clocks are the same all year
+    @Test
+    public void aZoneWithTheSameClockIsNotNamed() {
+        final Day day = dayOf(
+                List.of(at("2026-01-06T09:00", "America/Toronto"), at("2026-01-06T17:00", "America/New_York")), false);
+        assertEquals("9:00 AM – 5:00 PM", plain(day.getTimes()));
+        assertEquals("Tuesday, January 6, 2026. Total 8 hours. Times: 9:00 AM, 5:00 PM", day.getSpoken());
+    }
+
+    // Still checked in after a flight: also where it is another day now. The total goes up to now.
+    @Test
+    public void theDayThatIsStillOpenAfterAFlightGoesOnToNow() {
+        final ZonedDateTime in = ZonedDateTime.now(ZoneId.of("Asia/Tokyo")).truncatedTo(ChronoUnit.MINUTES).minusHours(14);
+        final Day day = dayOf(List.of(in), true);
+        assertTrue(day.getTimes(), plain(day.getTimes()).endsWith("M Japan Time – now"));
+        // The minute may turn while the test is at it
+        assertTrue(day.getTotal(), day.getTotal().matches("14h 0[01]m"));
+        assertFalse(day.isOver());
+        assertFalse(day.isMissingACheckIn());
+        assertTrue(day.getSpoken(), day.getSpoken().endsWith("M Japan Time until now"));
+    }
+
+    // Letters where people use them, and else the country or the city. The same in summer and winter.
+    @Test
+    @Config(sdk = {26, 36})
+    public void aZoneIsCalledWhatPeopleCallIt() {
+        final PhoneClock clock = new PhoneClock(context);
+        for (String[] zone : new String[][] {
+                {"America/Los_Angeles", "PT", "Pacific Time"},
+                {"America/Phoenix", "MST", "Mountain Standard Time"},
+                {"Asia/Tokyo", "Japan Time", "Japan Time"},
+                {"Europe/London", "United Kingdom Time", "United Kingdom Time"},
+                {"America/Argentina/Buenos_Aires", "Buenos Aires Time", "Buenos Aires Time"},
+                {"+05:30", "GMT+5:30", "GMT+05:30"}}) {
+            for (String day : List.of("2026-01-06T09:00", "2026-07-06T09:00")) {
+                final ZonedDateTime moment = at(day, zone[0]);
+                assertEquals(zone[1], clock.zoneInShort(moment));
+                assertEquals(zone[2], clock.zoneInFull(moment));
+                assertEquals("9:00 AM " + zone[1], plain(clock.timeThere(moment, ZoneId.of("Pacific/Apia"))));
+            }
+        }
+        assertEquals("9:00 AM", plain(clock.timeThere(at("2026-01-06T09:00", "America/Toronto"), ZoneId.of("America/New_York"))));
+    }
+
+    // Japanese has no spaces to tell a name from an abbreviation by, and names Los Angeles in both
+    @Test
+    @Config(sdk = {26, 36}, qualifiers = "ja-rJP")
+    public void aZoneHasOneNameInALanguageWithoutSpaces() {
+        final PhoneClock clock = new PhoneClock(context);
+        final ZonedDateTime moment = at("2026-01-06T09:00", "America/Los_Angeles");
+        assertEquals(clock.zoneInShort(moment), clock.zoneInFull(moment));
+        assertTrue(clock.zoneInFull(moment), clock.zoneInFull(moment).contains("ロサンゼルス"));
+    }
+
+    private Day dayOf(List<ZonedDateTime> checkIns, boolean isOpen) {
+        return Day.of(checkIns, Preferences.DEFAULT_DAILY_TARGET, context.getResources(), new PhoneClock(context), isOpen);
+    }
+
+    private static ZonedDateTime at(String dateTime, String zone) {
+        return LocalDateTime.parse(dateTime).atZone(ZoneId.of(zone));
+    }
+
+    private static String plain(String text) {
+        return text.replaceAll("[\u00a0\u202f\u2009]", " ").replace("\u2060", "");
+    }
+
     private String timesOf(LocalDateTime... checkIns) {
-        return dayOf(checkIns).getTimes().replaceAll("[\u00a0\u202f\u2009]", " ").replace("\u2060", "");
+        return plain(dayOf(checkIns).getTimes());
     }
 
     private Day dayOf(LocalDateTime... checkIns) {

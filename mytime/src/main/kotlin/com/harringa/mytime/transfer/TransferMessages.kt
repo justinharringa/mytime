@@ -96,15 +96,15 @@ private fun TransferOutcome.describe(resources: Resources, clock: PhoneClock): S
         val day = checkIn.toLocalDate()
         // The user makes it again, and the time alone would be taken for one of today
         if (day == LocalDate.now()) {
-            resources.getString(R.string.checkInNotSavedMessage, clock.time(checkIn))
+            resources.getString(R.string.checkInNotSavedMessage, clock.timeThere(checkIn))
         } else {
             resources.getString(
-                R.string.checkInNotSavedOnDayMessage, clock.time(checkIn), day.fullDate(resources),
+                R.string.checkInNotSavedOnDayMessage, clock.timeThere(checkIn), day.fullDate(resources),
             )
         }
     }
     is TransferOutcome.CheckInNotDeleted -> resources.getString(
-        R.string.checkInNotDeletedMessage, clock.time(checkIn), checkIn.toLocalDate().fullDate(resources),
+        R.string.checkInNotDeletedMessage, clock.timeThere(checkIn), checkIn.toLocalDate().fullDate(resources),
     )
     TransferOutcome.CheckInsNotRead -> resources.getString(R.string.checkInsNotReadMessage)
     is TransferOutcome.NoFilePicker -> resources.getString(R.string.noFilePicker)

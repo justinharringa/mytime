@@ -39,7 +39,7 @@ import com.harringa.mytime.view.ListedCheckIn
 import com.harringa.mytime.view.PhoneClock
 import com.harringa.mytime.view.fullDate
 import java.time.LocalDate
-import java.time.LocalDateTime
+import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.util.Locale
 import kotlinx.coroutines.CompletableDeferred
@@ -143,6 +143,9 @@ class MyTimeMainActivity : ComponentActivity() {
     // after one, or after an undo. What the button says is out of date until both are done.
     private var isSaving = false
     private var listIsBehind = false
+
+    // To another time zone, and the list has not been read again since
+    private var phoneHasMoved = false
     private var shownOutcome by mutableStateOf<TransferOutcomes.Unseen?>(null)
     private var deleteQuestion by mutableStateOf<DeleteQuestion?>(null)
 
@@ -292,7 +295,9 @@ class MyTimeMainActivity : ComponentActivity() {
                         // after that.
                         val clock = ZonedDateTime.now()
                         if (clock.zone != now.zone) {
-                            // Another day may begin and end elsewhere, for every check-in
+                            // Another day may have begun or ended here, and each check-in without a
+                            // zone goes with the phone
+                            phoneHasMoved = true
                             updateCheckInList(isBehind = true)
                         }
                         now = clock
@@ -484,7 +489,13 @@ class MyTimeMainActivity : ComponentActivity() {
     private fun openCustomTime() = open { now, is24Hour -> CustomTime(checkInTime, now, is24Hour) }
 
     // The same for [day], which the list shows as missing a check-in
-    private fun openCustomTimeFor(day: LocalDate) = open { now, is24Hour -> CustomTime(day, now, is24Hour) }
+    private fun openCustomTimeFor(day: LocalDate) =
+        open { now, is24Hour -> CustomTime(day, zoneOf(day, now), now, is24Hour) }
+
+    // A time that is set for a day that was spent elsewhere is one of there, as the list shows them.
+    // Today is where the phone is.
+    private fun zoneOf(day: LocalDate, now: ZonedDateTime): ZoneId? =
+        if (day == now.toLocalDate()) null else checkIns?.zoneOf(day, now.zone)
 
     private fun open(picker: (now: ZonedDateTime, is24Hour: Boolean) -> CustomTime) {
         if (aPickerCanOpen()) {
@@ -523,7 +534,9 @@ class MyTimeMainActivity : ComponentActivity() {
     // The user has confirmed the time that is set in [custom]
     private fun pick(custom: CustomTime) {
         if (customTime === custom) {
-            pick(custom.picked(ZonedDateTime.now(), usedPicks::contains))
+            val now = ZonedDateTime.now()
+            val picked = custom.picked(now, usedPicks::contains)
+            pick(picked.whereTheUserWas(zoneOf(picked.picked.toLocalDate(), now), now))
             close(custom)
         }
     }
@@ -536,7 +549,7 @@ class MyTimeMainActivity : ComponentActivity() {
             close(other)
             val now = ZonedDateTime.now()
             when (val picked = checkInTime) {
-                is CheckInTime.Custom -> pick(picked.onDay(day, now))
+                is CheckInTime.Custom -> pick(picked.onDay(day, now, zoneOf(day, now)))
                 CheckInTime.Now -> if (day != picked.at(now).toLocalDate()) openCustomTimeFor(day)
             }
         }
@@ -663,7 +676,7 @@ class MyTimeMainActivity : ComponentActivity() {
                     // when this activity is gone by now, so not from the code below.
                     Log.e(TAG, "Could not save the check-in", e.withoutMessages())
                     custom?.let { usedPicks.saveEnds(it, isSaved = false) }
-                    outcomes.add(TransferOutcome.CheckInNotSaved(moments.last().toLocalDateTime()))
+                    outcomes.add(TransferOutcome.CheckInNotSaved(moments.last()))
                     null
                 },
             )
@@ -679,12 +692,12 @@ class MyTimeMainActivity : ComponentActivity() {
                 // it, an import say
                 Toast.makeText(
                     this@MyTimeMainActivity,
-                    duplicateMessage(moments.last().toLocalDateTime()),
+                    duplicateMessage(moments.last()),
                     Toast.LENGTH_SHORT,
                 ).show()
             }
             // One of an earlier day is not at the top, where a new check-in shows
-            val day = moments.last().toLocalDate()
+            val day = checkIns?.dayWith(moments.last())?.day ?: moments.last().toLocalDate()
             updateCheckInList(showing = day.takeIf { it.isBefore(LocalDate.now().minusDays(1)) }, isBehind = true)
             isSaving = false
             updateCheckInEnabled()
@@ -698,8 +711,8 @@ class MyTimeMainActivity : ComponentActivity() {
     }
 
     // With its day if that is not today, which the time does not say
-    private fun duplicateMessage(checkIn: LocalDateTime): String {
-        val time = PhoneClock(this).time(checkIn)
+    private fun duplicateMessage(checkIn: ZonedDateTime): String {
+        val time = PhoneClock(this).timeThere(checkIn)
         val day = checkIn.toLocalDate()
         return if (day == LocalDate.now()) {
             getString(R.string.duplicateCheckInMessage, time)
@@ -749,6 +762,14 @@ class MyTimeMainActivity : ComponentActivity() {
             }
             if (!isFinishing) {
                 checkIns = CheckInList(read, keepsItsPlace = keepPlace, showing = showing)
+                if (phoneHasMoved) {
+                    phoneHasMoved = false
+                    // The day that a time is set for is now one that was spent elsewhere
+                    val now = ZonedDateTime.now()
+                    (checkInTime as? CheckInTime.Custom)?.let {
+                        checkInTime = it.whereTheUserWas(zoneOf(it.picked.toLocalDate(), now), now)
+                    }
+                }
                 listIsBehind = false
                 updateCheckInEnabled()
             }

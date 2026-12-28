@@ -34,7 +34,8 @@
     <!-- What a tap on the first two does, which TalkBack reads after "Double-tap to" -->
     <string name="changeTimeAction">change the time</string>
     <string name="changeDayAction">change the day</string>
-    <!-- The line above them, which says how things are. %1$s is a time: 5:22 PM -->
+    <!-- The line above them, which says how things are. %1$s is a time: 5:22 PM,
+         or Tue, Jan 6, 11:00 AM PT after a flight -->
     <string name="notCheckedInToday">Not checked in today</string>
     <string name="checkedInSince">Checked in since %1$s</string>
     <string name="checkedOutAt">Checked out at %1$s</string>
@@ -68,7 +69,8 @@
     <!-- What a tap on a day that is missing a check-in does, which TalkBack reads after
          "Double-tap to" -->
     <string name="addMissingCheckInAction">add the missing check-in</string>
-    <!-- What TalkBack reads for the title of the time picker for that day, which is the day alone.
+    <!-- What TalkBack reads for the title of the time picker for that day, which is the day alone,
+         or with its time zone.
          %1$s is the day in full: Monday, January 5, 2026 -->
     <string name="checkInOnDay">Check-in on %1$s</string>
     <!-- Also the line above the buttons while the user has set such a time -->
@@ -91,22 +93,28 @@
 
     <!-- In a day's row: %1$s is the time of the check-in that is still open -->
     <string name="untilNow">%1$s – now</string>
-    <!-- The same for TalkBack, after all the times of the day: %1$s is 8:58 AM, 12:04 PM, 12:41 PM -->
+    <!-- In the row of a day with a flight, two times with their zones: 8:00 AM PT, 6:30 PM ET -->
+    <string name="fromTo">%1$s – %2$s</string>
+    <!-- The same as "now" for TalkBack, after all the times of the day: %1$s is 8:58 AM, 12:04 PM, 12:41 PM -->
     <string name="untilNowDescription">%1$s until now</string>
 
     <!-- Deleting a check-in, which a long press on its day in the list starts. The title of
          the dialogs, and what TalkBack calls the action it offers for a day. -->
     <string name="deleteCheckInTitle">Delete a check-in</string>
-    <!-- %1$s is the check-in's time as the phone shows it, 9:00 AM, and %2$s its day in full:
-         Monday, January 5, 2026 -->
+    <!-- %1$s is the check-in's time as the list shows it, 9:00 AM or 9:00 AM PT,
+         and %2$s its day in full: Monday, January 5, 2026 -->
     <string name="deleteCheckInQuestion">Delete the %1$s check-in on %2$s? This cannot be undone.</string>
     <string name="deleteCheckInButton">Delete</string>
     <string name="checkInNotDeletedMessage">The %1$s check-in on %2$s could not be deleted. It is still saved.</string>
 
-    <!-- What TalkBack reads for one day in the list. ^1 is the date, ^2 the total, ^3 the
-         check-in times. TextUtils.expandTemplate fills these in. -->
-    <string name="dayDescription">^1. Total ^2. Times: ^3</string>
-    <string name="dayMissingCheckInDescription">^1. Missing a time. Times: ^2</string>
+    <!-- What TalkBack reads for one day in the list. ^1 is the date, ^2 the total, ^3 one of
+         the two below. TextUtils.expandTemplate fills these in. -->
+    <string name="dayDescription">^1. Total ^2. ^3</string>
+    <string name="dayMissingCheckInDescription">^1. Missing a time. ^2</string>
+    <!-- The check-in times of that day, and before them their time zone if the phone is in another
+         one: Pacific Time, Japan Time -->
+    <string name="timesDescription">Times: %1$s</string>
+    <string name="timesInZoneDescription">Times in %1$s: %2$s</string>
     <string name="durationHoursAndMinutes">^1 ^2</string>
     <plurals name="durationHours">
         <item quantity="one">%d hour</item>
@@ -243,7 +251,7 @@
     <string name="helpMissingTitle">A day that is missing a time</string>
     <string name="helpMissing">A day that has ended while you were still checked in says Missing a time. Tap the day, set the time, and tap OK. Then tap the big button to save it.</string>
     <string name="helpInAndOut">In and out take turns, by the clock. So a time that you add before others changes what those are: a Check In after it becomes a Check Out. The line above the buttons says what would come of it, before you save.</string>
-    <string name="helpMidnight">Each day is added up by itself. If you go on past midnight, tap Still checked in on the next day. That saves a time at the end of the first day and one at the start of the next.</string>
+    <string name="helpMidnight">Each day is added up by itself. If you go on past midnight, tap Still checked in on the next day. That saves a time at the end of the first day and one at the start of the next. If you travel, each time stays what the clock showed where you were, and a check-out after a flight counts for the day you checked in.</string>
     <string name="helpDeleting">Press and hold the day in the list. My Time asks before it deletes anything, and a delete cannot be undone. With TalkBack, Delete a check-in is also one of the day\'s actions.</string>
     <string name="helpFilesTitle">A backup, or a new phone</string>
     <string name="helpFiles">In the menu, Export check-ins saves them all to a file, and Import check-ins adds the ones in a file to those you have. Importing never changes or deletes a check-in.</string>

@@ -10,10 +10,13 @@ import com.harringa.mytime.view.inOnePiece
 import com.harringa.mytime.view.inShort
 import com.harringa.mytime.view.inWords
 import com.harringa.mytime.view.shortDate
+import com.harringa.mytime.view.isOnTheClockOf
 import com.harringa.mytime.view.toSpeak
+import com.harringa.mytime.view.withZone
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -36,11 +39,12 @@ private const val BETWEEN_SPANS = "    "
  *
  * @param date the day
  * @param dateText the day, as the row shows it
- * @param times the day's check-in times, earliest first, each with the one that it pairs up with
+ * @param times the day's check-in times, earliest first, each with the one that it pairs up with. With
+ * their zones, if the user was in more than one.
  * @param total the time between the check-ins, or that the day is missing a check-in
  * @param isMissingACheckIn whether the day is over and a check-in has no pair: there is one to add
  * @param reachedTarget whether [total] is a total of at least the target
- * @param isOver whether the day is before today. The total of today is still on its way.
+ * @param isOver whether the day is before today, and the user is not checked in on it any more. The total of today is still on its way.
  * @param spoken the whole row as one sentence. The visible texts do not read aloud well
  * ("Mon, Jan 5", "8h 30m", "9:00 AM – 5:30 PM"): here the date is spelled out, the total is in words,
  * and each time is one that a speech engine reads as a time of day.
@@ -62,32 +66,56 @@ class Day(
          * @param target the total at which the day has reached its target
          * @param resources for the texts, in the language of their configuration
          * @param clock for the times
+         * @param isOpen whether the user is still checked in on that day: see [dayTotal]
          */
         @JvmStatic
-        fun of(checkIns: List<ZonedDateTime>, target: Duration, resources: Resources, clock: PhoneClock): Day {
+        @JvmOverloads
+        fun of(
+            checkIns: List<ZonedDateTime>,
+            target: Duration,
+            resources: Resources,
+            clock: PhoneClock,
+            isOpen: Boolean = false,
+        ): Day {
             val date = checkIns.first().toLocalDate()
             val today = LocalDate.now()
-            val totalTime = dayTotal(checkIns, today)
+            val totalTime = dayTotal(checkIns, today, isOpen)
+            val goesOn = date == today || isOpen
+            val zone = ZoneOfDay.of(checkIns, goesOn, ZoneId.systemDefault(), clock)
+            val namesZones = zone == ZoneOfDay.Several
             return Day(
                 date = date,
                 dateText = if (date == today) resources.getString(R.string.today) else date.shortDate(resources, today),
-                times = checkIns.chunked(2).joinToString(BETWEEN_SPANS) { it.span(date == today, resources, clock) },
+                times = checkIns.chunked(2).joinToString(BETWEEN_SPANS) { it.span(goesOn, namesZones, resources, clock) },
                 total = totalTime?.inShort() ?: resources.getString(R.string.missingCheckInText),
                 isMissingACheckIn = totalTime == null,
                 reachedTarget = totalTime != null && totalTime >= target,
-                isOver = date.isBefore(today),
-                spoken = describe(checkIns, totalTime, resources, clock),
+                isOver = date.isBefore(today) && !isOpen,
+                spoken = describe(checkIns, totalTime, goesOn, zone, resources, clock),
             )
         }
 
         // One or two times
-        private fun List<ZonedDateTime>.span(isToday: Boolean, resources: Resources, clock: PhoneClock): String =
-            if (size == 2) {
-                clock.span(first(), last())
-            } else {
-                val time = clock.time(first())
-                (if (isToday && first().hasBeen()) resources.getString(R.string.untilNow, time) else time).inOnePiece()
+        private fun List<ZonedDateTime>.span(
+            goesOn: Boolean,
+            namesZones: Boolean,
+            resources: Resources,
+            clock: PhoneClock,
+        ): String {
+            val from = first()
+            val to = last()
+            return when {
+                size == 1 -> {
+                    val time = if (namesZones) clock.timeAndZone(from) else clock.time(from).inOnePiece()
+                    // The name of a zone can be too long to keep all of it on one line
+                    val untilNow = resources.getString(R.string.untilNow, time)
+                    if (!goesOn || !from.hasBeen()) time else if (namesZones) untilNow else untilNow.inOnePiece()
+                }
+                !namesZones -> clock.span(from, to)
+                to.isOnTheClockOf(from.zone) -> clock.span(from, to).withZone(clock.zoneInShort(to))
+                else -> resources.getString(R.string.fromTo, clock.timeAndZone(from), clock.timeAndZone(to))
             }
+        }
 
         // A check-in of today without a pair goes on to now, but not one that is still to come
         private fun ZonedDateTime.hasBeen() = !toInstant().isAfter(Instant.now())
@@ -96,30 +124,38 @@ class Day(
         private fun describe(
             checkIns: List<ZonedDateTime>,
             totalTime: Duration?,
+            goesOn: Boolean,
+            zone: ZoneOfDay,
             resources: Resources,
             clock: PhoneClock,
         ): String {
             val date = checkIns.first().toLocalDate().fullDate(resources)
             val times = checkIns.joinToString(", ") {
-                if (checkIns.size <= MOST_SPOKEN_TIMES) {
-                    clock.time(it).toSpeak()
-                } else {
-                    it.format(BY_THE_MINUTE)
+                when {
+                    checkIns.size > MOST_SPOKEN_TIMES -> it.format(BY_THE_MINUTE)
+                    zone == ZoneOfDay.Several -> clock.timeAndZone(it).toSpeak()
+                    else -> clock.time(it).toSpeak()
                 }
             }
             val last = checkIns.last()
-            val isOpen = checkIns.size % 2 == 1 && last.toLocalDate() == LocalDate.now() && last.hasBeen()
+            val isOpen = checkIns.size % 2 == 1 && goesOn && last.hasBeen()
             val timesToNow = if (isOpen) resources.getString(R.string.untilNowDescription, times) else times
+            // TalkBack can get to a day without its heading
+            val timesInZone = if (zone is ZoneOfDay.Elsewhere) {
+                resources.getString(R.string.timesInZoneDescription, zone.name, timesToNow)
+            } else {
+                resources.getString(R.string.timesDescription, timesToNow)
+            }
             val description = if (totalTime == null) {
                 TextUtils.expandTemplate(
-                    resources.getText(R.string.dayMissingCheckInDescription), date, times,
+                    resources.getText(R.string.dayMissingCheckInDescription), date, timesInZone,
                 )
             } else {
                 TextUtils.expandTemplate(
                     resources.getText(R.string.dayDescription),
                     date,
                     totalTime.inWords(resources),
-                    timesToNow,
+                    timesInZone,
                 )
             }
             return description.toString()

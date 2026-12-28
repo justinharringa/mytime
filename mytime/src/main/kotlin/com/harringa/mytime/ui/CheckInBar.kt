@@ -85,11 +85,13 @@ import com.harringa.mytime.JustSaved
 import com.harringa.mytime.R
 import com.harringa.mytime.view.inOnePiece
 import com.harringa.mytime.view.inShort
+import com.harringa.mytime.view.isOnTheClockOf
 import com.harringa.mytime.view.inWords
 import com.harringa.mytime.view.shortDate
 import com.harringa.mytime.view.toSpeak
 import java.time.Duration
 import java.time.LocalDate
+import java.time.ZoneId
 import java.time.ZonedDateTime
 import kotlinx.coroutines.delay
 
@@ -451,24 +453,32 @@ private const val NEWS_MILLIS = 1_000L
 private fun NextCheckIn.Saved.text(today: LocalDate): String {
     val day = moment.toLocalDate()
     return when {
-        what == NextCheckIn.Action.CHECK_IN -> stringResource(R.string.checkedInAt, moment.time().inOnePiece())
-        what == NextCheckIn.Action.CHECK_OUT -> stringResource(R.string.checkedOutAt, moment.time().inOnePiece())
-        day == today -> stringResource(R.string.savedAt, moment.time().inOnePiece())
-        else -> stringResource(R.string.savedAtOnDay, moment.time().inOnePiece(), moment.day(today))
+        what == NextCheckIn.Action.CHECK_IN -> stringResource(R.string.checkedInAt, moment.timeInOnePiece())
+        what == NextCheckIn.Action.CHECK_OUT -> stringResource(R.string.checkedOutAt, moment.timeInOnePiece())
+        day == today -> stringResource(R.string.savedAt, moment.timeInOnePiece())
+        else -> stringResource(R.string.savedAtOnDay, moment.timeInOnePiece(), moment.day(today))
     }
 }
 
 @Composable
 private fun NextCheckIn.Line.text(today: LocalDate): String = when (this) {
-    is NextCheckIn.Line.CheckedInSince -> stringResource(R.string.checkedInSince, moment.time().inOnePiece())
-    is NextCheckIn.Line.CheckedOutAt -> stringResource(R.string.checkedOutAt, moment.time().inOnePiece())
+    is NextCheckIn.Line.CheckedInSince -> stringResource(
+        R.string.checkedInSince,
+        // Not today after a flight through the night
+        if (moment.toLocalDate() == today) {
+            moment.timeInOnePiece()
+        } else {
+            stringResource(R.string.dayAndTime, moment.day(today), moment.timeInOnePiece())
+        },
+    )
+    is NextCheckIn.Line.CheckedOutAt -> stringResource(R.string.checkedOutAt, moment.timeInOnePiece())
     is NextCheckIn.Line.AlreadySaved -> if (moment.toLocalDate() == today) {
-        stringResource(R.string.duplicateCheckInMessage, moment.time().inOnePiece())
+        stringResource(R.string.duplicateCheckInMessage, moment.timeInOnePiece())
     } else {
-        stringResource(R.string.duplicateCheckInOnDayMessage, moment.time().inOnePiece(), moment.day(today))
+        stringResource(R.string.duplicateCheckInOnDayMessage, moment.timeInOnePiece(), moment.day(today))
     }
-    is NextCheckIn.Line.LaterToday -> stringResource(R.string.laterToday, moment.time().inOnePiece())
-    is NextCheckIn.Line.OpenSinceYesterday -> stringResource(R.string.openSinceYesterday, moment.time().inOnePiece())
+    is NextCheckIn.Line.LaterToday -> stringResource(R.string.laterToday, moment.timeInOnePiece())
+    is NextCheckIn.Line.OpenSinceYesterday -> stringResource(R.string.openSinceYesterday, moment.timeInOnePiece())
     NextCheckIn.Line.NotCheckedInToday -> stringResource(R.string.notCheckedInToday)
     is NextCheckIn.Line.WouldBe -> text(today) { it.inShort().inOnePiece() }
 }
@@ -476,16 +486,16 @@ private fun NextCheckIn.Line.text(today: LocalDate): String = when (this) {
 /** @param write a total, to be read or to be spoken */
 @Composable
 private fun NextCheckIn.Line.WouldBe.text(today: LocalDate, write: (Duration) -> String): String {
-    val day = moment.day(today)
+    val day = day.asText(today)
     val less = total ?: Duration.ZERO
     val totalOfTheDay = write(less).let {
         if (totalNow != null && less < totalNow) stringResource(R.string.lessThanNow, it, write(totalNow)) else it
     }
     return when {
         leaves is NextCheckIn.Line.CheckedInSince ->
-            stringResource(R.string.notSavedYetCheckedIn, leaves.moment.time().inOnePiece(), day, totalOfTheDay)
+            stringResource(R.string.notSavedYetCheckedIn, leaves.moment.timeInOnePiece(), day, totalOfTheDay)
         leaves is NextCheckIn.Line.CheckedOutAt ->
-            stringResource(R.string.notSavedYetCheckedOut, leaves.moment.time().inOnePiece(), day, totalOfTheDay)
+            stringResource(R.string.notSavedYetCheckedOut, leaves.moment.timeInOnePiece(), day, totalOfTheDay)
         isMissingATime && totalNow != null -> stringResource(R.string.notSavedYetChangesMissing, day, write(totalNow))
         isMissingATime -> stringResource(R.string.notSavedYetMissing, day)
         totalNow != null ->
@@ -496,15 +506,21 @@ private fun NextCheckIn.Line.WouldBe.text(today: LocalDate, write: (Duration) ->
 }
 
 @Composable
-private fun ZonedDateTime.time(): String = phoneClock().time(this)
+private fun ZonedDateTime.time(): String = phoneClock().timeThere(this)
+
+// As much of it as fits on a line of its own: the name of a zone can be long
+@Composable
+private fun ZonedDateTime.timeInOnePiece(): String {
+    val clock = phoneClock()
+    return if (isOnTheClockOf(ZoneId.systemDefault())) clock.time(this).inOnePiece() else clock.timeAndZone(this)
+}
 
 @Composable
-private fun ZonedDateTime.day(today: LocalDate): String =
-    if (toLocalDate() == today) {
-        stringResource(R.string.today)
-    } else {
-        toLocalDate().shortDate(LocalResources.current, today)
-    }
+private fun ZonedDateTime.day(today: LocalDate): String = toLocalDate().asText(today)
+
+@Composable
+private fun LocalDate.asText(today: LocalDate): String =
+    if (this == today) stringResource(R.string.today) else shortDate(LocalResources.current, today)
 
 // ---- What changes the day and the time ----
 
@@ -1018,8 +1034,8 @@ private fun CheckInButton(
                 }
             }
             Text(
-                next.freeFrom?.let { stringResource(R.string.freeFrom, it.time().inOnePiece()) }
-                    ?: stringResource(R.string.dayAndTime, next.moment.day(today), next.moment.time().inOnePiece()),
+                next.freeFrom?.let { stringResource(R.string.freeFrom, it.timeInOnePiece()) }
+                    ?: stringResource(R.string.dayAndTime, next.moment.day(today), next.moment.timeInOnePiece()),
                 Modifier.testTag(TestTags.CHECK_IN_WHEN),
                 textAlign = TextAlign.Center,
                 style = MaterialTheme.typography.bodyMedium,

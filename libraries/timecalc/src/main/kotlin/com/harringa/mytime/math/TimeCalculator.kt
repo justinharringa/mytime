@@ -20,6 +20,10 @@ object TimeCalculator {
         this.clock = clock
     }
 
+    /** What now is for [totalTime]. */
+    @JvmStatic
+    fun now(): Instant = clock.instant()
+
     /**
      * The time between each in/out pair of [dateTimes], each rounded down to the minute. If the
      * last one has no pair, is from today and is in the past, the time from it until now counts
@@ -33,7 +37,7 @@ object TimeCalculator {
      */
     @JvmStatic
     @JvmOverloads
-    fun totalTime(dateTimes: List<ZonedDateTime>, at: Instant = clock.instant()): Duration {
+    fun totalTime(dateTimes: List<ZonedDateTime>, at: Instant = now()): Duration {
         var totalDuration = Duration.ZERO
         var index = 0
         while (index + 1 < dateTimes.size) {

@@ -216,6 +216,20 @@ public class MyTimeMainActivityUndoTest {
                 new JustSaved(List.of(checkIn, checkIn), CheckInTime.Now.INSTANCE).toCorrect(moment.plusHours(1)));
     }
 
+    // Saved for a day in New York, and taken back after the flight home
+    @Test
+    public void aTimeOfAnotherDayIsPutRightWhereThatWas() {
+        final ZoneId newYork = ZoneId.of("America/New_York");
+        final ZonedDateTime now = ZonedDateTime.of(2026, 1, 7, 9, 0, 0, 0, ZoneId.of("America/Los_Angeles"));
+        final ZonedDateTime moment = ZonedDateTime.of(2026, 1, 5, 17, 30, 0, 0, newYork);
+        final CheckInTime.Custom pick = new CheckInTime.Custom(moment.toLocalDateTime(), false, true, null);
+
+        final CheckInTime again = new JustSaved(List.of(new ListedCheckIn(1, moment)), pick).toCorrect(now);
+
+        assertEquals(moment, again.at(now));
+        assertEquals(new CheckInTime.Custom(moment.toLocalDateTime(), false, true, newYork), again);
+    }
+
     // Whether the next one is in or out has been shown by then, and it would be the wrong way round
     @Test
     public void thereIsNoUndoWhileTheNextOneIsBeingSaved() throws Exception {
@@ -223,6 +237,7 @@ public class MyTimeMainActivityUndoTest {
             checkIn();
             setTheClockForward(Duration.ofMinutes(5));
             letPass(1000);
+            waitUntil("the button", () -> screen.isReadyForTheNext());
             try (Databases.Hold hold = Databases.holdUpSaves(context)) {
                 screen.checkInButton().click();
                 undo();
@@ -372,12 +387,13 @@ public class MyTimeMainActivityUndoTest {
             waitUntil("the check-in", () -> provider.getAll().size() == 2);
             // The clock goes to the next minute between the two
             setTheClockForward(Duration.ofMinutes(1));
-            assertEquals("Check Out", screen.checkInAction());
+            waitUntil("the button", () -> screen.checkInAction().equals("Check Out"));
             screen.checkInButton().press("Enter");
             settle();
             assertEquals(2, provider.getAll().size());
 
             letPass(1000);
+            waitUntil("the button", () -> screen.isReadyForTheNext());
             screen.checkInButton().press("Enter");
             waitUntil("the next one", () -> provider.getAll().size() == 3);
         }
@@ -389,7 +405,7 @@ public class MyTimeMainActivityUndoTest {
             pickTime(screen, 17, 0);
             checkIn();
             scenario.recreate();
-            settle();
+            waitUntil("the message", () -> said() != null);
             assertEquals("Checked in at 5:00 PM", said());
             letPass(1000);
             undo();
@@ -626,6 +642,7 @@ public class MyTimeMainActivityUndoTest {
             assertEquals(ViewCompat.ACCESSIBILITY_LIVE_REGION_NONE, liveRegion());
 
             setTheClockForward(Duration.ofMinutes(1));
+            waitUntil("the list", () -> screen.isReadyForTheNext());
             assertEquals("Not saved yet. You would be checked out at 9:00 AM. Today: 1h 00m, not 9h 01m.", screen.status());
             assertEquals(ViewCompat.ACCESSIBILITY_LIVE_REGION_NONE, liveRegion());
 
@@ -720,7 +737,7 @@ public class MyTimeMainActivityUndoTest {
             waitUntil("the focus", () -> screen.checkInButton().hasFocus());
 
             // A second Enter would save it again
-            assertTrue(screen.checkInButton().isEnabled());
+            waitUntil("the button", () -> screen.checkInButton().isEnabled());
             screen.checkInButton().press("Enter");
             settle();
             assertEquals(1, provider.getAll().size());
@@ -818,6 +835,8 @@ public class MyTimeMainActivityUndoTest {
 
     private void checkIn() {
         final int before = provider.getAll().size();
+        // It does nothing until the list has been read again, after a rotation or another time
+        waitUntil("the button to be enabled", () -> screen.isReadyForTheNext());
         screen.checkInButton().click();
         waitUntil("the check-in to be saved", () -> provider.getAll().size() == before + 1);
         waitUntil("the button and the message", () -> screen.isReadyForTheNext() && said() != null);
