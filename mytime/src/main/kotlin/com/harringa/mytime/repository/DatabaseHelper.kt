@@ -51,7 +51,8 @@ class DatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME
 
         /**
          * Not used yet. For a shift through midnight: the day the check-in counts for, 2026-01-05.
-         * NULL where that is the date it has on the clock of its zone. Such a shift needs it on
+         * NULL where that is the date it has on the clock of its zone or, for a check-out after a flight,
+         * the day of its check-in: `byDay` has that. Such a shift needs it on
          * each of its times, also on one whose date it is: without a zone, the date of that one changes
          * with the zone of the phone, and the shift would come apart.
          */

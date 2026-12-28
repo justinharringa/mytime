@@ -73,12 +73,19 @@ class PhoneClock(private val context: Context) {
      * country or the city: Japan Time.
      */
     fun zoneInShort(moment: ZonedDateTime): String =
-        zonesInShort.getOrPut(moment.zone.id) { zone(moment, "v") }
+        zonesInShort.getOrPut(moment.zoneAndOffset()) { zone(moment, "v") }
 
     /** The same where there is more room, and nothing beside it that says what it is: Pacific Time. */
-    fun zoneInFull(moment: ZonedDateTime): String = zonesInFull.getOrPut(moment.zone.id) {
-        zoneInShort(moment).let { if (it.any(Char::isWhitespace)) it else zone(moment, "vvvv") }
+    fun zoneInFull(moment: ZonedDateTime): String = zonesInFull.getOrPut(moment.zoneAndOffset()) {
+        // Capitals only, or GMT+9. Japanese has no spaces to tell a name by, nor capitals.
+        zoneInShort(moment).let { name ->
+            val isAnAbbreviation = name.all { it.isUpperCase() || !it.isLetter() }
+            if (isAnAbbreviation) zone(moment, "vvvv") else name
+        }
     }
+
+    // A zone that has no name is called by its offset, and that is another one in summer
+    private fun ZonedDateTime.zoneAndOffset() = zone.id + offset
 
     private val zonesInShort = HashMap<String, String>()
     private val zonesInFull = HashMap<String, String>()

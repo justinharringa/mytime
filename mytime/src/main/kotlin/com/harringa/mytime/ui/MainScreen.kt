@@ -147,23 +147,34 @@ class CheckInList @JvmOverloads constructor(
             .map { it.copy(moment = it.moment.truncatedTo(ChronoUnit.MINUTES)) }
         // After any that is saved for the very same moment
         val one = ListedCheckIn(Long.MAX_VALUE, moment)
-        val (day, checkIns) = (near + one).byDay().entries.first { one in it.value }
-        return DayWithOneMore(day, checkIns.map { it.moment }, checkIns.indexOf(one))
+        val days = (near + one).byDay()
+        val (day, checkIns) = days.entries.first { one in it.value }
+        return DayWithOneMore(day, checkIns.map { it.moment }, checkIns.indexOf(one), CheckInList(days))
     }
 
     /** The day that the user is checked in on at [now], or null: today, or the one that they flew on. */
     fun openDay(now: ZonedDateTime): LocalDate? = dayWith(now).takeIf { it.isCheckOut }?.day
 
     /**
-     * The zone that a time for [day] is in, if that is not today: where the last check-in of the day
-     * was made. Null if the phone's clock, in [phone], shows the same.
+     * The zone that a time for [day] is in, if that is not today: where the last check-in of that date
+     * was made. Not that of a check-out after a flight into another date, where it was not [day] any
+     * more. Null if the phone's clock, in [phone], shows the same.
      */
     fun zoneOf(day: LocalDate, phone: ZoneId): ZoneId? =
-        ofDay(day).lastOrNull()?.moment?.takeUnless { it.isOnTheClockOf(phone) }?.zone
+        ofDay(day).lastOrNull { it.dateTime.toLocalDate() == day }?.moment?.takeUnless { it.isOnTheClockOf(phone) }?.zone
 }
 
-/** @param at the place in [checkIns] of the one that is not saved */
-class DayWithOneMore(val day: LocalDate, val checkIns: List<ZonedDateTime>, private val at: Int) {
+/**
+ * @param at the place in [checkIns] of the one that is not saved
+ * @param list [day] and the ones around it as they would be. Another one can change as well: a check-in
+ * that comes after this one may have been the check-out of a flight, and is then the first of its own day.
+ */
+class DayWithOneMore(
+    val day: LocalDate,
+    val checkIns: List<ZonedDateTime>,
+    private val at: Int,
+    val list: CheckInList,
+) {
 
     /** In and out take turns. */
     val isCheckOut: Boolean get() = at % 2 == 1
@@ -437,7 +448,9 @@ private fun DayList(
     val interactions = remember { MutableInteractionSource() }
     val focused by interactions.collectIsFocusedAsState()
     var chosen by remember { mutableIntStateOf(0) }
-    val rowForKeys by remember { derivedStateOf { state.rowForKeys(chosen, ::covered) } }
+    val rowForKeys by remember { derivedStateOf {
+            state.rowForKeys(chosen, ::covered) { if (headingsNow.above(it) == null) 0 else headingHeightNow }
+        } }
     // Only to who uses keys. The list keeps the focus when the user goes on with a finger,
     // and in touch mode the system may hand it the focus that something else gave up.
     val showsItsRow = focused && LocalInputModeManager.current.inputMode == InputMode.Keyboard

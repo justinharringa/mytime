@@ -82,9 +82,21 @@ sealed interface CheckInTime {
         fun onDay(day: LocalDate, now: ZonedDateTime, zone: ZoneId? = null): Custom =
             nearest(day.atTime(picked.toLocalTime()), now, zone).copy(switched = true)
 
-        /** The same day and time on the clock of [zone]. */
-        fun inZone(zone: ZoneId?, now: ZonedDateTime): Custom =
-            if (zone == this.zone) this else nearest(picked, now, zone).copy(switched = switched)
+        /**
+         * The same day and time on the clock of [there], where the user was on that day, as far as the
+         * list has it. Not if this has a zone already, or is a guess that would then be yet to come:
+         * 23:50 at 00:40, for someone who landed at that time yesterday, and who was three hours
+         * behind when they checked in.
+         *
+         * @param there null for the zone of the phone
+         */
+        fun whereTheUserWas(there: ZoneId?, now: ZonedDateTime): Custom {
+            if (zone != null || there == null) {
+                return this
+            }
+            val then = nearest(picked, now, there).copy(switched = switched)
+            return if (!switched && then.at(now).isAfter(now) && !at(now).isAfter(now)) this else then
+        }
 
         /**
          * What this is once the user confirms [time] at [now], in a picker that opened with this

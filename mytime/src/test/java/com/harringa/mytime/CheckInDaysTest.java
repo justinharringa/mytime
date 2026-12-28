@@ -12,6 +12,7 @@ import android.content.Context;
 
 import androidx.test.core.app.ApplicationProvider;
 
+import com.harringa.mytime.repository.CheckIn;
 import com.harringa.mytime.repository.CheckInContentProvider;
 import com.harringa.mytime.testing.Databases;
 import com.harringa.mytime.testing.ResetCheckInContentProviderRule;
@@ -143,6 +144,20 @@ public class CheckInDaysTest {
         assertEquals(List.of(DAY.atTime(17, 30)), times(loaded.get(10, TimeUnit.SECONDS).get(DAY)));
     }
 
+    // One of another phone's, from an import, and one from before the app saved it
+    @Test
+    public void aCheckInWithoutAZoneThatIsKnownIsOnThePhonesClock() throws Exception {
+        final Instant nine = DAY.atTime(9, 0).atZone(NEW_YORK).toInstant();
+        provider.saveCheckIns(List.of(
+                new CheckIn(nine, "Mars/Olympus_Mons"), new CheckIn(nine.plusSeconds(3600), null),
+                new CheckIn(nine.plusSeconds(7200), "America/Los_Angeles")));
+
+        assertEquals(List.of(DAY.atTime(9, 0), DAY.atTime(10, 0), DAY.atTime(8, 0)), times(load(NEW_YORK).get(DAY)));
+        assertEquals(
+                List.of(DAY.atTime(8, 0), DAY.atTime(9, 0), DAY.atTime(8, 0)),
+                times(load(ZoneId.of("America/Chicago")).get(DAY)));
+    }
+
     // A full disk, say. The user has been told it is deleted by its going from the list, so
     // they must be told that it is not.
     @Test
@@ -157,7 +172,7 @@ public class CheckInDaysTest {
         for (TransferOutcomes.Unseen unseen : outcomes.getUnseen().getValue()) {
             reported.add(unseen.getOutcome());
         }
-        assertEquals(List.of(new TransferOutcome.CheckInNotDeleted(DAY.atTime(9, 0))), reported);
+        assertEquals(List.of(new TransferOutcome.CheckInNotDeleted(DAY.atTime(9, 0).atZone(NEW_YORK))), reported);
         assertEquals(List.of(nine), load().get(DAY));
     }
 

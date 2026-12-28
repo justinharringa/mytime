@@ -17,6 +17,8 @@ import org.robolectric.annotation.Config;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.ZonedDateTime;
+import java.time.ZoneId;
 
 /** What the user is told, word for word: TalkBack reads these out. */
 @RunWith(RobolectricTestRunner.class)
@@ -161,8 +163,8 @@ public class TransferMessagesTest {
     public void aCheckInThatWasNotSavedIsNamedByItsTime() {
         assertEquals(
                 "The check-in at 7:30 AM could not be saved.",
-                describe(new TransferOutcome.CheckInNotSaved(LocalDate.now().atTime(7, 30))));
-        assertEquals("Not saved", title(new TransferOutcome.CheckInNotSaved(LocalDate.now().atTime(7, 30))));
+                describe(new TransferOutcome.CheckInNotSaved(LocalDate.now().atTime(7, 30).atZone(ZoneId.systemDefault()))));
+        assertEquals("Not saved", title(new TransferOutcome.CheckInNotSaved(LocalDate.now().atTime(7, 30).atZone(ZoneId.systemDefault()))));
     }
 
     // The user makes it again, and must not take it for one of today
@@ -170,13 +172,13 @@ public class TransferMessagesTest {
     public void aCheckInOfAnotherDayThatWasNotSavedIsNamedByItsDayToo() {
         assertEquals(
                 "The check-in at 5:00 PM on Monday, January 5, 2026 could not be saved.",
-                describe(new TransferOutcome.CheckInNotSaved(LocalDateTime.of(2026, 1, 5, 17, 0))));
+                describe(new TransferOutcome.CheckInNotSaved(LocalDateTime.of(2026, 1, 5, 17, 0).atZone(ZoneId.systemDefault()))));
     }
 
     // By its day as well: a check-in of any day can be deleted, and the list has many 09:00s
     @Test
     public void aCheckInThatWasNotDeletedIsNamedByItsTimeAndDay() {
-        final TransferOutcome notDeleted = new TransferOutcome.CheckInNotDeleted(LocalDateTime.of(2026, 1, 5, 9, 0));
+        final TransferOutcome notDeleted = new TransferOutcome.CheckInNotDeleted(LocalDateTime.of(2026, 1, 5, 9, 0).atZone(ZoneId.systemDefault()));
 
         assertEquals(
                 "The 9:00 AM check-in on Monday, January 5, 2026 could not be deleted. It is still saved.",
@@ -184,12 +186,23 @@ public class TransferMessagesTest {
         assertEquals("Delete a check-in", title(notDeleted));
     }
 
+    @Test
+    public void aCheckInOfAnotherTimeZoneIsNamedWithIt() {
+        final ZonedDateTime inTokyo = LocalDateTime.of(2026, 1, 5, 17, 30).atZone(ZoneId.of("Asia/Tokyo"));
+        assertEquals(
+                "The 5:30 PM Japan Time check-in on Monday, January 5, 2026 could not be deleted. It is still saved.",
+                describe(new TransferOutcome.CheckInNotDeleted(inTokyo)));
+        assertEquals(
+                "The check-in at 5:30 PM Japan Time on Monday, January 5, 2026 could not be saved.",
+                describe(new TransferOutcome.CheckInNotSaved(inTokyo)));
+    }
+
     // As the list shows it, without the seconds an old version of the app saved
     @Test
     public void aCheckInThatWasNotDeletedIsNamedByItsMinute() {
         assertEquals(
                 "The 5:30 PM check-in on Tuesday, January 6, 2026 could not be deleted. It is still saved.",
-                describe(new TransferOutcome.CheckInNotDeleted(LocalDateTime.of(2026, 1, 6, 17, 30, 59))));
+                describe(new TransferOutcome.CheckInNotDeleted(LocalDateTime.of(2026, 1, 6, 17, 30, 59).atZone(ZoneId.systemDefault()))));
     }
 
     // The file may be the user's only good backup: they must not be told to distrust it

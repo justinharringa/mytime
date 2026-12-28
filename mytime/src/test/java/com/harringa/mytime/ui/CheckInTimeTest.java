@@ -378,18 +378,35 @@ public class CheckInTimeTest {
         assertEquals(day.plusDays(1).atTime(17, 30).atZone(tokyo), changed.onDay(day.plusDays(1), now, tokyo).at(now));
         assertEquals(newYork(2026, 1, 11, 17, 30, 0), changed.onDay(LocalDate.of(2026, 1, 11), now).at(now));
 
-        for (CheckInTime time : new CheckInTime[] {inTokyo, changed, changed.movedBy(1, now), changed.inZone(null, now)}) {
+        for (CheckInTime time : new CheckInTime[] {inTokyo, changed, changed.movedBy(1, now)}) {
             assertEquals(time, CheckInTime.fromSaved(time.toSaved()));
         }
-        assertEquals(newYork(2026, 1, 6, 17, 30, 0), changed.inZone(null, now).at(now));
-        assertEquals(changed, changed.inZone(null, now).inZone(tokyo, now));
+        // It has one, and that stays
+        assertEquals(changed, changed.whereTheUserWas(NEW_YORK, now));
+    }
+
+    // Landed in New York at 23:50, and it is 00:40 now. On the clock of where the user checked in, 23:50
+    // is yet to come, and nobody means that when the app has guessed the day.
+    @Test
+    public void aTimeOnAGuessedDayIsNotMovedIntoTheFuture() {
+        final ZoneId losAngeles = ZoneId.of("America/Los_Angeles");
+        final ZonedDateTime now = newYork(2026, 1, 7, 0, 40, 0);
+        final CheckInTime.Custom landed = CheckInTime.confirmed(LocalTime.of(23, 50), now.toLocalDate(), now);
+        assertEquals(newYork(2026, 1, 6, 23, 50, 0), landed.whereTheUserWas(losAngeles, now).at(now));
+        assertEquals(landed, landed.whereTheUserWas(null, now));
+
+        final CheckInTime.Custom before = CheckInTime.confirmed(LocalTime.of(15, 0), now.toLocalDate(), now);
+        assertEquals(LocalDateTime.of(2026, 1, 6, 15, 0).atZone(losAngeles), before.whereTheUserWas(losAngeles, now).at(now));
+        // The user has chosen the day
+        final CheckInTime.Custom chosen = landed.onDay(LocalDate.of(2026, 1, 6), now);
+        assertEquals(LocalDateTime.of(2026, 1, 6, 23, 50).atZone(losAngeles), chosen.whereTheUserWas(losAngeles, now).at(now));
     }
 
     // 01:30 comes twice in New York that night. Seen from later, the second one is nearer.
     @Test
     public void aTimeThatAnotherZoneShowsTwiceIsTheOneNearestToNow() {
         final ZonedDateTime now = ZonedDateTime.of(2026, 11, 3, 9, 0, 0, 0, ZoneId.of("Asia/Tokyo"));
-        final CheckInTime.Custom time = new CheckInTime.Custom(LocalDateTime.of(2026, 11, 1, 1, 30)).inZone(NEW_YORK, now);
+        final CheckInTime.Custom time = new CheckInTime.Custom(LocalDateTime.of(2026, 11, 1, 1, 30)).whereTheUserWas(NEW_YORK, now);
         assertEquals(newYork(2026, 11, 1, 1, 30, 0).withLaterOffsetAtOverlap(), time.at(now));
         assertEquals(time, CheckInTime.fromSaved(time.toSaved()));
     }

@@ -39,7 +39,6 @@ import com.harringa.mytime.view.ListedCheckIn
 import com.harringa.mytime.view.PhoneClock
 import com.harringa.mytime.view.fullDate
 import java.time.LocalDate
-import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.util.Locale
@@ -144,6 +143,9 @@ class MyTimeMainActivity : ComponentActivity() {
     // after one, or after an undo. What the button says is out of date until both are done.
     private var isSaving = false
     private var listIsBehind = false
+
+    // To another time zone, and the list has not been read again since
+    private var phoneHasMoved = false
     private var shownOutcome by mutableStateOf<TransferOutcomes.Unseen?>(null)
     private var deleteQuestion by mutableStateOf<DeleteQuestion?>(null)
 
@@ -293,7 +295,9 @@ class MyTimeMainActivity : ComponentActivity() {
                         // after that.
                         val clock = ZonedDateTime.now()
                         if (clock.zone != now.zone) {
-                            // Another day may begin and end elsewhere, for every check-in
+                            // Another day may have begun or ended here, and each check-in without a
+                            // zone goes with the phone
+                            phoneHasMoved = true
                             updateCheckInList(isBehind = true)
                         }
                         now = clock
@@ -532,7 +536,7 @@ class MyTimeMainActivity : ComponentActivity() {
         if (customTime === custom) {
             val now = ZonedDateTime.now()
             val picked = custom.picked(now, usedPicks::contains)
-            pick(picked.inZone(picked.zone ?: zoneOf(picked.picked.toLocalDate(), now), now))
+            pick(picked.whereTheUserWas(zoneOf(picked.picked.toLocalDate(), now), now))
             close(custom)
         }
     }
@@ -672,7 +676,7 @@ class MyTimeMainActivity : ComponentActivity() {
                     // when this activity is gone by now, so not from the code below.
                     Log.e(TAG, "Could not save the check-in", e.withoutMessages())
                     custom?.let { usedPicks.saveEnds(it, isSaved = false) }
-                    outcomes.add(TransferOutcome.CheckInNotSaved(moments.last().toLocalDateTime()))
+                    outcomes.add(TransferOutcome.CheckInNotSaved(moments.last()))
                     null
                 },
             )
@@ -688,7 +692,7 @@ class MyTimeMainActivity : ComponentActivity() {
                 // it, an import say
                 Toast.makeText(
                     this@MyTimeMainActivity,
-                    duplicateMessage(moments.last().toLocalDateTime()),
+                    duplicateMessage(moments.last()),
                     Toast.LENGTH_SHORT,
                 ).show()
             }
@@ -707,8 +711,8 @@ class MyTimeMainActivity : ComponentActivity() {
     }
 
     // With its day if that is not today, which the time does not say
-    private fun duplicateMessage(checkIn: LocalDateTime): String {
-        val time = PhoneClock(this).time(checkIn)
+    private fun duplicateMessage(checkIn: ZonedDateTime): String {
+        val time = PhoneClock(this).timeThere(checkIn)
         val day = checkIn.toLocalDate()
         return if (day == LocalDate.now()) {
             getString(R.string.duplicateCheckInMessage, time)
@@ -758,6 +762,14 @@ class MyTimeMainActivity : ComponentActivity() {
             }
             if (!isFinishing) {
                 checkIns = CheckInList(read, keepsItsPlace = keepPlace, showing = showing)
+                if (phoneHasMoved) {
+                    phoneHasMoved = false
+                    // The day that a time is set for is now one that was spent elsewhere
+                    val now = ZonedDateTime.now()
+                    (checkInTime as? CheckInTime.Custom)?.let {
+                        checkInTime = it.whereTheUserWas(zoneOf(it.picked.toLocalDate(), now), now)
+                    }
+                }
                 listIsBehind = false
                 updateCheckInEnabled()
             }

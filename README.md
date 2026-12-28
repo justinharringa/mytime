@@ -41,7 +41,7 @@ What you pick stays for as long as you stay in the app, also through a rotation,
 
 ## Adding a missing check-in
 
-A day before today with a check-in that has no pair says **Missing a time**, with a plus sign. Tap the day, however long ago it is: the time picker opens for it, with the day as its title. **OK** picks the time, and the big button then saves it on that day, which the list shows with its new total. The day stays when you correct the time. With TalkBack, double-tap the day; with a keyboard or a D-pad, go to the day with the arrow keys and press **Enter**.
+A day before today with a check-in that has no pair says **Missing a time**, with a plus sign, unless you are still checked in on it [after a flight](#the-time-zone-of-a-check-in). Tap the day, however long ago it is: the time picker opens for it, with the day as its title. **OK** picks the time, and the big button then saves it on that day, which the list shows with its new total. The day stays when you correct the time. With TalkBack, double-tap the day; with a keyboard or a D-pad, go to the day with the arrow keys and press **Enter**.
 
 Only a day that is missing a check-in takes one this way. For a day that has none, or that has a pair for each, tap **Day**, pick it, and set the time. A day that had none is then missing its second one, so tap it in the list for that.
 
@@ -88,18 +88,18 @@ The format is `CheckInCsv` in `mytime/src/main/kotlin/com/harringa/mytime/transf
 
 ## The time zone of a check-in
 
-Each check-in is saved with the time zone that the phone is in, and is shown on the clock of that zone from then on, wherever the phone is later. One from before the app saved the zone (1.5 and older) has none, and is shown on the phone's clock. So is one with a zone that the phone does not know, from an import.
+Each check-in is saved with the time zone that the phone is in (or was in that day, for a time you add to an earlier one: see below), and is shown on the clock of that zone from then on, wherever the phone is later. One from before the app saved the zone (1.5 and older) has none, and is shown on the phone's clock. So is one with a zone that the phone does not know, from an import.
 
-A zone is only named where its clock shows another time than the phone's. Who never travels sees none, and Toronto is not named on a phone in New York.
+Zones are only named where the list has a time that the phone's clock does not show. Who never travels sees none, and neither does a phone in New York for a day in Toronto, as their clocks are the same.
 
 - **Days in another zone** are under a heading with its name: **Pacific Time**, **Japan Time**. It stays at the top while the list is scrolled through them. The days of the phone's own zone get one only where they come below those of another.
 - **A day in more than one zone**, as with a flight, has no heading and names them itself: 8:00 AM PT – 6:30 PM ET. So does today, once you have landed: 8:00 AM PT – now.
 - The names are Android's, in the phone's language. They are the ones for all year (PT, and not PST or PDT). Most zones have no short one, and then it is the country or the city.
 - TalkBack says the zone with each such day, as it can get to a day without its heading. The line above the buttons, the big button and the question before a delete name it with the time.
 
-**A check-out after a flight** counts for the day of its check-in, also where it is another day by then: from Los Angeles in the morning, you land in Tokyo the next afternoon. It is one if the check-in before it is open and at most 16 hours earlier, and the clocks of the two zones differ. This follows from the times and the zones whenever the list is read, and is not saved (`CheckInsByDay.kt`). In one zone, a shift through midnight is two days as before.
+**A check-out after a flight** counts for the day of its check-in, also where it is another day by then: from Los Angeles in the morning, you land in Tokyo the next afternoon. It is one if the check-in before it is open and at most 16 hours earlier, and the clocks of the two zones differ. (On the same date, in and out take turns as ever, however long that date is with a flight.) This follows from the times and the zones whenever the list is read, and is not saved (`CheckInsByDay.kt`). In one zone, a shift through midnight is two days as before.
 
-**A time for a day that is not today** is one on the clock of that day's last check-in, whether you tap the day in the list, pick it with **Day**, or it is the day that a time you pick falls on. The time picker for a day in the list and the big button say which zone that is, and it is saved with the time. A day without check-ins is on the phone's clock. A time that is added to a day without zones is saved without one as well, or the two of a pair could end up on two clocks.
+**A time for a day that is not today** is one on the clock of the last check-in with that date, whether you tap the day in the list, pick it with **Day**, or it is the day that a time you pick falls on. The time picker for a day in the list and the big button say which zone that is, and it is saved with the time. A day without check-ins is on the phone's clock, and so is a time whose day the app has guessed, if it would be yet to come on the other one. If the phone changes its zone while a time is set, the same rule goes for that. A time that is added to a day without zones is saved without one as well, or the two of a pair could end up on two clocks.
 
 The table is in `DatabaseHelper`. It also has a column each for #115 and #116, which nothing uses yet. An older version of the app does not open a newer database, and leaves it as it is. A phone without the space for the new columns shows a message instead of the list, and tries again the next time the app opens. Nothing is lost by that.
 

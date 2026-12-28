@@ -58,7 +58,7 @@ class CheckInDays(
             // A full disk, say. The check-ins are still there, and the user must hear of it:
             // also when the screen that asked is gone by now, so through the outcomes.
             Log.e(TAG, "Could not delete the check-in", e.withoutMessages())
-            these.forEach { outcomes.add(TransferOutcome.CheckInNotDeleted(it.dateTime)) }
+            these.forEach { outcomes.add(TransferOutcome.CheckInNotDeleted(it.moment)) }
         }
     }
 

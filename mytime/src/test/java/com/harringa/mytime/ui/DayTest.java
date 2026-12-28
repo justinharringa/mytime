@@ -19,6 +19,8 @@ import androidx.test.core.app.ApplicationProvider;
 
 import com.harringa.mytime.Preferences;
 
+import com.harringa.mytime.testing.TimeZoneRule;
+import org.junit.Rule;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
@@ -38,6 +40,9 @@ public class DayTest {
 
     // A past day, so totals don't depend on the current time
     private static final LocalDate PAST_DAY = LocalDate.of(2026, 1, 5);
+
+    @Rule
+    public final TimeZoneRule timeZone = new TimeZoneRule("America/New_York");
 
     private final Context context = ApplicationProvider.getApplicationContext();
 
@@ -322,7 +327,7 @@ public class DayTest {
         final Day day = dayOf(
                 List.of(at("2026-01-06T09:00", "America/Toronto"), at("2026-01-06T17:00", "America/New_York")), false);
         assertEquals("9:00 AM – 5:00 PM", plain(day.getTimes()));
-        assertFalse(day.getSpoken(), day.getSpoken().contains("ET"));
+        assertEquals("Tuesday, January 6, 2026. Total 8 hours. Times: 9:00 AM, 5:00 PM", day.getSpoken());
     }
 
     // Still checked in after a flight: also where it is another day now. The total goes up to now.
@@ -357,6 +362,16 @@ public class DayTest {
             }
         }
         assertEquals("9:00 AM", plain(clock.timeThere(at("2026-01-06T09:00", "America/Toronto"), ZoneId.of("America/New_York"))));
+    }
+
+    // Japanese has no spaces to tell a name from an abbreviation by, and names Los Angeles in both
+    @Test
+    @Config(sdk = {26, 36}, qualifiers = "ja-rJP")
+    public void aZoneHasOneNameInALanguageWithoutSpaces() {
+        final PhoneClock clock = new PhoneClock(context);
+        final ZonedDateTime moment = at("2026-01-06T09:00", "America/Los_Angeles");
+        assertEquals(clock.zoneInShort(moment), clock.zoneInFull(moment));
+        assertTrue(clock.zoneInFull(moment), clock.zoneInFull(moment).contains("ロサンゼルス"));
     }
 
     private Day dayOf(List<ZonedDateTime> checkIns, boolean isOpen) {

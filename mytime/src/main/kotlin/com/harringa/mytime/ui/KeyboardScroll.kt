@@ -189,10 +189,19 @@ private val Key.isAClickKey: Boolean
 /**
  * The row that keys act on, and that shows it: [chosen] while any of it is in view. A list that
  * a finger has scrolled since may show none of it, and the row is then the first that is in
- * view from its top on, under what is [covered].
+ * view from its top on, under what is [covered]. The top of a row can be a [heading], which is not
+ * what the keys act on.
  */
-internal fun LazyListState.rowForKeys(chosen: Int, covered: (row: Int) -> Int): Int {
-    val inView = layoutInfo.visibleItemsInfo
+internal fun LazyListState.rowForKeys(
+    chosen: Int,
+    covered: (row: Int) -> Int,
+    heading: (row: Int) -> Int = { 0 },
+): Int {
+    // Not one of which there is only the heading, or that is all under the one on top
+    val inView = layoutInfo.visibleItemsInfo.filter {
+        it.offset + it.size > layoutInfo.viewportStartOffset + covered(it.index) &&
+            it.offset + heading(it.index) < layoutInfo.viewportEndOffset
+    }
     if (inView.any { it.index == chosen }) {
         return chosen
     }

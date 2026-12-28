@@ -133,7 +133,8 @@ class CheckInContentProvider private constructor(context: Context) {
     }
 
     // The first day, as the phone's time zone divides the days, that would have more than
-    // [most] check-ins with [toSave] on top of [saved]: the days as the list shows them
+    // [most] check-ins with [toSave] on top of [saved]: much the
+    // days that the list shows, where some can be those of another zone
     private fun firstDayOver(most: Int, saved: List<Long>, toSave: List<Long>): LocalDate? {
         val zone = ZoneId.systemDefault()
         fun dayOf(millis: Long) = Instant.ofEpochMilli(millis).atZone(zone).toLocalDate()

@@ -44,7 +44,7 @@ private const val BETWEEN_SPANS = "    "
  * @param total the time between the check-ins, or that the day is missing a check-in
  * @param isMissingACheckIn whether the day is over and a check-in has no pair: there is one to add
  * @param reachedTarget whether [total] is a total of at least the target
- * @param isOver whether the day is before today. The total of today is still on its way.
+ * @param isOver whether the day is before today, and the user is not checked in on it any more. The total of today is still on its way.
  * @param spoken the whole row as one sentence. The visible texts do not read aloud well
  * ("Mon, Jan 5", "8h 30m", "9:00 AM – 5:30 PM"): here the date is spelled out, the total is in words,
  * and each time is one that a speech engine reads as a time of day.

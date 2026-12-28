@@ -13,8 +13,8 @@ import java.time.temporal.ChronoUnit
  * What the bar under the list says, and what its button saves. All of it from one look at the list,
  * the clock and what is picked, so that no part of it says something else than another.
  *
- * The database only has moments. Whether one is checking in or out follows from its place in its
- * day: the first is in, the second out, and so on.
+ * The database only has moments and time zones. Whether one is checking in or out follows from its
+ * place in its day: the first is in, the second out, and so on.
  *
  * @param pick what the user has picked
  * @param moment the minute that this is for, which is the one that the button names and saves
@@ -69,7 +69,10 @@ class NextCheckIn private constructor(
          * have been, and who is checked in by the last of them would be checked out, or the other
          * way round. The total can go up all the same: 8:30 AM, for someone who only checked in at
          * 9:00 AM, makes that one a check-out. Also yesterday, for who may still be checked in since.
-         * @param isOver whether the day is before today
+         * @param isOver whether the day is before today, and the time changes nothing about today: the
+         * user is not checked in on that day any more, and has not checked out of it today
+         * @param isAnotherDay whether [day] is not the one that the time counts for, but one that would
+         * be missing a time by it: its first check-in was the check-out of a flight until then
          */
         data class WouldBe(
             val moment: ZonedDateTime,
@@ -79,6 +82,7 @@ class NextCheckIn private constructor(
             val totalNow: Duration?,
             val leaves: Line?,
             val isOver: Boolean,
+            val isAnotherDay: Boolean = false,
         ) : Line {
 
             /**
@@ -87,7 +91,7 @@ class NextCheckIn private constructor(
              * as well, and for yesterday it most likely is.
              */
             val needsALook: Boolean
-                get() = leaves != null && !isOver || totalNow != null && (isMissingATime || (total ?: Duration.ZERO) < totalNow)
+                get() = isAnotherDay || leaves != null && !isOver || totalNow != null && (isMissingATime || (total ?: Duration.ZERO) < totalNow)
         }
 
         data class CheckedInSince(val moment: ZonedDateTime) : Line
@@ -194,8 +198,8 @@ class NextCheckIn private constructor(
 
         private fun CheckInList.lineFor(minute: ZonedDateTime): Line {
             val today = on(minute.toLocalDate())
-            val later = today.firstOrNull { it.isAfter(minute.plusMinutes(1)) }
             val now = dayWith(minute)
+            val later = (on(now.day) + today).firstOrNull { it.isAfter(minute.plusMinutes(1)) }
             val untilNow = now.checkIns.filterNot { it.isAfter(minute) }.dropLast(1)
             return when {
                 later != null -> Line.LaterToday(later)
@@ -250,20 +254,52 @@ class NextCheckIn private constructor(
             } else {
                 total(before, minute, isOpen)
             }
-            val untilNow = day.filterNot { it.isAfter(minute) }
+            val latest = with.list.latestAt(minute)
+            val latestNow = latestAt(minute)
+            // With a flight, they can be of another day than this one
+            val isAboutNow = isToday || latest?.day == minute.toLocalDate() || latestNow?.day == minute.toLocalDate()
             val mayStillBeCheckedIn = with.day == minute.toLocalDate().minusDays(1) &&
                 on(minute.toLocalDate()).isEmpty() && openSinceYesterday(minute) != null
+            val leaves = latest?.takeIf {
+                (isAboutNow || mayStillBeCheckedIn) && it.moment.isAfter(moment) && it.isCheckOut != latestNow?.isCheckOut
+            }?.let { if (it.isCheckOut) Line.CheckedOutAt(it.moment) else Line.CheckedInSince(it.moment) }
+            val anotherDay = with.list.dates.firstOrNull {
+                it != with.day && it < minute.toLocalDate() && it != with.list.openDay(minute) &&
+                    !with.list.on(it).size.isEven() && on(it).size.isEven()
+            }
+            if (leaves == null && anotherDay != null) {
+                return Line.WouldBe(
+                    moment,
+                    anotherDay,
+                    total = null,
+                    isMissingATime = true,
+                    totalNow = on(anotherDay).takeIf { it.isNotEmpty() }?.let { TimeCalculator.totalTime(it) },
+                    leaves = null,
+                    isOver = true,
+                    isAnotherDay = true,
+                )
+            }
             return Line.WouldBe(
                 moment,
                 with.day,
                 total = total.takeUnless { isMissingATime || it.isZero },
                 isMissingATime,
                 totalNow = totalNow?.takeIf { day.last().isAfter(moment) || isMissingATime },
-                leaves = untilNow.lastOrNull()?.takeIf { (isToday || mayStillBeCheckedIn) && it.isAfter(moment) }
-                    ?.asTheLastOf(untilNow.size),
-                isOver,
+                leaves,
+                isOver = isOver && !(leaves != null && isAboutNow),
             )
         }
+
+        /** @param isCheckOut whether the user is checked out by the check-in at [moment], of [day] */
+        private class Latest(val day: LocalDate, val moment: ZonedDateTime, val isCheckOut: Boolean)
+
+        // The last check-in that has been at [minute], if there is one of these days
+        private fun CheckInList.latestAt(minute: ZonedDateTime): Latest? =
+            (-2L..2L).mapNotNull { daysLater ->
+                val day = minute.toLocalDate().plusDays(daysLater)
+                val untilNow = on(day).filterNot { it.isAfter(minute) }
+                untilNow.lastOrNull()?.let { Latest(day, it, isCheckOut = untilNow.size.isEven()) }
+            }.maxByOrNull { it.moment.toInstant() }
 
         private fun total(day: List<ZonedDateTime>, now: ZonedDateTime, isOpen: Boolean): Duration =
             if (isOpen && !day.size.isEven()) totalUntil(now.toInstant(), day) else TimeCalculator.totalTime(day, now.toInstant())

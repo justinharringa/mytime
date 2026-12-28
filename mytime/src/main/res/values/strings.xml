@@ -249,7 +249,7 @@
     <string name="helpMissingTitle">A day that is missing a time</string>
     <string name="helpMissing">A day that has ended while you were still checked in says Missing a time. Tap the day, set the time, and tap OK. Then tap the big button to save it.</string>
     <string name="helpInAndOut">In and out take turns, by the clock. So a time that you add before others changes what those are: a Check In after it becomes a Check Out. The line above the buttons says what would come of it, before you save.</string>
-    <string name="helpMidnight">Each day is added up by itself. If you go on past midnight, tap Still checked in on the next day. That saves a time at the end of the first day and one at the start of the next. If you travel, each time stays as the clock showed it there, and a check-out after a flight counts for the day you checked in.</string>
+    <string name="helpMidnight">Each day is added up by itself. If you go on past midnight, tap Still checked in on the next day. That saves a time at the end of the first day and one at the start of the next. If you travel, each time stays what the clock showed where you were, and a check-out after a flight counts for the day you checked in.</string>
     <string name="helpDeleting">Press and hold the day in the list. My Time asks before it deletes anything, and a delete cannot be undone. With TalkBack, Delete a check-in is also one of the day\'s actions.</string>
     <string name="helpFilesTitle">A backup, or a new phone</string>
     <string name="helpFiles">In the menu, Export check-ins saves them all to a file, and Import check-ins adds the ones in a file to those you have. Importing never changes or deletes a check-in.</string>

@@ -113,6 +113,50 @@ public class NextCheckInAfterAFlightTest {
         assertFalse(day.isMissingATime());
     }
 
+    // The real check-out was earlier than the one that is saved, which then checks in on its own day
+    @Test
+    public void aTimeBeforeTheCheckOutAfterAFlightWarnsThatThatOneWouldCheckIn() {
+        save("2026-01-06T11:00", LOS_ANGELES);
+        final ZonedDateTime out = save("2026-01-07T16:00", TOKYO);
+        final Line.WouldBe line = set("2026-01-07T15:30", TOKYO, "2026-01-07T17:00", TOKYO);
+        assertEquals(LocalDate.of(2026, 1, 6), line.getDay());
+        assertEquals(new Line.CheckedInSince(out), line.getLeaves());
+        assertTrue(line.getNeedsALook());
+
+        // Long after, that day is missing a time
+        final Line.WouldBe later = set("2026-01-07T15:30", TOKYO, "2026-01-12T17:00", TOKYO);
+        assertEquals(LocalDate.of(2026, 1, 7), later.getDay());
+        assertTrue(later.isMissingATime());
+        assertNull(later.getTotalNow());
+        assertNull(later.getLeaves());
+        assertTrue(later.getNeedsALook());
+    }
+
+    // The first check-in after the flight becomes the check-out of the day before it
+    @Test
+    public void aTimeThatTakesACheckInFromTheNextDaySaysSo() {
+        save("2026-01-06T08:00", LOS_ANGELES);
+        save("2026-01-06T10:00", LOS_ANGELES);
+        final ZonedDateTime in = save("2026-01-07T16:00", TOKYO);
+        final Line.WouldBe open = set("2026-01-06T09:30", LOS_ANGELES, "2026-01-07T17:00", TOKYO);
+        assertEquals(new Line.CheckedOutAt(in), open.getLeaves());
+        assertTrue(open.isOver() || open.getNeedsALook());
+
+        save("2026-01-07T18:00", TOKYO);
+        final Line.WouldBe line = set("2026-01-06T09:30", LOS_ANGELES, "2026-01-12T17:00", TOKYO);
+        assertEquals(LocalDate.of(2026, 1, 7), line.getDay());
+        assertTrue(line.isMissingATime());
+        assertEquals(Duration.ofHours(2), line.getTotalNow());
+        assertTrue(line.getNeedsALook());
+    }
+
+    @Test
+    public void aLaterTimeOfTheDayOfTheFlightIsTold() {
+        save("2026-01-06T11:00", LOS_ANGELES);
+        final ZonedDateTime later = save("2026-01-07T17:00", TOKYO);
+        assertEquals(new Line.LaterToday(later), now("2026-01-07T16:00", TOKYO).getLine());
+    }
+
     // Back home, for a day in Tokyo
     @Test
     public void aTimeForADayElsewhereIsOneOfThere() {
@@ -139,12 +183,25 @@ public class NextCheckInAfterAFlightTest {
         assertEquals(NEW_YORK, list.zoneOf(LocalDate.of(2026, 1, 6), LOS_ANGELES));
         assertNull(list.zoneOf(LocalDate.of(2026, 1, 7), NEW_YORK));
         assertNull(list.zoneOf(LocalDate.of(2026, 1, 8), NEW_YORK));
+
+        // Lunch on the day of a flight over the date line was where that day was
+        saved.clear();
+        save("2026-01-06T11:00", LOS_ANGELES);
+        save("2026-01-07T16:00", TOKYO);
+        assertEquals(LOS_ANGELES, list().zoneOf(LocalDate.of(2026, 1, 6), TOKYO));
+        assertNull(list().zoneOf(LocalDate.of(2026, 1, 6), LOS_ANGELES));
     }
 
     private ZonedDateTime save(String dateTime, ZoneId zone) {
         final ZonedDateTime moment = at(dateTime, zone);
         saved.add(new ListedCheckIn(saved.size() + 1, moment));
         return moment;
+    }
+
+    /** What is said of a time that is set, without a check-in for it. */
+    private Line.WouldBe set(String dateTime, ZoneId zone, String now, ZoneId phone) {
+        final CheckInTime time = new CheckInTime.Custom(LocalDateTime.parse(dateTime), false, true, zone);
+        return (Line.WouldBe) NextCheckIn.of(time, at(now, phone), list(), null).getLine();
     }
 
     private CheckInList list() {

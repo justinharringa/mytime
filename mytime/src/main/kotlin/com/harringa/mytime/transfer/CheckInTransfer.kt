@@ -17,7 +17,7 @@ import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.time.LocalDate
-import java.time.LocalDateTime
+import java.time.ZonedDateTime
 import java.time.ZoneId
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CoroutineDispatcher
@@ -285,15 +285,15 @@ sealed interface TransferOutcome {
 
     /**
      * Not a transfer, but told in the same way: the database did not take the check-in the
-     * user made for [checkIn], on the phone's clock.
+     * user made for [checkIn], on the clock that they made it by.
      */
-    data class CheckInNotSaved(val checkIn: LocalDateTime) : TransferOutcome
+    data class CheckInNotSaved(val checkIn: ZonedDateTime) : TransferOutcome
 
     /**
      * Not a transfer either: the database did not delete the check-in that the list showed at
-     * [checkIn], on the phone's clock. It is still saved.
+     * [checkIn]. It is still saved.
      */
-    data class CheckInNotDeleted(val checkIn: LocalDateTime) : TransferOutcome
+    data class CheckInNotDeleted(val checkIn: ZonedDateTime) : TransferOutcome
 
     /**
      * Not a transfer either: the list could not read the check-ins. After an update of the app, that

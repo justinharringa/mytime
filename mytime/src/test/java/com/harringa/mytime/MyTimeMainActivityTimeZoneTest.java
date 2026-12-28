@@ -8,6 +8,8 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
+import android.content.Intent;
+
 import androidx.test.core.app.ActivityScenario;
 import androidx.test.core.app.ApplicationProvider;
 
@@ -35,10 +37,12 @@ import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.stream.Collectors;
 
 /** The list and the bar for someone who has been in another time zone. The phone is in New York. */
@@ -215,7 +219,6 @@ public class MyTimeMainActivityTimeZoneTest {
     // It has just landed, and the clock shows another time and perhaps another day
     @Test
     public void whoIsCheckedInSinceBeforeTheFlightChecksOutOfThatDay() {
-        clock.moveToWhereItIs(LocalTime.NOON);
         final ZonedDateTime in = ZonedDateTime.now(ZoneId.of(TOKYO)).withSecond(0).withNano(0).minusHours(11);
         save(in);
         try (ActivityScenario<MyTimeMainActivity> scenario = launch(1)) {
@@ -224,17 +227,67 @@ public class MyTimeMainActivityTimeZoneTest {
             assertTrue(screen.status(), screen.status().endsWith("M Japan Time"));
             final Node row = screen.allTagged(TestTags.DAY).get(0);
             assertTrue(plain(row.tagged(TestTags.DAY_TIMES).get(0).text()).endsWith("M Japan Time – now"));
-            assertEquals("11h 00m", row.tagged(TestTags.DAY_TOTAL).get(0).text());
+            assertIsAboutElevenHours(row);
             assertEquals(List.of(), screen.headings());
 
             screen.checkInButton().click();
             waitUntil("the check-out", () -> provider.getAll().size() == 2 && screen.isReadyForTheNext());
 
-            assertEquals("Checked out at 12:00 PM", screen.status());
+            assertEquals(
+                    "Checked out at " + provider.getAll().get(0).format(DateTimeFormatter.ofPattern("h:mm a", Locale.US)),
+                    screen.status());
             assertEquals(1, screen.rowCount());
-            assertEquals("11h 00m", screen.allTagged(TestTags.DAY).get(0).tagged(TestTags.DAY_TOTAL).get(0).text());
+            assertIsAboutElevenHours(screen.allTagged(TestTags.DAY).get(0));
         }
         assertEquals(ZoneId.systemDefault().getId(), CheckIns.allOf(provider).get(0).getZone());
+    }
+
+    // Only the time is picked, and the day that it falls on was spent elsewhere
+    @Test
+    public void aTimeThatFallsOnADayElsewhereIsOnTheClockOfThere() {
+        clock.moveToWhereItIs(LocalTime.of(1, 0));
+        // Behind the phone by six hours at least, so a time of yesterday morning has been there
+        final ZonedDateTime now = ZonedDateTime.now();
+        final LocalDate yesterday = now.toLocalDate().minusDays(1);
+        final String there = ZoneId.ofOffset("GMT", ZoneOffset.ofHours(now.getOffset().getTotalSeconds() / 3600 - 6)).getId();
+        save(yesterday.atTime(1, 0).atZone(ZoneId.of(there)));
+        try (ActivityScenario<MyTimeMainActivity> scenario = launch(1)) {
+            pickTime(screen, 15, 0);
+            assertTrue(screen.checkInWhen(), screen.checkInWhen().contains(", 3:00 PM GMT"));
+        }
+    }
+
+    // It is set for a day in New York, and is still for that when the phone is in Los Angeles
+    @Test
+    public void aTimeThatIsSetForAnotherDayStaysOneOfThereWhenThePhoneMoves() {
+        saveDays(last, 1, NEW_YORK);
+        try (ActivityScenario<MyTimeMainActivity> scenario = launch(1)) {
+            pickTime(screen, 17, 30);
+            pickDay(screen, last);
+            assertTrue(screen.checkInWhen(), screen.checkInWhen().endsWith(", 5:30 PM"));
+
+            clock.moveTo(LOS_ANGELES);
+            ApplicationProvider.getApplicationContext().sendBroadcast(new Intent(Intent.ACTION_TIMEZONE_CHANGED));
+
+            waitUntil("the zone", () -> screen.checkInWhen().endsWith(", 5:30 PM ET"));
+        }
+    }
+
+    // "Still checked in", on the day after one from before the app saved zones: the minute before
+    // midnight goes with that, and the first one of today is made here
+    @Test
+    public void ofTheTwoAroundMidnightOnlyTheOneOfTodayHasAZoneIfYesterdayHasNone() {
+        clock.moveToWhereItIs(LocalTime.of(1, 0));
+        final LocalDate today = LocalDate.now();
+        provider.saveCheckIns(CheckIns.withoutZone(
+                List.of(today.minusDays(1).atTime(20, 0).atZone(ZoneId.systemDefault()).toInstant())));
+        try (ActivityScenario<MyTimeMainActivity> scenario = launch(1)) {
+            screen.button("Still checked in").click();
+            waitUntil("both", () -> provider.getAll().size() == 3);
+        }
+        final List<CheckIn> saved = CheckIns.allOf(provider);
+        assertEquals(ZoneId.systemDefault().getId(), saved.get(0).getZone());
+        assertNull(saved.get(1).getZone());
     }
 
     // A day that was spent there and is picked in the calendar, for a time to add
@@ -288,6 +341,12 @@ public class MyTimeMainActivityTimeZoneTest {
 
     private void save(ZonedDateTime moment) {
         assertEquals(1, provider.saveCheckIns(List.of(new CheckIn(moment.toInstant(), moment.getZone().getId()))));
+    }
+
+    // The minute may turn while the test is at it
+    private static void assertIsAboutElevenHours(Node row) {
+        final String total = row.tagged(TestTags.DAY_TOTAL).get(0).text();
+        assertTrue(total, total.matches("11h 0[0-2]m"));
     }
 
     private Node onTop() {
