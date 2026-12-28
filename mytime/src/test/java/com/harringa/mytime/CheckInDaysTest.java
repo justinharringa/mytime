@@ -56,7 +56,7 @@ import kotlinx.coroutines.Job;
 
 /**
  * The check-ins of the list and the delete of one of them, with no screen: what
- * {@link MyTimeMainActivityDeleteTest} tests through the dialogs, here asked for directly.
+ * {@link MyTimeMainActivityUndoTest} tests through the screen, here asked for directly.
  */
 @RunWith(RobolectricTestRunner.class)
 public class CheckInDaysTest {

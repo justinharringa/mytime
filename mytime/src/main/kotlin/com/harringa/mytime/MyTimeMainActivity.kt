@@ -28,10 +28,12 @@ import com.harringa.mytime.transfer.TransferOutcomes
 import com.harringa.mytime.ui.CheckInList
 import com.harringa.mytime.ui.CheckInTime
 import com.harringa.mytime.ui.CustomTime
+import com.harringa.mytime.ui.DaySheet
+import com.harringa.mytime.ui.DaySheetActions
 import com.harringa.mytime.ui.OtherDay
-import com.harringa.mytime.ui.DeleteQuestion
 import com.harringa.mytime.ui.MainScreen
 import com.harringa.mytime.ui.MyTimeTheme
+import com.harringa.mytime.ui.NOT_A_SECOND_CLICK_MILLIS
 import com.harringa.mytime.ui.NextCheckIn
 import com.harringa.mytime.view.ListedCheckIn
 import com.harringa.mytime.view.PhoneClock
@@ -52,12 +54,10 @@ private const val TAG = "MyTimeMainActivity"
 
 private const val RELOAD_DEBOUNCE_MILLIS = 100L
 
-// As long as the second of two clicks may take that were meant as one
-private const val NOT_A_SECOND_CLICK_MILLIS = 1_000L
-
 private const val STATE_CHECK_IN_TIME = "checkInTime"
 private const val STATE_CUSTOM_TIME = "customTime"
 private const val STATE_OTHER_DAY = "otherDay"
+private const val STATE_DAY_SHEET = "daySheet"
 private const val STATE_PICKED_IN_SESSION = "pickedInSession"
 
 private const val EXPORT_MIME_TYPE = "text/csv"
@@ -82,10 +82,10 @@ private val IMPORT_MIME_TYPES = arrayOf("*/*")
 // reloads the list)
 internal val databaseDispatcher = Dispatchers.IO.limitedParallelism(1)
 
-// For saves and deletes, and for exports and imports. A save belongs to the process, not to the
+// For saves and undos, and for exports and imports. A save belongs to the process, not to the
 // activity that started it: it still happens if the activity is destroyed first, and a failure
 // the code does not expect reaches the uncaught exception handler (and crash reporting) even
-// then. So does a delete the user has confirmed.
+// then. So does an undo.
 private val saveScope = CoroutineScope(SupervisorJob() + databaseDispatcher)
 
 private val usedPicks = UsedPicks()
@@ -117,7 +117,7 @@ class MyTimeMainActivity : ComponentActivity() {
 
     private lateinit var checkInContentProvider: CheckInContentProvider
 
-    // The check-ins the list shows and the delete of one, apart from this screen. Made when
+    // The check-ins the list shows and the undo of one, apart from this screen. Made when
     // first used, which is after onCreate has what it needs.
     private val checkInDays by lazy {
         CheckInDays(checkInContentProvider, transferOutcomes, saveScope, databaseDispatcher)
@@ -127,8 +127,7 @@ class MyTimeMainActivity : ComponentActivity() {
     // What the screen shows (com.harringa.mytime.ui.MainScreen), which follows these as they
     // change: the list, null until it has been read (the tests look at it, to wait for it to
     // be read again); the target for a day's total, and the side of the screen that its buttons are
-    // on; whether Check In can be tapped; the outcome its message is about; and what it asks about
-    // a delete.
+    // on; whether Check In can be tapped; the outcome its message is about; and the sheet of a day.
     internal var checkIns by mutableStateOf<CheckInList?>(null)
         private set
     private var dailyTarget by mutableStateOf(Preferences.DEFAULT_DAILY_TARGET)
@@ -143,18 +142,20 @@ class MyTimeMainActivity : ComponentActivity() {
     // To another time zone, and the list has not been read again since
     private var phoneHasMoved = false
     private var shownOutcome by mutableStateOf<TransferOutcomes.Unseen?>(null)
-    private var deleteQuestion by mutableStateOf<DeleteQuestion?>(null)
+    private var daySheet by mutableStateOf<DaySheet?>(null)
 
-    // What the user has opened that messages wait for, the time picker, the date picker or a question
-    // about a delete: the one that is open, and still that one for a moment after the user has closed
+    // Whether what was changed in the sheet is on its way to the database, or an undo of that, and until
+    // the list has been read again after it
+    private var isSavingChanges by mutableStateOf(false)
+
+    // What the user has opened that messages wait for, the time picker, the date picker or the id of the
+    // sheet of a day: the one that is open, and still that one for a moment after the user has closed
     // it (see letMessagesThroughAfter())
     private var messagesWaitFor: Any? = null
 
-    // What a tap on a day of the list last said
-    private var hint: Toast? = null
-
     // When what is under the user's finger last became something else at their tap, with no dialog
-    // to wait for: a message was dismissed, or a check-in was saved or undone
+    // to wait for: a message was dismissed, a check-in was saved or undone, or something about the sheet
+    // of a day has changed
     private var changedAt: Long? = null
 
     // When the button last became one for another check-in at a save or an undo
@@ -174,6 +175,9 @@ class MyTimeMainActivity : ComponentActivity() {
 
     // The check-in that the screen offers to undo
     private var justSaved by mutableStateOf<JustSaved?>(null)
+
+    // The changes to a day that it offers to undo
+    private var justChanged by mutableStateOf<JustChanged?>(null)
 
     // The time on the clock, as of the last full minute, while the screen is there to show it
     private var now by mutableStateOf(ZonedDateTime.now())
@@ -216,7 +220,8 @@ class MyTimeMainActivity : ComponentActivity() {
         savedInstanceState?.getString(STATE_CHECK_IN_TIME)?.let { checkInTime = CheckInTime.fromSaved(it) }
         customTime = savedInstanceState?.getBundle(STATE_CUSTOM_TIME)?.let(CustomTime::fromSaved)
         otherDay = savedInstanceState?.getBundle(STATE_OTHER_DAY)?.let { OtherDay.fromSaved(it, locale()) }
-        messagesWaitFor = customTime ?: otherDay
+        daySheet = savedInstanceState?.getBundle(STATE_DAY_SHEET)?.let(DaySheet::fromSaved)
+        messagesWaitFor = customTime ?: otherDay ?: daySheet?.id
         pickedInSession = savedInstanceState?.getString(STATE_PICKED_IN_SESSION)
 
         checkInContentProvider = CheckInContentProvider.getInstance(this)
@@ -244,11 +249,13 @@ class MyTimeMainActivity : ComponentActivity() {
                     onStillCheckedIn = { save(it.aroundMidnight, CheckInTime.NOW) },
                     justSaved = justSaved,
                     onUndo = ::undo,
-                    // When the time picker, a question about a delete or the last message
-                    // closes, nothing opens in its place, and the second tap of a double tap on
-                    // its OK or Cancel reaches the screen under it. A touch that begins there a
-                    // moment after one has closed is that tap. So it is after a check-in, when a
-                    // second one would be for now, which the user has not asked for.
+                    justChanged = justChanged,
+                    onUndoChanges = ::undoChanges,
+                    // When the time picker, the sheet of a day or the last message closes, nothing opens in
+                    // its place, and the second tap of a double tap on its OK or Cancel reaches the screen
+                    // under it. A touch that begins there a moment after one has closed is that tap. So it
+                    // is after a check-in, when a second one would be for now, which the user has not asked
+                    // for.
                     ignoresTaps = { messagesWaitFor != null || somethingJustChanged() },
                     ignoresTouch = { wentDownAt -> messagesWaitFor != null || somethingJustChanged(wentDownAt) },
                     onTotals = { startActivity(Intent(this, TotalsActivity::class.java)) },
@@ -263,13 +270,10 @@ class MyTimeMainActivity : ComponentActivity() {
                         changedAt = SystemClock.uptimeMillis()
                         transferOutcomes.seen(it)
                     },
-                    onAddTo = ::openCustomTimeFor,
-                    onNothingToAdd = ::sayHowToDelete,
-                    onDeleteFrom = ::askWhichToDelete,
-                    deleteQuestion = deleteQuestion,
-                    onDeletePicked = ::askWhetherToDelete,
-                    onDelete = ::delete,
-                    onDeleteQuestionClosed = ::closed,
+                    onOpenDay = ::openDaySheet,
+                    daySheet = daySheet,
+                    daySheetActions = daySheetActions,
+                    isSavingChanges = isSavingChanges,
                 )
             }
         }
@@ -296,6 +300,19 @@ class MyTimeMainActivity : ComponentActivity() {
                 justSaved = saved
             }
         }
+        lifecycleScope.launch { lastSaved.justChanged.collect { justChanged = it } }
+        // Also what an earlier activity has saved or undone in the sheet of a day
+        val endedBefore = lastSaved.changing.value.ended
+        lifecycleScope.launch {
+            lastSaved.changing.collect { changing ->
+                if (changing.isUnderWay) {
+                    isSavingChanges = true
+                    updateCheckInEnabled()
+                } else if (changing.ended != endedBefore) {
+                    updateCheckInList(keepPlace = true, isBehind = true)
+                }
+            }
+        }
 
         transferOutcomes = TransferOutcomes.of(application)
         // Starts with what an earlier activity was showing or waiting for: one that was
@@ -310,7 +327,7 @@ class MyTimeMainActivity : ComponentActivity() {
                     // back from the file picker
                     updateCheckInList(isBehind = true)
                 }
-                show(unseen.firstOrNull())
+                show()
             }
         }
     }
@@ -320,6 +337,7 @@ class MyTimeMainActivity : ComponentActivity() {
         outState.putString(STATE_CHECK_IN_TIME, checkInTime.toSaved())
         outState.putBundle(STATE_CUSTOM_TIME, customTime?.toSaved())
         outState.putBundle(STATE_OTHER_DAY, otherDay?.toSaved())
+        outState.putBundle(STATE_DAY_SHEET, daySheet?.toSaved())
         outState.putString(STATE_PICKED_IN_SESSION, pickedInSession)
     }
 
@@ -339,6 +357,10 @@ class MyTimeMainActivity : ComponentActivity() {
             pick(CheckInTime.NOW)
             customTime?.let(::close)
             otherDay?.let(::close)
+            // Not what the user has changed and not saved: they may only have looked something up
+            if (daySheet?.let { it.canClose && it.picking == null } == true) {
+                daySheetActions.close()
+            }
             lastSaved.end()
         }
     }
@@ -389,86 +411,185 @@ class MyTimeMainActivity : ComponentActivity() {
     // message goes with the screen when the activity is destroyed, and its outcome stays
     // unseen then, too.
     //
-    // Not on top of a question about a delete or a picker, or where one was a moment
-    // ago: the tap on its way to Delete or Cancel would land on the message's OK, and count as
-    // having read it. The message shows when the question has been answered.
-    private fun show(unseen: TransferOutcomes.Unseen?) {
-        shownOutcome = unseen.takeUnless { isFinishing || messagesWaitFor != null }
-        if (shownOutcome != null) {
-            takeTheHintAway()
+    // Not on top of a picker or the sheet of a day, or where one was a moment ago: the tap on its way to
+    // OK or Cancel would land on the message's OK, and count as having read it. The message shows when
+    // that is closed. Over the sheet only what is about its day, with nothing else in front of it.
+    private fun show() {
+        val sheet = daySheet
+        shownOutcome = when {
+            isFinishing -> null
+            // Without a list there is no sheet to be seen, nor what is over it
+            sheet != null && checkIns == null -> knownOutcomes.firstOrNull { it.outcome == TransferOutcome.CheckInsNotRead }
+            messagesWaitFor == null -> knownOutcomes.firstOrNull()
+            sheet == null || messagesWaitFor != sheet.id || sheet.picking != null || sheet.asksToDiscard -> null
+            else -> knownOutcomes.firstOrNull { it.outcome.isAboutTheSheet }
         }
     }
+
+    private val TransferOutcome.isAboutTheSheet: Boolean
+        get() = this is TransferOutcome.ChangesNotSaved || this is TransferOutcome.ChangesNotUndone ||
+            this == TransferOutcome.CheckInsNotRead
 
     // At [at], or not long before it, or since. A touch may reach the app late, while that is busy.
     private fun somethingJustChanged(at: Long = SystemClock.uptimeMillis()): Boolean = changedAt.let {
         it != null && at - it < ViewConfiguration.getDoubleTapTimeout()
     }
 
-    // The list shows a day in one row, so the first question is which of the day's check-ins,
-    // unless it has only one. [day] is earliest first, as the row shows it, and two check-ins
-    // at the same time are two entries: each is its own row in the database.
-    private fun askWhichToDelete(day: List<ListedCheckIn>) {
-        // Not on top of a message either, as show() has it the other way round, or of a picker. A
-        // long press that began before it opened ends here all the same.
-        if (shownOutcome != null || aPickerIsOpen()) {
+    // Opens the sheet of [day], whatever the day is like. One thing at a time: the tap may have been on its
+    // way when something else opened.
+    private fun openDaySheet(day: LocalDate) {
+        if (aPickerCanOpen()) {
+            changedAt = SystemClock.uptimeMillis()
+            daySheet = DaySheet(day).also { messagesWaitFor = it.id }
+        }
+    }
+
+    private val daySheetActions = object : DaySheetActions {
+
+        override fun change(id: Long, moment: ZonedDateTime) =
+            becomes { it.changing(id, moment, ZonedDateTime.now(), is24Hour()) }
+
+        override fun delete(id: Long) = becomes { it.with(it.changes.deleting(id)) }
+
+        override fun takeBack(id: Long) = becomes { it.takingBack(id, checkIns!!) }
+
+        override fun addATime() = becomes {
+            val now = ZonedDateTime.now()
+            it.addingATime(zoneOf(it.day, now), now, is24Hour())
+        }
+
+        override fun addABreak() = becomes {
+            val now = ZonedDateTime.now()
+            it.addingABreak(checkIns!!.with(it.changes, it.day), zoneOf(it.day, now), now, is24Hour())
+        }
+
+        override fun picked(picker: CustomTime) {
+            becomes(picker) { it.picked(checkIns!!, ZonedDateTime.now(), is24Hour()) }
+            letMessagesThroughOverTheSheet()
+        }
+
+        override fun close(picker: CustomTime) {
+            becomes(picker) { it.copy(picking = null) }
+            letMessagesThroughOverTheSheet()
+        }
+
+        override fun save() = saveChanges()
+
+        override fun undo(changed: JustChanged) = undoChanges(changed)
+
+        override fun askToDiscard() = becomes { it.copy(asksToDiscard = true) }
+
+        override fun keepEditing() {
+            becomes { it.copy(asksToDiscard = false) }
+            letMessagesThroughOverTheSheet()
+        }
+
+        override fun close() {
+            daySheet?.let { sheet ->
+                daySheet = null
+                letMessagesThroughAfter(sheet.id)
+            }
+        }
+
+        override fun ignoresTouch(wentDownAt: Long) = somethingJustChanged(wentDownAt)
+
+        // What is under the finger is something else then, and not for the second tap of a double tap.
+        // With a [picker], only while that is the one that is open; without, only while none is.
+        private fun becomes(picker: CustomTime? = null, then: (DaySheet) -> DaySheet) {
+            daySheet?.takeIf { it.picking?.picker === picker && checkIns != null }?.let {
+                changedAt = SystemClock.uptimeMillis()
+                daySheet = then(it)
+            }
+        }
+    }
+
+    // As letMessagesThroughAfter(), for what is about the sheet that stays open
+    private fun letMessagesThroughOverTheSheet() {
+        lifecycleScope.launch {
+            delay(ViewConfiguration.getDoubleTapTimeout().toLong())
+            show()
+        }
+    }
+
+    // Writes all that the user has changed in the sheet, or nothing. The sheet keeps it until the list has
+    // it: if nothing was saved, nothing has to be done again.
+    private fun saveChanges() {
+        val sheet = daySheet ?: return
+        val seen = checkIns ?: return
+        if (!checkInEnabled || sheet.changes.isEmpty()) {
             return
         }
-        if (day.size == 1) {
-            askWhetherToDelete(day.single())
-        } else {
-            ask(DeleteQuestion.Which(day))
-        }
-    }
-
-    // A tap on a day that has all its check-ins is most likely a try to change one. Nothing on
-    // the screen says how: a long press.
-    private fun sayHowToDelete() {
-        // Not under what has opened since the tap
-        if (shownOutcome != null || deleteQuestion != null || aPickerIsOpen()) {
+        val refused = sheet.whyNotSaved(sheet.changes, seen)
+        daySheet = sheet.copy(refused = refused)
+        if (refused != null) {
             return
         }
-        takeTheHintAway()
-        hint = Toast.makeText(this, R.string.howToDeleteHint, Toast.LENGTH_SHORT).also(Toast::show)
-    }
-
-    // Android shows toasts one after the other, for as long as that takes: what comes next must
-    // not wait for the hint, nor have it on top
-    private fun takeTheHintAway() {
-        hint?.cancel()
-        hint = null
-    }
-
-    private fun askWhetherToDelete(checkIn: ListedCheckIn) {
-        val askedAt = SystemClock.uptimeMillis()
-        ask(
-            DeleteQuestion.Whether(checkIn) { wentDownAt ->
-                wentDownAt - askedAt < ViewConfiguration.getDoubleTapTimeout()
-            },
-        )
-    }
-
-    // One at a time, in place of any other: the check-in that Delete deletes is the one named
-    // on screen. A question goes with the screen when the activity is destroyed, unanswered,
-    // and the new activity does not ask again: it is one the user repeats if they still mean
-    // it.
-    private fun ask(question: DeleteQuestion) {
-        takeTheHintAway()
-        deleteQuestion = question
-        messagesWaitFor = question
-    }
-
-    // The user has closed [question], whichever way
-    private fun closed(question: DeleteQuestion) {
-        if (deleteQuestion === question) {
-            deleteQuestion = null
-            letMessagesThroughAfter(question)
+        val day = sheet.day
+        val changes = sheet.changes.toSave(seen.all(), day)
+        val now = ZonedDateTime.now()
+        val provider = checkInContentProvider
+        val outcomes = transferOutcomes
+        changeTheDatabase {
+            try {
+                val changed = provider.change(changes, now)
+                if (changed == null) {
+                    outcomes.add(TransferOutcome.ChangesNotSaved(day, haveChangedSince = true))
+                } else {
+                    lastSaved.offer(JustChanged(day, sheet.changes, changed))
+                }
+            } catch (e: SQLiteException) {
+                Log.e(TAG, "Could not save the changes", e.withoutMessages())
+                outcomes.add(TransferOutcome.ChangesNotSaved(day))
+            }
         }
     }
+
+    // Takes back all that was saved with one Save, or nothing
+    private fun undoChanges(justChanged: JustChanged) {
+        if (!checkInEnabled || !lastSaved.end(justChanged)) {
+            return
+        }
+        daySheet = daySheet?.copy(refused = null)
+        val provider = checkInContentProvider
+        val outcomes = transferOutcomes
+        changeTheDatabase {
+            val isUndone = try {
+                provider.undo(justChanged.changed)
+            } catch (e: SQLiteException) {
+                Log.e(TAG, "Could not undo the changes", e.withoutMessages())
+                // There may be room for it later
+                lastSaved.offerAgain(justChanged)
+                false
+            }
+            if (!isUndone) {
+                outcomes.add(TransferOutcome.ChangesNotUndone(justChanged.day))
+            }
+        }
+    }
+
+    // In the scope of the process, as a check-in. Whichever activity is there when it ends reads the list
+    // again: see the collector of lastSaved.changing.
+    private fun changeTheDatabase(work: () -> Unit) {
+        changedAt = SystemClock.uptimeMillis()
+        // With a keyboard, the button of the screen has the focus after Undo there
+        buttonChangedAt = changedAt
+        // One that is under way has the check-ins from before this
+        reload?.cancel()
+        isSavingChanges = true
+        updateCheckInEnabled()
+        lastSaved.changeBegins()
+        saveScope.launch {
+            work()
+            lastSaved.changeEnds()
+        }
+    }
+
+    private fun is24Hour() = DateFormat.is24HourFormat(this)
 
     // Opens the time picker, at the time that Check In would save now
     private fun openCustomTime() = open { now, is24Hour -> CustomTime(checkInTime, now, is24Hour) }
 
-    // The same for [day], which the list shows as missing a check-in
+    // The same for [day], which the user has picked
     private fun openCustomTimeFor(day: LocalDate) =
         open { now, is24Hour -> CustomTime(day, zoneOf(day, now), now, is24Hour) }
 
@@ -479,8 +600,7 @@ class MyTimeMainActivity : ComponentActivity() {
 
     private fun open(picker: (now: ZonedDateTime, is24Hour: Boolean) -> CustomTime) {
         if (aPickerCanOpen()) {
-            takeTheHintAway()
-            customTime = picker(ZonedDateTime.now(), DateFormat.is24HourFormat(this))
+            customTime = picker(ZonedDateTime.now(), is24Hour())
             messagesWaitFor = customTime
         }
     }
@@ -488,16 +608,14 @@ class MyTimeMainActivity : ComponentActivity() {
     // Opens the date picker, on the day that Check In would save now
     private fun openOtherDay() {
         if (aPickerCanOpen()) {
-            takeTheHintAway()
             val now = ZonedDateTime.now()
             otherDay = OtherDay.of(checkInTime.at(now).toLocalDate(), now.toLocalDate(), locale())
             messagesWaitFor = otherDay
         }
     }
 
-    // One thing at a time, as in askWhichToDelete(): the tap may have been on its way when the
-    // other opened.
-    private fun aPickerCanOpen() = shownOutcome == null && deleteQuestion == null && !aPickerIsOpen()
+    // One thing at a time: the tap may have been on its way when the other opened
+    private fun aPickerCanOpen() = shownOutcome == null && daySheet == null && !aPickerIsOpen()
 
     private fun aPickerIsOpen() = customTime != null || otherDay != null
 
@@ -556,9 +674,9 @@ class MyTimeMainActivity : ComponentActivity() {
     private fun letMessagesThroughAfter(closed: Any) {
         lifecycleScope.launch {
             delay(ViewConfiguration.getDoubleTapTimeout().toLong())
-            if (messagesWaitFor === closed) {
+            if (messagesWaitFor == closed) {
                 messagesWaitFor = null
-                show(knownOutcomes.firstOrNull())
+                show()
             }
         }
     }
@@ -585,7 +703,7 @@ class MyTimeMainActivity : ComponentActivity() {
     // likely that is nearly right. The line under the list then says how things are again.
     private fun undo(saved: JustSaved) {
         // Not while the next one is on its way: that is in or out by this one
-        if (isSaving || !lastSaved.end(saved)) {
+        if (!checkInEnabled || !lastSaved.end(saved)) {
             return
         }
         changedAt = SystemClock.uptimeMillis()
@@ -596,14 +714,6 @@ class MyTimeMainActivity : ComponentActivity() {
         }
         // If that fails, a message says so
         checkInDays.delete(*saved.checkIns.toTypedArray())
-        updateCheckInList(keepPlace = true, isBehind = true)
-    }
-
-    // Deletes the row the user was shown, and shows the list without it
-    private fun delete(checkIn: ListedCheckIn) {
-        lastSaved.justSaved.value?.takeIf { saved -> saved.checkIns.any { it.id == checkIn.id } }?.let(lastSaved::end)
-        checkInDays.delete(checkIn)
-        // Reads the check-ins on the database thread too, so after the delete above
         updateCheckInList(keepPlace = true, isBehind = true)
     }
 
@@ -626,7 +736,6 @@ class MyTimeMainActivity : ComponentActivity() {
             return
         }
         isSaving = true
-        takeTheHintAway()
         updateCheckInEnabled()
 
         val custom = picked as? CheckInTime.Custom
@@ -687,7 +796,17 @@ class MyTimeMainActivity : ComponentActivity() {
     // Not until the list is as it is in the database again: whether the next one is in or out
     // follows from that
     private fun updateCheckInEnabled() {
-        checkInEnabled = !isSaving && !listIsBehind
+        checkInEnabled = !isSaving && !isSavingChanges && !listIsBehind
+    }
+
+    // What was read since has them. Not if there are more on their way by now.
+    private fun changesHaveEnded() {
+        if (isSavingChanges && !lastSaved.changing.value.isUnderWay) {
+            isSavingChanges = false
+            // The buttons are others now
+            changedAt = SystemClock.uptimeMillis()
+        }
+        updateCheckInEnabled()
     }
 
     // With its day if that is not today, which the time does not say
@@ -704,7 +823,7 @@ class MyTimeMainActivity : ComponentActivity() {
     // Reloads the list shortly, once however often it is asked to in the meantime. A new list
     // starts at its top, which is where a new check-in shows. With [keepPlace] it stays where
     // the user has scrolled it to, and TalkBack stays on the day it was reading: after a
-    // delete, that is the day whose total just changed. With [showing] it goes to that day, or
+    // change, that is the day whose total just changed. With [showing] it goes to that day, or
     // stays where it is if the day is in view. With [isBehind] the check-ins are known to be others
     // than the list has, and it is read at once, as it is the first time.
     private fun updateCheckInList(
@@ -730,6 +849,12 @@ class MyTimeMainActivity : ComponentActivity() {
                 if (transferOutcomes.unseen.value.none { it.outcome == TransferOutcome.CheckInsNotRead }) {
                     transferOutcomes.add(TransferOutcome.CheckInsNotRead)
                 }
+                // What was changed there is saved, and only the list does not have it: the sheet would
+                // go on saying that it is not
+                if (isSavingChanges && daySheet?.changes == lastSaved.justChanged.value?.changes) {
+                    daySheetActions.close()
+                }
+                changesHaveEnded()
                 return@launch
             }
             // Not over the list that it says is not there
@@ -741,7 +866,11 @@ class MyTimeMainActivity : ComponentActivity() {
                 transferOutcomes.seen(it)
             }
             if (!isFinishing) {
-                checkIns = CheckInList(read, keepsItsPlace = keepPlace, showing = showing)
+                val list = CheckInList(read, keepsItsPlace = keepPlace, showing = showing)
+                // Together: nothing that the list has is still to be saved
+                checkIns = list
+                daySheet = daySheet?.upToDateWith(list)
+                changesHaveEnded()
                 if (phoneHasMoved) {
                     phoneHasMoved = false
                     // The day that a time is set for is now one that was spent elsewhere
@@ -752,6 +881,8 @@ class MyTimeMainActivity : ComponentActivity() {
                 }
                 listIsBehind = false
                 updateCheckInEnabled()
+                // What an earlier activity was showing over the sheet, which is there again
+                show()
             }
         }
     }

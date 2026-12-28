@@ -1,5 +1,8 @@
 package com.harringa.mytime;
 
+import static com.harringa.mytime.testing.DaySheetOnScreenKt.daySheet;
+import static com.harringa.mytime.testing.DaySheetOnScreenKt.openDay;
+import static com.harringa.mytime.testing.TimePickerDialogKt.letADoubleTapPass;
 import static com.harringa.mytime.testing.Waits.waitUntil;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -18,6 +21,7 @@ import androidx.test.core.app.ApplicationProvider;
 import com.harringa.mytime.repository.CheckInContentProvider;
 import com.harringa.mytime.testing.CheckIns;
 import com.harringa.mytime.testing.Databases;
+import com.harringa.mytime.testing.DaySheetOnScreen;
 import com.harringa.mytime.testing.Node;
 import com.harringa.mytime.testing.ResetCheckInContentProviderRule;
 import com.harringa.mytime.testing.Screen;
@@ -39,6 +43,7 @@ import org.robolectric.annotation.GraphicsMode;
 import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.LocalTime;
+import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.stream.Collectors;
 
@@ -140,6 +145,41 @@ public class TotalsActivityTest {
                 // The sign is before it
                 assertTrue(week.bounds()[0] - screen.tagged(TestTags.WEEK_TOTAL).bounds()[0] > 50);
             }
+        }
+    }
+
+    // One Save there can change several times
+    @Test
+    public void theTotalFollowsWhatIsSavedAndUndoneInTheSheetOfADay() {
+        save(today, 6, 8);
+        try (ActivityScenario<MyTimeMainActivity> scenario = launchMain()) {
+            DaySheetOnScreen sheet = open(today);
+            sheet.addABreak(6, 30, 7, 0);
+            sheet.tapTime("Out, 8:00 AM");
+            sheet.pick(9, 0);
+            assertEquals("This week 2h 00m", week());
+            sheet.tap("Save");
+            waitUntil("the changes", () -> week().equals("This week 2h 30m"));
+
+            daySheet(screen).tap("Undo");
+            waitUntil("the undo", () -> week().equals("This week 2h 00m"));
+        }
+    }
+
+    @Test
+    public void theSecondTapOfADoubleTapThatClosesTheSheetOpensNothing() {
+        save(today, 9, 11);
+        try (ActivityScenario<MyTimeMainActivity> scenario = launchMain()) {
+            open(today);
+            screen.icon("Close").click();
+            // It slides away first, and has the taps until it is gone
+            waitUntil("the sheet to close", () -> daySheet(screen) == null);
+            screen.tagged(TestTags.WEEK_TOTAL).click();
+            assertNull(shadowOf(application).getNextStartedActivity());
+
+            letADoubleTapPass();
+            screen.tagged(TestTags.WEEK_TOTAL).click();
+            assertOpened();
         }
     }
 
@@ -334,6 +374,14 @@ public class TotalsActivityTest {
         for (int hour : hours) {
             assertTrue(CheckIns.save(provider, day.atTime(hour, 0)));
         }
+    }
+
+    private DaySheetOnScreen open(LocalDate day) {
+        return openDay(screen, day.format(DateTimeFormatter.ofPattern("MM/dd/yy")));
+    }
+
+    private String week() {
+        return screen.tagged(TestTags.WEEK_TOTAL).texts().get(0).text();
     }
 
     private List<String> lines(int row) {

@@ -33,7 +33,8 @@ val TransferOutcome.title: Int
         -> R.string.exportTitle
         is TransferOutcome.StillRunning -> if (export) R.string.exportTitle else R.string.importTitle
         is TransferOutcome.CheckInNotSaved -> R.string.checkInNotSavedTitle
-        is TransferOutcome.CheckInNotDeleted -> R.string.deleteCheckInTitle
+        is TransferOutcome.ChangesNotSaved -> R.string.checkInNotSavedTitle
+        is TransferOutcome.CheckInNotDeleted, is TransferOutcome.ChangesNotUndone -> R.string.notUndoneTitle
         TransferOutcome.CheckInsNotRead -> R.string.checkInsNotReadTitle
         is TransferOutcome.NoFilePicker -> if (forExport) R.string.exportTitle else R.string.importTitle
         is TransferOutcome.Imported,
@@ -106,6 +107,12 @@ private fun TransferOutcome.describe(resources: Resources, clock: PhoneClock): S
     is TransferOutcome.CheckInNotDeleted -> resources.getString(
         R.string.checkInNotDeletedMessage, clock.timeThere(checkIn), checkIn.toLocalDate().fullDate(resources),
     )
+    is TransferOutcome.ChangesNotSaved -> resources.getString(
+        if (haveChangedSince) R.string.changesOutOfDateMessage else R.string.changesNotSavedMessage,
+        day.fullDate(resources),
+    )
+    is TransferOutcome.ChangesNotUndone ->
+        resources.getString(R.string.changesNotUndoneMessage, day.fullDate(resources))
     TransferOutcome.CheckInsNotRead -> resources.getString(R.string.checkInsNotReadMessage)
     is TransferOutcome.NoFilePicker -> resources.getString(R.string.noFilePicker)
 }

@@ -175,22 +175,39 @@ public class TransferMessagesTest {
                 describe(new TransferOutcome.CheckInNotSaved(LocalDateTime.of(2026, 1, 5, 17, 0).atZone(ZoneId.systemDefault()))));
     }
 
-    // By its day as well: a check-in of any day can be deleted, and the list has many 09:00s
+    // By its day as well: that can be any
     @Test
     public void aCheckInThatWasNotDeletedIsNamedByItsTimeAndDay() {
         final TransferOutcome notDeleted = new TransferOutcome.CheckInNotDeleted(LocalDateTime.of(2026, 1, 5, 9, 0).atZone(ZoneId.systemDefault()));
 
         assertEquals(
-                "The 9:00 AM check-in on Monday, January 5, 2026 could not be deleted. It is still saved.",
+                "The 9:00 AM check-in on Monday, January 5, 2026 could not be undone. It is still saved.",
                 describe(notDeleted));
-        assertEquals("Delete a check-in", title(notDeleted));
+        assertEquals("Not undone", title(notDeleted));
+    }
+
+    @Test
+    public void whatWasNotSavedOrUndoneOfADayIsNamedByTheDay() {
+        final LocalDate day = LocalDate.of(2026, 1, 5);
+        final TransferOutcome notSaved = new TransferOutcome.ChangesNotSaved(day, false);
+        assertEquals("Not saved", title(notSaved));
+        assertEquals(
+                "The changes to Monday, January 5, 2026 could not be saved. The day is as it was.", describe(notSaved));
+        assertEquals(
+                "The changes to Monday, January 5, 2026 were not saved, because its times have changed since."
+                        + " Look at the day again before you save.",
+                describe(new TransferOutcome.ChangesNotSaved(day, true)));
+        final TransferOutcome notUndone = new TransferOutcome.ChangesNotUndone(day);
+        assertEquals("Not undone", title(notUndone));
+        assertEquals(
+                "The changes to Monday, January 5, 2026 could not be undone. They are still saved.", describe(notUndone));
     }
 
     @Test
     public void aCheckInOfAnotherTimeZoneIsNamedWithIt() {
         final ZonedDateTime inTokyo = LocalDateTime.of(2026, 1, 5, 17, 30).atZone(ZoneId.of("Asia/Tokyo"));
         assertEquals(
-                "The 5:30 PM Japan Time check-in on Monday, January 5, 2026 could not be deleted. It is still saved.",
+                "The 5:30 PM Japan Time check-in on Monday, January 5, 2026 could not be undone. It is still saved.",
                 describe(new TransferOutcome.CheckInNotDeleted(inTokyo)));
         assertEquals(
                 "The check-in at 5:30 PM Japan Time on Monday, January 5, 2026 could not be saved.",
@@ -201,7 +218,7 @@ public class TransferMessagesTest {
     @Test
     public void aCheckInThatWasNotDeletedIsNamedByItsMinute() {
         assertEquals(
-                "The 5:30 PM check-in on Tuesday, January 6, 2026 could not be deleted. It is still saved.",
+                "The 5:30 PM check-in on Tuesday, January 6, 2026 could not be undone. It is still saved.",
                 describe(new TransferOutcome.CheckInNotDeleted(LocalDateTime.of(2026, 1, 6, 17, 30, 59).atZone(ZoneId.systemDefault()))));
     }
 

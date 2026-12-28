@@ -57,8 +57,7 @@ internal fun Modifier.scrolledByKeys(
  *   higher than what is in view, they first bring up the rest, [step] pixels at a time;
  * - Page Up and Page Down scroll by what is in view, less a step, and a row that is in view
  *   then is the chosen one;
- * - Enter or the middle of a D-pad is a click on the chosen row when it is let go, and a long
- *   press if it is held down.
+ * - Enter or the middle of a D-pad is a click on the chosen row when it is let go.
  *
  * At the first or last row an arrow key is left alone, as is a Page key where the list ends:
  * the key then moves the focus on, out of the list. Put this before `focusable()`.
@@ -81,7 +80,6 @@ internal fun Modifier.rowsChosenByKeys(
     covered: (row: Int) -> Int,
     press: KeyPress,
     onClick: (Int) -> Unit,
-    onLongPress: (Int) -> Unit,
 ): Modifier = onPreviewKeyEvent { event ->
     val rows = state.layoutInfo.totalItemsCount
     if (rows == 0) {
@@ -89,7 +87,7 @@ internal fun Modifier.rowsChosenByKeys(
     }
     val row = chosen()
     if (event.type == KeyEventType.KeyUp) {
-        // Not one that went down somewhere else, or was a long press
+        // Not one that went down somewhere else
         if (press.key != event.key) {
             return@onPreviewKeyEvent false
         }
@@ -141,14 +139,7 @@ internal fun Modifier.rowsChosenByKeys(
             if (event.key.isAClickKey && event.nativeKeyEvent.repeatCount == 0) {
                 press.begins(event.key, on = state.keyOf(row))
             }
-            // The first repeat of a key that is held down comes when a press has become a
-            // long one
-            val longPress = event.key.isAClickKey && event.nativeKeyEvent.repeatCount == 1
-            if (longPress) {
-                press.ends()
-                onLongPress(row)
-            }
-            longPress
+            false
         }
     }
 }
@@ -174,7 +165,7 @@ internal class KeyPress {
 
 /**
  * Keeps a key that was pressed before this was there from clicking what is in it: Enter, held
- * down on a day of the list, is still down when the question it asks for has opened. Compose
+ * down on Check In, is still down when the message that it could not be saved has opened. Compose
  * takes the repeat of a key it has not seen go down for a press, and the key's release for the
  * click. A key that goes down here clicks as ever.
  */

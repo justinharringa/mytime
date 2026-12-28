@@ -30,9 +30,11 @@ import com.harringa.mytime.view.inWords
  * Where there is no room for both, as with large text on a phone, only the week: it says something new.
  *
  * @param week null while there are no check-ins, or they have not been read. Then it is only the name.
+ * @param ignoresTouch whether a touch on the button that began then is dropped: see
+ * [ignoringTouchesThatBeginWhile]
  */
 @Composable
-internal fun TitleAndWeek(week: PeriodTotal?, onTotals: () -> Unit) {
+internal fun TitleAndWeek(week: PeriodTotal?, ignoresTouch: (wentDownAt: Long) -> Boolean, onTotals: () -> Unit) {
     val title = @Composable {
         Text(stringResource(R.string.app_name), Modifier.testTag(TestTags.SCREEN_TITLE), maxLines = 1)
     }
@@ -47,7 +49,7 @@ internal fun TitleAndWeek(week: PeriodTotal?, onTotals: () -> Unit) {
     Layout(
         content = {
             title()
-            WeekButton(week, text, isMissingADay, onTotals)
+            WeekButton(week, text, isMissingADay, Modifier.ignoringTouchesThatBeginWhile(ignoresTouch), onTotals)
         },
         Modifier.fillMaxWidth(),
     ) { (name, button), constraints ->
@@ -69,7 +71,13 @@ internal fun TitleAndWeek(week: PeriodTotal?, onTotals: () -> Unit) {
 }
 
 @Composable
-private fun WeekButton(week: PeriodTotal, text: String, isMissingADay: Boolean, onTotals: () -> Unit) {
+private fun WeekButton(
+    week: PeriodTotal,
+    text: String,
+    isMissingADay: Boolean,
+    modifier: Modifier,
+    onTotals: () -> Unit,
+) {
     val spoken = listOfNotNull(
         stringResource(R.string.thisWeekTotal, week.time.inWords(LocalResources.current)),
         if (isMissingADay) missingDays(week.daysMissingATime) else null,
@@ -77,7 +85,7 @@ private fun WeekButton(week: PeriodTotal, text: String, isMissingADay: Boolean, 
     val action = stringResource(R.string.showTotalsAction)
     TextButton(
         onClick = onTotals,
-        Modifier.testTag(TestTags.WEEK_TOTAL).semantics {
+        modifier.testTag(TestTags.WEEK_TOTAL).semantics {
             onClick(action) {
                 onTotals()
                 true

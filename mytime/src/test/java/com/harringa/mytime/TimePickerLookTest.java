@@ -2,6 +2,7 @@ package com.harringa.mytime;
 
 import static com.harringa.mytime.ThemeTest.assertReadable;
 import static com.harringa.mytime.testing.TimePickerDialogKt.checkInTime;
+import static com.harringa.mytime.testing.DaySheetOnScreenKt.openDay;
 import static com.harringa.mytime.testing.TimePickerDialogKt.openTimePicker;
 import static com.harringa.mytime.testing.TimePickerDialogKt.timePicker;
 import static org.junit.Assert.assertArrayEquals;
@@ -14,6 +15,7 @@ import android.view.WindowManager;
 
 import androidx.test.core.app.ActivityScenario;
 
+import com.harringa.mytime.testing.DaySheetOnScreen;
 import com.harringa.mytime.testing.Node;
 import com.harringa.mytime.testing.ResetCheckInContentProviderRule;
 import com.harringa.mytime.testing.Screen;
@@ -28,6 +30,7 @@ import com.harringa.mytime.ui.TestTags;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import static com.harringa.mytime.testing.Waits.waitUntil;
 import org.junit.Rule;
 import org.junit.Test;
@@ -106,22 +109,26 @@ public class TimePickerLookTest {
             for (float fontScale : new float[] {1f, 2f}) {
                 RuntimeEnvironment.setQualifiers(size);
                 RuntimeEnvironment.setFontScale(fontScale);
-                try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
-                    waitUntil("the list", () -> screen.rowCount() > 0);
-                    screen.allTagged(TestTags.DAY).get(0).click();
-                    final TimePickerDialog picker = timePicker(screen);
-                    assertTrue(size, picker.showsTheDial());
-                    for (Node part : picker.parts()) {
-                        assertFalse(size + " at " + fontScale + ": " + part.contentDescription() + " at "
-                                + Arrays.toString(part.bounds()) + " is partly hidden", part.isPartlyHidden());
-                    }
-                    final Node title = picker.texts().stream()
-                            .filter(text -> text.text().endsWith(", Mountain Standard Time")).findFirst().orElseThrow();
-                    assertEquals(1, title.lines());
-                    assertFalse(size + " at " + fontScale + ": the title is cut off", title.isCutOff());
-                    for (Node number : picker.numbersOnTheDial()) {
-                        assertFalse(size + " at " + fontScale + ": " + number.contentDescription() + " is on the title",
-                                ThemeTest.overlap(number.bounds(), title.bounds()));
+                // For a break it has the zone in place of the day: "Break starts, Mountain Standard Time"
+                for (String button : List.of("Add a time", "Add a break")) {
+                    try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+                        waitUntil("the list", () -> screen.rowCount() > 0);
+                        final DaySheetOnScreen sheet = openDay(screen, day.format(DateTimeFormatter.ofPattern("MM/dd/yy")));
+                        sheet.tap(button);
+                        final TimePickerDialog picker = timePicker(screen);
+                        assertTrue(size, picker.showsTheDial());
+                        for (Node part : picker.parts()) {
+                            assertFalse(size + " at " + fontScale + ": " + part.contentDescription() + " at "
+                                    + Arrays.toString(part.bounds()) + " is partly hidden", part.isPartlyHidden());
+                        }
+                        final Node title = picker.texts().stream()
+                                .filter(text -> text.text().endsWith(", Mountain Standard Time")).findFirst().orElseThrow();
+                        assertEquals(1, title.lines());
+                        assertFalse(size + " at " + fontScale + ": the title is cut off", title.isCutOff());
+                        for (Node number : picker.numbersOnTheDial()) {
+                            assertFalse(size + " at " + fontScale + ": " + number.contentDescription() + " is on the title",
+                                    ThemeTest.overlap(number.bounds(), title.bounds()));
+                        }
                     }
                 }
             }

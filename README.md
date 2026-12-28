@@ -10,10 +10,9 @@ A simple Android time tracking application built with Kotlin.
 - **When you travel**, each time stays what the clock showed where you were, the days of another time zone have its name above them, and a check-out after a flight counts for the day you checked in. See [The time zone of a check-in](#the-time-zone-of-a-check-in)
 - A day's total in green with a check mark once it reaches your daily target, and in red if the day has ended below it. The target is 8 hours, or what you set in **Settings** (in the menu), to the minute
 - **Totals** by week, month and year, each with the average of its days. This week's is in the top bar, and opens the others. See [Totals](#totals)
-- **Left-handed**, in Settings, puts the minute buttons and Undo closer to the left thumb
+- **Left-handed**, in Settings, puts the minute buttons, Save and Undo closer to the left thumb
 - Material 3 design, light or dark with the system setting, in the wallpaper's colours on Android 12+. See [Theme and colours](#theme-and-colours)
-- Add the check-in that an earlier day is missing: tap the day in the list. See [Adding a missing check-in](#adding-a-missing-check-in)
-- Delete a check-in that is wrong: press and hold its day in the list. See [Deleting a check-in](#deleting-a-check-in)
+- **Change a day**: tap it in the list to see its times, and change, delete or add one, or add a break. One **Save** writes all of it, and **Undo** takes all of it back. See [Changing a day](#changing-a-day)
 - Export and import (in the menu): every check-in to a CSV file you choose, and back. See [Export and import](#export-and-import)
 - Help screen (in the menu): what the app can do, in about one screen. Before the first check-in, the main screen says how to begin
 - About screen (in the menu): version, licence, a link to this repository, and the open-source licences of the libraries in the app
@@ -36,15 +35,27 @@ Each day is added up by itself. On the day after one that ended with you checked
 
 On a narrow screen or with large text, the five buttons take two rows. On a phone on its side, they are beside the big button where that fits. On a low screen with large text they are in one row that scrolls, and the line is only there when it has something new to say. In a strip of a split screen there may only be room for the big button.
 
-When the clocks go back, they show an hour twice. A check-in is saved at the moment it is for, so the two are an hour apart and a day's total is the time that passed. A time that you set in that hour is the one of the two that is nearest to now. The question before a delete says which of the two it is about: 01:30 EDT or 01:30 EST.
+When the clocks go back, they show an hour twice. A check-in is saved at the moment it is for, so the two are an hour apart and a day's total is the time that passed. A time that you set in that hour is the one of the two that is nearest to now. The sheet of a day says which of the two each is: 01:30 EDT or 01:30 EST.
 
 What you pick stays for as long as you stay in the app, also through a rotation, and a visit to Settings, Help, About or a file picker.
 
-## Adding a missing check-in
+## Changing a day
 
-A day before today with a check-in that has no pair says **Missing a time**, with a plus sign, unless you are still checked in on it [after a flight](#the-time-zone-of-a-check-in). Tap the day, however long ago it is: the time picker opens for it, with the day as its title. **OK** picks the time, and the big button then saves it on that day, which the list shows with its new total. The day stays when you correct the time. With TalkBack, double-tap the day; with a keyboard or a D-pad, go to the day with the arrow keys and press **Enter**.
+Tap a day in the list, and a sheet opens with its total and a row for each of its times, marked **In** or **Out**.
 
-Only a day that is missing a check-in takes one this way. For a day that has none, or that has a pair for each, tap **Day**, pick it, and set the time. A day that had none is then missing its second one, so tap it in the list for that.
+- **Tap a time** to set another one, on the same day.
+- **The bin** beside a time deletes it.
+- **Add a time** is for one that you forgot. A day before today with a check-in that has no pair says **Missing a time**, with a plus sign, unless you are still checked in on it [after a flight](#the-time-zone-of-a-check-in): this is where to add it.
+- **Add a break** asks when it starts and when it ends, and adds both times or neither. You have to have been checked in from the one to the other, or the sheet says why there is no break.
+
+Nothing is saved at that point. The rows show what is new, what a time was before and what is to be deleted, each with a button that takes that one change back. In and Out follow from the order of the times, so they change with it. The line under the rows says what the day would come to, in the same words and with the same warnings as [on the main screen](#the-time-of-a-check-in). **Save** then writes all the changes at once. If it cannot, it writes none of them, and the sheet still has them. The same goes if the times have changed since the sheet showed them, with an import for instance: it then shows the day as it is now, with your changes, to look at again.
+
+- **Undo** takes back all that one **Save** wrote. It is there, in the sheet and above the buttons of the main screen, until you save a check-in or another change, or leave the app. On the main screen, not while you have another time picked: **Now** brings it back.
+- **Cancel** closes the sheet without the changes. So do Back, a swipe down and a tap beside the sheet, but those ask first if there is something to lose. The handle at the top is a button that does the same, for anyone who cannot swipe.
+- The changes stay through a rotation, and when you leave the app to look something up.
+- A time cannot go where the day has one in the same minute. Two check-ins can be saved at the very same time (an old version of the app allowed it): the day then has a row for each, and deleting one leaves the other.
+- A time stays on its day. To move one to another day, delete it, and add it there. For a day that is not in the list, tap **Day** on the main screen, pick it, and set the time.
+- With TalkBack, each time and the button beside it are read as "Out, 5:15 PM, was 5:45 PM" and "Change back to 5:45 PM". With a keyboard or a D-pad, go to the day with the arrow keys and press **Enter**. In the sheet, Tab and the arrow keys go from button to button.
 
 ## Totals
 
@@ -59,16 +70,7 @@ There is no target for a week or a month.
 
 ## Undo
 
-After a check-in, the line above the buttons says what was saved ("Checked out at 5:22 PM"), with **Undo** beside it. That deletes the check-in that was just made, and no other, or both that **Still checked in** made. It brings back the day and the time that the check-in was for, to be corrected, so the big button saves it again. (After **Still checked in** it is **Now**.) It is there until you make another check-in, delete this one, or leave the app, and not while you have another time picked: **Now** brings it back. After that, delete the check-in from the list.
-
-## Deleting a check-in
-
-Press and hold a day in the list. (A tap on a day that is not missing a check-in shows a hint that says this, as nothing else on the screen does.) A day with more than one check-in asks which one. The app then asks again, naming the check-in's time and day ("Delete the 9:00 AM check-in on Monday, January 5, 2026?"), and deletes nothing before **Delete** is tapped there. With TalkBack, each day also offers this as an action of its own, **Delete a check-in**, in the actions menu, so nobody needs the long press. With a keyboard or a D-pad, go to the day with the arrow keys and hold **Enter**, or the middle of the D-pad, down.
-
-- A delete from the list cannot be undone in the app. To have the check-in back, [add it by hand](#adding-a-missing-check-in), or import a file that was exported before (below).
-- Exactly one check-in is deleted, the one that was named. Two check-ins can be saved at the very same time (an old version of the app allowed it); the day then lists both, and deleting one leaves the other.
-- Once a check-in is deleted, its minute is free again: to move a check-in of today, delete it and check in at the right time.
-- There is no way to delete several at once, or to change a check-in's time.
+After a check-in, the line above the buttons says what was saved ("Checked out at 5:22 PM"), with **Undo** beside it. That deletes the check-in that was just made, and no other, or both that **Still checked in** made. It brings back the day and the time that the check-in was for, to be corrected, so the big button saves it again. (After **Still checked in** it is **Now**.) It is there until you save another check-in or a change to a day, or leave the app, and not while you have another time picked: **Now** brings it back. After that, delete the check-in [in the sheet of its day](#changing-a-day), which has an Undo of its own.
 
 ## Export and import
 
@@ -94,7 +96,7 @@ mytime-check-ins-end-2,,,
 - The whole file is checked before anything is saved. If any line is wrong, nothing is imported and the message names the line, or says where the file stops if it was cut short.
 - Also read: a byte order mark, Windows, Unix or old Mac line endings, blank lines (and those with commas only, below the first line of version 2), spaces around a value, a value in double quotes, and seconds that are zero. Not read: anything else on a line, such as another column or a date written another way; and anything after the last line, such as a second export.
 - An export reads its file back the way an import would, and only reports success if that gives every check-in it wrote. Otherwise it says the file is not one to rely on, and why. A cloud drive may still be uploading the file at that moment, or give back the older one it replaces; the message then says so. If the app is stopped before the user has seen how an export went, it says that the next time it opens.
-- A file may hold up to 100,000 check-ins, and an import does not take the app past that many in all, so an export of what was imported is never too large to import. It may hold up to 5,000 for one day, and an import does not leave a day with more than that either, counting what is saved for the day already: the list shows a day in one row, and check-ins are deleted from that row, one at a time.
+- A file may hold up to 100,000 check-ins, and an import does not take the app past that many in all, so an export of what was imported is never too large to import. It may hold up to 5,000 for one day, and an import does not leave a day with more than that either, counting what is saved for the day already: the list shows a day in one row, and its sheet has a row for each check-in, to be deleted one at a time.
 
 The format is `CheckInCsv` in `mytime/src/main/kotlin/com/harringa/mytime/transfer/`. A change to what a line means, or another column, takes the next version number in the first line, which this version of the app answers with "update the app" rather than a guess.
 
@@ -102,16 +104,16 @@ The format is `CheckInCsv` in `mytime/src/main/kotlin/com/harringa/mytime/transf
 
 Each check-in is saved with the time zone that the phone is in (or was in that day, for a time you add to an earlier one: see below), and is shown on the clock of that zone from then on, wherever the phone is later. One from before the app saved the zone (1.5 and older) has none, and is shown on the phone's clock. So is one with a zone that the phone does not know, from an import.
 
-Zones are only named where the list has a time that the phone's clock does not show. Who never travels sees none (but for the question before a delete, in the hour that the clocks show twice), and neither does a phone in New York for a day in Toronto, as their clocks are the same.
+Zones are only named where the list has a time that the phone's clock does not show. Who never travels sees none (but for the sheet of a day, in the hour that the clocks show twice), and neither does a phone in New York for a day in Toronto, as their clocks are the same.
 
 - **Days in another zone** are under a heading with its name: **Pacific Time**, **Japan Time**. It stays at the top while the list is scrolled through them. The days of the phone's own zone get one only where they come below those of another.
 - **A day in more than one zone**, as with a flight, has no heading and names them itself: 8:00 AM PT – 6:30 PM ET. So does today, once you have landed: 8:00 AM PT – now.
 - The names are Android's, in the phone's language. They are the ones for all year (PT, and not PST or PDT). Most zones have no short one, and then it is the country or the city.
-- TalkBack says the zone with each such day, as it can get to a day without its heading. The line above the buttons, the big button and the question before a delete name it with the time.
+- TalkBack says the zone with each such day, as it can get to a day without its heading. The line above the buttons, the big button and the sheet of a day name it with the time.
 
 **A check-out after a flight** counts for the day of its check-in, also where it is another day by then: from Los Angeles in the morning, you land in Tokyo the next afternoon. It is one if the check-in before it is open and at most 16 hours earlier, and the clocks of the two zones differ. (On the same date, in and out take turns as ever, however long that date is with a flight.) This follows from the times and the zones whenever the list is read, and is not saved (`CheckInsByDay.kt`). In one zone, a shift through midnight is two days as before.
 
-**A time for a day that is not today** is one on the clock of that day's last check-in, not counting a check-out after a flight into another date, whether you tap the day in the list, pick it with **Day**, or it is the day that a time you pick falls on. The time picker for a day in the list and the big button say which zone that is, and it is saved with the time. A date that only has such a check-out is on the clock of that. A day without check-ins is on the clock of the ones before and after it, if those are on the same one (a day that you forgot during a trip), and otherwise on the phone's. A time whose day the app has guessed is on the phone's as well, if it comes within the hour there, or would be yet to come on the other one. If the phone changes its zone while a time is set, the same rule goes for that. A time that is added to a day without zones is saved without one as well, or the two of a pair could end up on two clocks.
+**A time for a day that is not today** is one on the clock of that day's last check-in, not counting a check-out after a flight into another date, whether you add it in the sheet of the day, pick the day with **Day**, or it is the day that a time you pick falls on. The time picker and the big button say which zone that is, and it is saved with the time. A time that you change stays on the clock that it is on. A date that only has such a check-out is on the clock of that. A day without check-ins is on the clock of the ones before and after it, if those are on the same one (a day that you forgot during a trip), and otherwise on the phone's. A time whose day the app has guessed is on the phone's as well, if it comes within the hour there, or would be yet to come on the other one. If the phone changes its zone while a time is set, the same rule goes for that. A time that is added to a day without zones is saved without one as well, or the two of a pair could end up on two clocks.
 
 The table is in `DatabaseHelper`. It also has a column each for #115 and #116, which nothing uses yet. An older version of the app does not open a newer database, and leaves it as it is. A phone without the space for the new columns shows a message instead of the list, and tries again the next time the app opens. Nothing is lost by that.
 
@@ -404,7 +406,8 @@ This eliminates the need for manual parsing of build.gradle files and reduces th
 ### Current Architecture
 - **Jetpack Compose, not Views**: Material Components for Android, the Material library for Views, went into maintenance mode in 2026, and Material 3 Expressive is developed in Compose. The screens are composable functions in `ui/` (`MainScreen`, `TotalsScreen`, `SettingsScreen`, `HelpScreen`, `AboutScreen`; the last three are a `TextScreen`), each with an activity that gives it its state. The activities keep everything else: the database, the file pickers, the exports and imports that outlive a rotation.
 - **The list** is a `LazyColumn`, which composes the rows that are on the screen. A row is read by TalkBack as one sentence (`Day.spoken`).
-- **Keyboard and D-pad**: Compose scrolls only for Page Up and Page Down, and only while something inside has the focus. So the list takes the focus itself, as one stop for Tab, and `ui/KeyboardScroll.kt` does the rest. In the list the arrow keys go from day to day, as in a `ListView`: the day they are on has a border, Page Up and Page Down go by what is in view, **Enter** there is a tap, which adds a missing check-in or shows the hint about deleting, and held down it is the long press that asks to delete one. The texts of Help and About are scrolled by the arrow keys and the Page keys: in About once its link has the focus, in Help, which has nothing else to focus, from the arrow in the top bar.
+- **Keyboard and D-pad**: Compose scrolls only for Page Up and Page Down, and only while something inside has the focus. So the list takes the focus itself, as one stop for Tab, and `ui/KeyboardScroll.kt` does the rest. In the list the arrow keys go from day to day, as in a `ListView`: the day they are on has a border, Page Up and Page Down go by what is in view, **Enter** there is a tap, which opens the day's sheet. Held down it is still one tap, and does nothing in what that opens. The texts of Help and About are scrolled by the arrow keys and the Page keys: in About once its link has the focus, in Help, which has nothing else to focus, from the arrow in the top bar.
+- **The sheet of a day** (`ui/DaySheetDialog.kt`) is Material's `ModalBottomSheet`. What the user changes is in `DayChanges`, which cannot be changed itself, and belongs to the activity: another one takes its place at each step, and none is in the database before **Save**. `CheckInContentProvider.change()` writes one in one transaction, after a look at whether the rows are still what the sheet showed, and returns the rows as they were, whole, with the columns that this version does not use. `undo()` puts those back in one transaction as well, or nothing if any of them has changed since.
 - **The time picker** is Material's, in a dialog (`ui/CustomTime.kt`). Its state belongs to the activity and is not made with `rememberTimePickerState`, which would bring a time back by itself after the user has left the app. The dial has one size, so `dialFor` decides whether there is room for it. Its window is the whole screen (`decorFitsSystemWindows = false`), for the dialog to make room for the keyboard: Material's does not by itself. On a low, wide screen, a phone on its side, OK and Cancel are beside the fields, where the keyboard does not cover them, and what still has no room scrolls. The dialog can only be closed with a button or Back, and touches are dropped for the length of a double tap after it opens and after it closes. The dialog of the daily target, in Settings, is the same without the dial, and keeps its state itself.
 - **Tests stay in Java**, on Robolectric. Compose's test functions can only be called from Kotlin, so `src/test/kotlin/…/testing/Screen.kt` wraps what the tests need: finding a text or a button, tapping it, and what TalkBack is given for it.
 - **What Compose costs**: the release APK went from about 0.2 MB to about 1.6 MB. R8 removes most of the libraries, and what is left is the Compose runtime and the Material components the screens use.

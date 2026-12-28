@@ -1,9 +1,11 @@
 package com.harringa.mytime.ui
 
+import com.harringa.mytime.JustChanged
 import com.harringa.mytime.JustSaved
 import com.harringa.mytime.math.TimeCalculator
 import com.harringa.mytime.totalUntil
 import com.harringa.mytime.view.LONGEST_SHIFT
+import com.harringa.mytime.view.ListedCheckIn
 import java.time.Duration
 import java.time.LocalDate
 import java.time.ZonedDateTime
@@ -21,6 +23,7 @@ import java.time.temporal.ChronoUnit
  * @param action what the button does, or null while the list has not been read
  * @param freeFrom when the button can be used again, if it is for now and that is taken
  * @param saved what was just saved, for the user to see and to undo, or null
+ * @param changed the day that was just changed in its sheet, to undo that, or null
  * @param line what else there is to say, or null
  * @param stillOpen what the user may still be checked in since, to be asked, or null
  */
@@ -30,6 +33,7 @@ class NextCheckIn private constructor(
     val action: Action?,
     val freeFrom: ZonedDateTime?,
     val saved: Saved?,
+    val changed: JustChanged?,
     val line: Line?,
     val stillOpen: Line.OpenSinceYesterday?,
 ) {
@@ -58,8 +62,10 @@ class NextCheckIn private constructor(
     sealed interface Line {
 
         /**
-         * What [day] would be with a time that the user has set, and has not saved yet.
+         * What [day] would be with a time that the user has set, and has not saved yet. Or with all
+         * that they have changed in the sheet of a day: see [ofChanges].
          *
+         * @param moment that time, or the last one that the day would have
          * @param total the day's total, or null if there is none
          * @param isMissingATime whether the day is over and would have a check-in without a pair
          * @param totalNow the day's total without it, if the day has one and either would lose it or
@@ -76,6 +82,10 @@ class NextCheckIn private constructor(
          * is the check-out of this very time, and the day before was missing it.
          * @param isAnotherDay whether [day] is not the one that the time counts for, but one that would
          * be missing a time by it: its first check-in was the check-out of a flight until then
+         * @param isLessOnPurpose whether a total that goes down is what the user has asked for, as with a
+         * break. Not if a time that they have left alone is in instead of out by it.
+         * @param hasNoTimes whether the day would have none left
+         * @param countsABreak whether a break that the user has added would be a time that they were in
          */
         data class WouldBe(
             val moment: ZonedDateTime,
@@ -87,6 +97,9 @@ class NextCheckIn private constructor(
             val isOver: Boolean,
             val takesFromAnotherDay: Boolean,
             val isAnotherDay: Boolean = false,
+            val isLessOnPurpose: Boolean = false,
+            val hasNoTimes: Boolean = false,
+            val countsABreak: Boolean = false,
         ) : Line {
 
             /**
@@ -95,7 +108,8 @@ class NextCheckIn private constructor(
              * as well, and for yesterday it most likely is.
              */
             val needsALook: Boolean
-                get() = isAnotherDay || takesFromAnotherDay || leaves != null && !isOver || totalNow != null && (isMissingATime || (total ?: Duration.ZERO) < totalNow)
+                get() = isAnotherDay || takesFromAnotherDay || hasNoTimes || countsABreak || leaves != null && !isOver ||
+                    totalNow != null && (isMissingATime || !isLessOnPurpose && (total ?: Duration.ZERO) < totalNow)
         }
 
         data class CheckedInSince(val moment: ZonedDateTime) : Line
@@ -125,12 +139,20 @@ class NextCheckIn private constructor(
         /**
          * @param checkIns the list, or null while it has not been read
          * @param justSaved what was saved last, if the user can still undo it
+         * @param justChanged the day that was changed last, if they can still undo that
          */
         @JvmStatic
-        fun of(pick: CheckInTime, now: ZonedDateTime, checkIns: CheckInList?, justSaved: JustSaved?): NextCheckIn {
+        @JvmOverloads
+        fun of(
+            pick: CheckInTime,
+            now: ZonedDateTime,
+            checkIns: CheckInList?,
+            justSaved: JustSaved?,
+            justChanged: JustChanged? = null,
+        ): NextCheckIn {
             val moment = pick.at(now)
             if (checkIns == null) {
-                return NextCheckIn(pick, moment, action = null, freeFrom = null, saved = null, line = null, stillOpen = null)
+                return NextCheckIn(pick, moment, action = null, freeFrom = null, saved = null, changed = null, line = null, stillOpen = null)
             }
             val minute = now.truncatedTo(ChronoUnit.MINUTES)
             val isTaken = if (pick == CheckInTime.NOW) checkIns.nowIsTaken(minute) else checkIns.has(moment)
@@ -156,6 +178,7 @@ class NextCheckIn private constructor(
                 },
                 // With another time picked, it is about that one
                 saved = if (isForNow) justSaved?.let { checkIns.find(it, minute) } else null,
+                changed = justChanged.takeIf { isForNow },
                 line,
                 // Once today has a check-in, it is too late to ask
                 stillOpen = when {
@@ -301,6 +324,128 @@ class NextCheckIn private constructor(
                 takesFromAnotherDay,
             )
         }
+
+        /**
+         * What the day [sheet] would be, [then] being the list with [changes], in the words that a single
+         * time has. If they change nothing about that day but something about another one, it is
+         * about that.
+         */
+        @JvmStatic
+        fun ofChanges(
+            sheet: LocalDate,
+            changes: DayChanges,
+            now: ZonedDateTime,
+            checkIns: CheckInList,
+            then: CheckInList,
+        ): Line.WouldBe {
+            val minute = now.truncatedTo(ChronoUnit.MINUTES)
+            val today = minute.toLocalDate()
+            val allDays = checkIns.dates.union(then.dates)
+            fun isAnother(day: LocalDate) = checkIns.on(day) != then.on(day)
+            val day = if (isAnother(sheet)) sheet else allDays.firstOrNull(::isAnother) ?: sheet
+            val before = checkIns.on(day)
+            val after = then.on(day)
+            val openNow = checkIns.openDay(minute)
+            val openThen = then.openDay(minute)
+            val isOver = day < today && day != openThen
+            val isMissingATime = isOver && !after.size.isEven()
+            val total = if (after.isEmpty()) Duration.ZERO else total(after, minute, isOpen = day == openThen)
+            // A day that is missing a time has none
+            val totalNow = if (before.isEmpty() || day < today && day != openNow && !before.size.isEven()) {
+                null
+            } else {
+                total(before, minute, isOpen = day == openNow)
+            }
+            // Whoever may still be checked in since yesterday would not be
+            val isOutSinceYesterday = day == today.minusDays(1) && checkIns.on(today).isEmpty() &&
+                checkIns.openSinceYesterday(minute) != null && after.isNotEmpty() && after.size.isEven()
+            val turnsAround = (openNow == null) != (openThen == null)
+            // By a time that the user has left alone, or one that is the last, or out instead of in, by something
+            // else they have changed. One that they have set says so itself.
+            val latest = then.latestCheckInAt(minute)
+                ?.takeIf { turnsAround || isOutSinceYesterday }
+                ?.takeIf {
+                    val isSet = it.id in changes.moved || changes.added.any { new -> new.id == it.id }
+                    !isSet || changes.wasOutWhenSet(it.id) != then.isOutAt(it) || it.id in changes.moved &&
+                        (turnsAround(it.id, checkIns, then) || checkIns.latestCheckInAt(minute)?.id in changes.deleted)
+                }
+            // Not by one of a day that stays as it is: that would be about another day than the rest of it
+            val leaves = latest?.takeIf { !isMissingATime && then.isOutAt(it) == (openThen == null) && isAnother(then.dayOf(it)) }
+                ?.moment?.truncatedTo(ChronoUnit.MINUTES)
+                ?.let { if (openThen == null) Line.CheckedOutAt(it) else Line.CheckedInSince(it) }
+            val otherDays = allDays.filter { it != day && it < today }
+            val anotherDay = otherDays.firstOrNull {
+                it != openThen && !then.on(it).size.isEven() && checkIns.on(it).size.isEven()
+            }
+            val daysThen = then.dates.toSet()
+            val takesFromAnotherDay = anotherDay != null || otherDays.any {
+                it !in daysThen || then.on(it).size.isEven() && checkIns.on(it).size.isEven() &&
+                    totalOfAll(then.on(it)) < totalOfAll(checkIns.on(it))
+            }
+            val moment = after.lastOrNull() ?: before.lastOrNull() ?: minute
+            if (leaves == null && !isMissingATime && anotherDay != null) {
+                return Line.WouldBe(
+                    moment,
+                    anotherDay,
+                    total = null,
+                    isMissingATime = true,
+                    totalNow = checkIns.on(anotherDay).takeIf { it.isNotEmpty() }?.let { TimeCalculator.totalTime(it) },
+                    leaves = null,
+                    isOver = true,
+                    takesFromAnotherDay = true,
+                    isAnotherDay = true,
+                )
+            }
+            return Line.WouldBe(
+                moment,
+                day,
+                total = total.takeUnless { isMissingATime || it.isZero },
+                isMissingATime,
+                totalNow = totalNow?.takeIf { isMissingATime || it != total },
+                leaves,
+                isOver = isOver && !turnsAround,
+                takesFromAnotherDay,
+                isLessOnPurpose = (latest == null || leaves != null) && !turnsAnyAround(day, changes, checkIns, then),
+                hasNoTimes = after.isEmpty(),
+                countsABreak = countsABreak(day, changes, then),
+            )
+        }
+
+        // Two that the user has moved past each other have only swapped which is which
+        private fun turnsAnyAround(day: LocalDate, changes: DayChanges, checkIns: CheckInList, then: CheckInList): Boolean {
+            val (moved, others) = checkIns.ofDay(day).map { it.id }.filter { it !in changes.deleted }
+                .partition { it in changes.moved }
+            fun CheckInList.inOrder() = moved.mapNotNull { placeOf(it) }.sorted()
+            return others.any { turnsAround(it, checkIns, then) } ||
+                checkIns.inOrder().zip(then.inOrder()).any { (was, wouldBe) -> was.isEven() != wouldBe.isEven() }
+        }
+
+        // Whether the one in this row was in and would be out, or the other way round: on whatever day, as one
+        // that comes after a flight can be of another one then
+        private fun turnsAround(id: Long, checkIns: CheckInList, then: CheckInList): Boolean {
+            val place = checkIns.placeOf(id)
+            val placeThen = then.placeOf(id)
+            return place != null && placeThen != null && place.isEven() != placeThen.isEven()
+        }
+
+        // With the check-in before it gone, say, or with another time in the middle of it. With two, the user
+        // has worked in the break.
+        private fun countsABreak(day: LocalDate, changes: DayChanges, then: CheckInList): Boolean {
+            val places = then.ofDay(day).withIndex().associate { (place, checkIn) -> checkIn.id to place }
+            return changes.breaks.any { (one, other) ->
+                val both = listOfNotNull(places[one], places[other]).sorted()
+                both.isNotEmpty() && both.first().isEven() || both.size == 2 && !both.last().isEven()
+            }
+        }
+
+        private fun CheckInList.dayOf(checkIn: ListedCheckIn): LocalDate = dates.first { checkIn in ofDay(it) }
+
+        private fun CheckInList.isOutAt(checkIn: ListedCheckIn): Boolean = !ofDay(dayOf(checkIn)).indexOf(checkIn).isEven()
+
+        private fun CheckInList.latestCheckInAt(minute: ZonedDateTime): ListedCheckIn? =
+            (-2L..2L).flatMap { ofDay(minute.toLocalDate().plusDays(it)) }
+                .filterNot { it.moment.truncatedTo(ChronoUnit.MINUTES).isAfter(minute) }
+                .maxByOrNull { it.moment.toInstant() }
 
         // The last check-in that has been at [minute], if there is one of these days
         private fun CheckInList.latestAt(minute: ZonedDateTime): ZonedDateTime? =

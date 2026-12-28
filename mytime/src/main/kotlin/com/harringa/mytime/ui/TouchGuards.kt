@@ -1,5 +1,6 @@
 package com.harringa.mytime.ui
 
+import android.os.SystemClock
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.Modifier
@@ -34,3 +35,42 @@ internal fun Modifier.ignoringTouchesThatBeginWhile(tooSoon: (wentDownAt: Long) 
             }
         }
     }
+
+/**
+ * How long a click from a keyboard, TalkBack or Switch Access can be the second one of two that were
+ * meant as one. They are slower than a finger.
+ */
+internal const val NOT_A_SECOND_CLICK_MILLIS = 1_000L
+
+/**
+ * Tells the second of two clicks that did not come from a finger, where the first has made the button
+ * into another one, or has passed the focus on to another one. Those of a finger are left to
+ * [ignoringTouchesThatBeginWhile].
+ */
+internal class SecondClicks {
+    private var isTouch = false
+    private var becameOther: Any? = null
+    private var at = 0L
+
+    /** Put this around all the buttons. */
+    val seesTouches: Modifier = Modifier.pointerInput(Unit) {
+        awaitPointerEventScope {
+            while (true) {
+                awaitPointerEvent(PointerEventPass.Initial)
+                isTouch = true
+                // The click comes in between: with the finger's lifting, before its last pass
+                val event = awaitPointerEvent(PointerEventPass.Final)
+                isTouch = event.changes.any { it.pressed }
+            }
+        }
+    }
+
+    /** [button] is for something else from now on. */
+    fun becomesOther(button: Any) {
+        becameOther = button
+        at = SystemClock.uptimeMillis()
+    }
+
+    fun isSecondOn(button: Any): Boolean =
+        !isTouch && becameOther == button && SystemClock.uptimeMillis() - at < NOT_A_SECOND_CLICK_MILLIS
+}

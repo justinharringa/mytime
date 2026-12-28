@@ -2,6 +2,7 @@ package com.harringa.mytime.repository
 
 import android.content.ContentValues
 import android.content.Context
+import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.util.Log
 import androidx.core.database.sqlite.transaction
@@ -186,7 +187,7 @@ class CheckInContentProvider private constructor(context: Context) {
      * By its row, never by its time: two check-ins can be saved at the very same moment (see
      * [saveCheckIns]), and deleting one of them must leave the other. A row that is gone stays
      * gone: the table's AUTOINCREMENT keeps its id from being given to a later check-in, so a
-     * second delete of the same row, from a question that was still on screen, deletes nothing.
+     * second delete of the same row deletes nothing.
      *
      * One statement, so it is done in full or, if it throws, not at all.
      */
@@ -201,8 +202,115 @@ class CheckInContentProvider private constructor(context: Context) {
         database.transaction { ids.forEach { deleteRow(it) } }
     }
 
+    /**
+     * Does all of [changes], or nothing. In one transaction: if anything fails, this throws, and every
+     * check-in is as it was.
+     *
+     * Returns null, and changes nothing, if one of those to change is not there any more as the user has
+     * seen it, if there are others by now around the day that they have seen, or if one would get into a
+     * minute that has another check-in. One that is moved or deleted by this makes room for another.
+     *
+     * One that is moved stays in its row, with the time zone that it has.
+     *
+     * @param now as in [saveAllNew]
+     */
+    fun change(changes: CheckInChanges, now: ZonedDateTime): ChangedCheckIns? = database.transaction {
+        val saved = millisOfRows()
+        val isAsSeen = changes.seen.all { (id, moment) -> saved[id] == moment.toEpochMilli() } &&
+            saved.none { (id, millis) -> id !in changes.seen && changes.span?.contains(Instant.ofEpochMilli(millis)) == true }
+        if (!isAsSeen) {
+            Log.d(TAG, "Not changing the check-ins: they have changed")
+            return@transaction null
+        }
+        val before = (changes.moved.keys + changes.deleted).mapNotNull { row(it) }
+        val taken = TreeSet(saved.filterKeys { it !in changes.moved && it !in changes.deleted }.values)
+        for (moment in changes.moved.values + changes.added.map { it.toInstant() }) {
+            if (taken.hasOneInTheMinuteOf(moment.toEpochMilli())) {
+                Log.d(TAG, "Not changing the check-ins: a duplicate")
+                return@transaction null
+            }
+            taken += moment.toEpochMilli()
+        }
+        // By what the day was to the user who added them
+        val new = changes.added.map { CheckIn(it.toInstant(), zoneFor(it, now)) }
+        changes.deleted.forEach { deleteRow(it) }
+        changes.moved.forEach { (id, moment) ->
+            val time = ContentValues().apply { put(DatabaseHelper.CHECKIN_DATETIME, moment.toEpochMilli()) }
+            check(update(DatabaseHelper.CHECKIN_TABLE, time, BY_ID, arrayOf(id.toString())) == 1) { "Row $id is gone" }
+        }
+        val added = new.map { insert(it) }
+        ChangedCheckIns(
+            before,
+            after = changes.moved.mapValues { (_, moment) -> moment.toEpochMilli() } +
+                added.associate { it.id to it.moment.toEpochMilli() },
+            added = added.map { it.id },
+            lastRow = millisOfRows().keys.maxOrNull() ?: 0,
+        )
+    }
+
+    /**
+     * Takes back all of [changed], or nothing: each row is again what it was, with everything in it, and
+     * what was added is gone. If anything fails, this throws, and every check-in is as it was.
+     *
+     * Returns false, and changes nothing, if that is not possible any more: one of them has changed
+     * since, or another check-in has been saved for the minute of one that would come back.
+     */
+    fun undo(changed: ChangedCheckIns): Boolean = database.transaction {
+        val saved = millisOfRows()
+        val before = changed.before.associateBy { it.getAsLong(DatabaseHelper.CHECKIN_ID) }
+        val isAsItWasLeft = changed.after.all { (id, millis) -> saved[id] == millis } &&
+            before.keys.none { it !in changed.after && it in saved }
+        // Two that were in one minute before go back there
+        val since = TreeSet(saved.filterKeys { it > changed.lastRow }.values)
+        if (!isAsItWasLeft || before.values.any { since.hasOneInTheMinuteOf(it.getAsLong(DatabaseHelper.CHECKIN_DATETIME)) }) {
+            Log.d(TAG, "Not undoing ${before.size}: they have changed")
+            return@transaction false
+        }
+        changed.added.forEach { deleteRow(it) }
+        for ((id, row) in before) {
+            // The id of a row that was deleted has not been given to another: see deleteCheckIn()
+            deleteRow(id)
+            insertOrThrow(DatabaseHelper.CHECKIN_TABLE, null, row)
+        }
+        true
+    }
+
+    // With every column, also those that this version does not use, for an undo to bring all of it back
+    private fun SQLiteDatabase.row(id: Long): ContentValues? =
+        query(DatabaseHelper.CHECKIN_TABLE, null, BY_ID, arrayOf(id.toString()), null, null, null).use { cursor ->
+            if (!cursor.moveToFirst()) {
+                return@use null
+            }
+            ContentValues().apply {
+                for (column in 0 until cursor.columnCount) {
+                    val name = cursor.getColumnName(column)
+                    when (cursor.getType(column)) {
+                        Cursor.FIELD_TYPE_NULL -> putNull(name)
+                        Cursor.FIELD_TYPE_INTEGER -> put(name, cursor.getLong(column))
+                        else -> put(name, cursor.getString(column))
+                    }
+                }
+            }
+        }
+
+    private fun SQLiteDatabase.millisOfRows(): Map<Long, Long> = query(
+        DatabaseHelper.CHECKIN_TABLE,
+        arrayOf(DatabaseHelper.CHECKIN_ID, DatabaseHelper.CHECKIN_DATETIME),
+        null,
+        null,
+        null,
+        null,
+        null,
+    ).use { cursor ->
+        val rows = HashMap<Long, Long>()
+        while (cursor.moveToNext()) {
+            rows[cursor.getLong(0)] = cursor.getLong(1)
+        }
+        rows
+    }
+
     private fun SQLiteDatabase.deleteRow(id: Long): Boolean =
-        delete(DatabaseHelper.CHECKIN_TABLE, "${DatabaseHelper.CHECKIN_ID} = ?", arrayOf(id.toString())) > 0
+        delete(DatabaseHelper.CHECKIN_TABLE, BY_ID, arrayOf(id.toString())) > 0
 
     /** Every check-in, newest first, as the local time it is in the phone's time zone now. */
     fun getAll(): List<LocalDateTime> {
@@ -243,6 +351,7 @@ class CheckInContentProvider private constructor(context: Context) {
     companion object {
         private const val TAG = "CheckInContentProvider"
         private const val ONE_MINUTE_IN_MILLIS = 60_000L
+        private const val BY_ID = "${DatabaseHelper.CHECKIN_ID} = ?"
         // ResetCheckInContentProviderRule clears this field by name between tests.
         private var instance: CheckInContentProvider? = null
 
@@ -261,6 +370,39 @@ class CheckInContentProvider private constructor(context: Context) {
  * [zone] that a [CheckIn] has. Two check-ins can have the same moment, but never the same row.
  */
 data class SavedCheckIn(val id: Long, val moment: Instant, val zone: String?)
+
+/**
+ * Changes to the saved check-ins that belong together: see [CheckInContentProvider.change].
+ *
+ * @param seen each row that is to change or to go, with the moment that the user has seen for it. And
+ * all others that they have seen in [span].
+ * @param moved the rows that are to have another moment, with that
+ * @param deleted the rows that are to go
+ * @param added the moments to save a new check-in for, each on the clock that it is on
+ * @param span around the day that the user has seen. Another check-in in there turns In and Out around,
+ * so what they have asked for is no longer what they would get.
+ */
+class CheckInChanges @JvmOverloads constructor(
+    val seen: Map<Long, Instant>,
+    val moved: Map<Long, Instant>,
+    val deleted: Set<Long>,
+    val added: List<ZonedDateTime>,
+    val span: ClosedRange<Instant>? = null,
+)
+
+/**
+ * What [CheckInContentProvider.undo] takes back.
+ *
+ * @param before the rows as they were
+ * @param after the moments of the rows that were moved or added
+ * @param lastRow the last row that there was then: a later one has been saved since
+ */
+class ChangedCheckIns internal constructor(
+    internal val before: List<ContentValues>,
+    internal val after: Map<Long, Long>,
+    internal val added: List<Long>,
+    internal val lastRow: Long,
+)
 
 /**
  * The most check-ins an import may leave saved: [inAll], and [onOneDay] for any one day as the

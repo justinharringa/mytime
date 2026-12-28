@@ -293,7 +293,7 @@ public class SettingsActivityTest {
             for (Node text : leftHanded().texts()) {
                 texts.add(text.text());
             }
-            assertEquals(List.of("Left-handed", "Puts the minute buttons and Undo closer to your left thumb."), texts);
+            assertEquals(List.of("Left-handed", "Puts the minute buttons, Save and Undo closer to your left thumb."), texts);
         }
     }
 
