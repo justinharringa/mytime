@@ -850,6 +850,21 @@ public class MyTimeMainActivityDaySheetTest {
         }
     }
 
+    // Else it looks as if only half of it is there. The second is for a start that is in view already.
+    @Test
+    @Config(sdk = 36)
+    public void bothTimesOfANewBreakAreInView() {
+        for (String size : List.of("w740dp-h360dp-land", "w360dp-h440dp-port")) {
+            RuntimeEnvironment.setQualifiers(size);
+            try (ActivityScenario<MyTimeMainActivity> scenario = launch(1)) {
+                final DaySheetOnScreen sheet = open(day);
+                sheet.addABreak(14, 5, 14, 25);
+                assertFalse(size, sheet.time("Out, 2:05 PM, new").isPartlyHidden());
+                assertFalse(size, sheet.time("In, 2:25 PM, new").isPartlyHidden());
+            }
+        }
+    }
+
     // At the end of the list and not at the top of it, where the finger would be on another time
     @Test
     @Config(sdk = 36, qualifiers = "w360dp-h640dp")

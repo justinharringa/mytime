@@ -683,7 +683,8 @@ private fun LazyListState.showsWhatHasChanged(rows: List<DaySheet.Row>, before: 
         val (checkInsBefore, rowsBefore) = shown.single()
         val earlier = rowsBefore.associate { it.id to (it.moment to it.isDeleted) }
         shown[0] = checkIns to rows
-        val changed = rows.indexOfFirst { earlier[it.id] != it.moment to it.isDeleted }
+        fun DaySheet.Row.hasChanged() = earlier[id] != moment to isDeleted
+        val changed = rows.indexOfFirst { it.hasChanged() }
         if (checkIns !== checkInsBefore || changed < 0) {
             return@LaunchedEffect
         }
@@ -695,7 +696,9 @@ private fun LazyListState.showsWhatHasChanged(rows: List<DaySheet.Row>, before: 
         } else {
             // No further than it takes: a second tap in the same place would be for another time
             val above = item.offset - layoutInfo.viewportStartOffset
-            val below = item.offset + item.size - layoutInfo.viewportEndOffset
+            // With the end of a new break, which is as high
+            val toShow = rows.indexOfLast { it.hasChanged() } - changed + 1
+            val below = item.offset + item.size * toShow - layoutInfo.viewportEndOffset
             scrollBy((if (above < 0) above else below.coerceIn(0, above)).toFloat())
         }
         val row = rows[changed]
