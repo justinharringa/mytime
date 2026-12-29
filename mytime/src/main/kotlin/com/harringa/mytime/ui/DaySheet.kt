@@ -224,6 +224,8 @@ data class DaySheet(
          */
         fun added(): ZonedDateTime = when {
             !canBeNext || !nextIsNearNow -> here
+            // With nothing left on the day itself, it is the start that is missing. That can be after midnight too.
+            others.size.isOdd() && others.first().toLocalDate() != day -> if (next.isBefore(others.first())) next else here
             // At the end of the night before. Two nights in a row can be a bit longer than half a day.
             hereIsOfAnotherDay ->
                 if (next.isBetweenTheOthers() || isBackAfterABreak || others.size.isOdd() && isCloser(time, by = A_BIT.negated())) next else here
@@ -257,7 +259,10 @@ data class DaySheet(
                 next.isBetweenTheOthers() -> next
                 // They can have been checked in for longer, and have said so with "Check out instead"
                 length > LONGEST_SHIFT && !(wasNext && here.isBefore(others.first()) && length <= Duration.between(others.last(), shown) + A_BIT) -> here
-                here.isAsItWas() != next.isAsItWas() -> if (next.isAsItWas()) next else here
+                // But from half past five to half past eight, it is less far to that morning than to the next one: that is
+                // when they had forgotten to check in
+                here.isAsItWas() != next.isAsItWas() ->
+                    if (next.isAsItWas() && (wasNext || Duration.between(shown, next) <= Duration.between(here, shown))) next else here
                 others.size.isOdd() && theCloser(shown).isEqual(shown) -> theCloser(time)
                 else -> if (wasNext) next else here
             }
@@ -289,11 +294,13 @@ data class DaySheet(
         // of a night: that is what a day is missing more often than its start.
         private fun theCloser(time: ZonedDateTime): ZonedDateTime = time.onDate(if (isCloser(time)) day.plusDays(1) else day)
 
-        // Whether that is the next date, by at least so much
+        // Whether that is the next date, by at least so much. As the clock shows it: seven to seven is as far from both
+        // in the night that it changes as well.
         private fun isCloser(time: ZonedDateTime, by: Duration = Duration.ZERO): Boolean {
             val here = time.onDate(day)
+            fun between(one: ZonedDateTime, other: ZonedDateTime) = Duration.between(one.toLocalDateTime(), other.toLocalDateTime())
             return here.isBefore(others.first()) &&
-                Duration.between(others.last(), time.onDate(day.plusDays(1))) + by <= Duration.between(here, others.first())
+                between(others.last(), time.onDate(day.plusDays(1))) + by <= between(here, others.first())
         }
 
         private fun Int.isOdd() = this % 2 == 1
@@ -333,9 +340,9 @@ data class DaySheet(
         val time = CheckInTime.onDay(day, now, zone)
         val noon = time.changedTo(LocalTime.NOON, now.toLocalDate(), now).at(now)
         val at = time.at(now)
-        // Not at one that is yet to come
+        // Not at one that is yet to come, or that they have a time at
         val shown = when {
-            !noon.isAfter(now) && then.isCheckedInAt(noon, day) -> noon
+            !noon.isAfter(now) && then.near(noon).none { it.moment.isInTheMinuteOf(noon) } && then.isCheckedInAt(noon, day) -> noon
             then.isCheckedInAt(at, day) -> at
             else -> then.middleOfTheNight() ?: if (noon.isAfter(now)) at else noon
         }
@@ -437,7 +444,8 @@ data class DaySheet(
     private fun CheckInList.goesOnTo(moment: ZonedDateTime, now: ZonedDateTime): Boolean {
         val last = ofDay(day).lastOrNull()?.moment ?: return false
         return !moment.isAfter(last) ||
-            isCheckedInAt(moment, day) && !moment.isAfter(now) && Duration.between(last, moment) <= LONGEST_SHIFT &&
+            // The end of a break can be a few minutes ahead, as by day
+            isCheckedInAt(moment, day) && !moment.isAfter(now.plusHours(1)) && Duration.between(last, moment) <= LONGEST_SHIFT &&
             near(day).none { it.moment.isAfter(last) && !it.moment.isAfter(moment) }
     }
 

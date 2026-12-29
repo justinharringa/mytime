@@ -126,9 +126,11 @@ public class DayTest {
         assertEquals("12:00 AM – now", timesOf(today.atStartOfDay()));
         final String spoken = dayOf(today.atStartOfDay()).getSpoken();
         assertTrue(spoken, spoken.endsWith("Times: 12:00 AM until now"));
-        final LocalDateTime later = LocalDateTime.now().plusMinutes(2);
-        assertFalse(timesOf(later), timesOf(later).contains("now"));
-        assertFalse(dayOf(later).getSpoken(), dayOf(later).getSpoken().contains("now"));
+        // With its zone: in the night that the clocks go back, a local time can be an hour ago
+        final Day later = Day.of(List.of(ZonedDateTime.now().plusMinutes(2)), Preferences.DEFAULT_DAILY_TARGET,
+                context.getResources(), new PhoneClock(context));
+        assertFalse(later.getTimes(), later.getTimes().contains("now"));
+        assertFalse(later.getSpoken(), later.getSpoken().contains("now"));
     }
 
     // Welsh has nothing but a space between the two, in what the system makes of them

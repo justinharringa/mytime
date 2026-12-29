@@ -693,6 +693,19 @@ public class MyTimeMainActivityUndoTest {
         }
     }
 
+    // In a strip of a split screen there is no line to say that it is not for today
+    @Test
+    @Config(qualifiers = "w411dp-h120dp-land")
+    public void theButtonByItselfSaysWhichDayACheckOutIsOf() {
+        clock.moveToWhereItIs(LocalTime.of(8, 0));
+        final LocalDate yesterday = LocalDate.now().minusDays(1);
+        assertTrue(CheckIns.save(provider, yesterday.atTime(17, 30)));
+        try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
+            assertNull(screen.status());
+            assertEquals("8:00 AM, for " + inShort(yesterday), screen.checkInWhen());
+        }
+    }
+
     // The line is about that one, and the button says what a tap does
     @Test
     public void theButtonSaysWhichDayACheckInIsOfWhileTheLineHasALaterTime() {

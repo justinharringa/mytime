@@ -50,7 +50,8 @@ class DatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME
         /**
          * The day the check-in counts for, 2026-01-05, as it was when it was saved: that is decided once,
          * and never worked out again. NULL where that is the date it has on the clock of its zone or, for
-         * a check-out after a flight that version 2 has saved, the day of its check-in: `byDay` has that.
+         * a check-out after a flight that version 2 has saved, or whose check-in was added after it, the day of
+         * that: `byDay` has it.
          * A shift through midnight has it on each of its times, also on one whose date it is: without a
          * zone, the date of that one changes with the zone of the phone, and the shift would come apart.
          */

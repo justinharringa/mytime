@@ -149,7 +149,7 @@ internal fun CheckInBar(
             verticalArrangement = Arrangement.spacedBy(if (isTight) 4.dp else Gap),
         ) {
             if (isTiny) {
-                CheckInButton(next, today, enabled, onCheckIn, buttonFocus, isTight = true)
+                CheckInButton(next, today, enabled, onCheckIn, buttonFocus, isTight = true, isAlone = true)
                 return@Column
             }
             val most = if (isTight) {
@@ -1030,6 +1030,7 @@ private fun CheckInButton(
     onCheckIn: (next: NextCheckIn, byTouch: Boolean) -> Unit,
     focus: FocusRequester,
     isTight: Boolean,
+    isAlone: Boolean = false,
 ) {
     val colors = MaterialTheme.colorScheme
     val isSaved = next.action == NextCheckIn.Action.NONE_AS_IT_IS_SAVED
@@ -1045,9 +1046,11 @@ private fun CheckInButton(
         null -> null
     }
     // A check-in after a break in the night is for the day before. The line says so if it is there, whole, and about that.
+    // Of a check-out, it always says since when it is.
     val goesOnWith = next.day?.takeIf {
-        next.action == NextCheckIn.Action.CHECK_IN && it != next.moment.toLocalDate() &&
-            (next.isJustSaved || isTight || next.line is NextCheckIn.Line.LaterToday)
+        val isCheckIn = next.action == NextCheckIn.Action.CHECK_IN
+        it != next.moment.toLocalDate() && next.canBeSaved &&
+            (isAlone || isCheckIn && (next.isJustSaved || isTight || next.line is NextCheckIn.Line.LaterToday))
     }
     Surface(
         onClick = {

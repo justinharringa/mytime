@@ -420,6 +420,20 @@ class NextCheckIn private constructor(
                     isAnotherDay = true,
                 )
             }
+            if (openThen != null && openThen != day && openThen < today && checkIns.on(openThen).size.isEven() && isAnother(openThen)) {
+                // The night before had ended, and goes on again by a time that is in the middle of it
+                return Line.WouldBe(
+                    moment,
+                    openThen,
+                    total(then.on(openThen), minute, isOpen = true),
+                    isMissingATime = false,
+                    totalNow = null,
+                    leaves = then.on(openThen).lastOrNull { !it.isAfter(minute) }?.let { Line.CheckedInSince(it) },
+                    isOver = false,
+                    takesFromAnotherDay = true,
+                    isAnotherDay = true,
+                )
+            }
             return Line.WouldBe(
                 moment,
                 day,

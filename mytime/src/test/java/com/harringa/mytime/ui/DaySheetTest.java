@@ -604,6 +604,71 @@ public class DaySheetTest {
         assertRows("In 17:00", "Out 01:00 next was 23:30");
     }
 
+    // They tapped twice in the evening, as they had forgotten to check in. That is no shift through the night.
+    @Test
+    public void aCheckOutThatIsMovedToTheMorningIsWhenTheyCame() {
+        save(DAY, "17:30", "17:31");
+        change("17:31", "08:30");
+        assertRows("In 08:30 was 17:31", "Out 17:30");
+        // And from there to a time that is a bit later, past midnight, it is still when they went
+        saved.clear();
+        sheet = new DaySheet(DAY);
+        save(DAY, "10:00", "23:50");
+        change("23:50", "00:00");
+        assertRows("In 10:00", "Out 00:00 next was 23:50");
+    }
+
+    @Test
+    public void sevenToSevenIsTheSameInTheNightThatTheClocksGoBack() {
+        final LocalDate night = LocalDate.of(2026, 10, 31);
+        sheet = new DaySheet(night);
+        save(night, "19:00");
+        add("07:00");
+        assertRows("In 19:00", "Out 07:00 next new");
+    }
+
+    // What is left is the end, so it is the start that is missing
+    @Test
+    public void theStartOfANightCanBeDeletedAndAddedAgain() {
+        saveFor(DAY, at(DAY, "19:00"), at(DAY.plusDays(1), "07:00"));
+        delete("19:00");
+        add("18:45");
+        assertRows("In 18:45 new", "19:00 deleted", "Out 07:00 next");
+    }
+
+    // The end that the picker opens with is ten minutes ahead, which is fine by day as well
+    @Test
+    public void aBreakCanEndInAFewMinutesPastMidnight() {
+        now = at(DAY.plusDays(1), "00:05");
+        save(DAY, "16:00");
+        openABreak();
+        pick("23:45");
+        assertEquals(LocalTime.of(0, 15), shownInThePicker());
+        pick("00:15");
+        assertNull(sheet.getRefused());
+        assertRows("In 16:00", "Out 23:45 new", "In 00:15 next new");
+    }
+
+    @Test
+    public void aBreakDoesNotOpenAtATimeThatIsThere() {
+        save(TODAY, "12:00");
+        sheet = new DaySheet(TODAY);
+        openABreak();
+        assertEquals(LocalTime.of(17, 22), shownInThePicker());
+    }
+
+    // Two in the morning instead of the afternoon. It is in the middle of the night before, and that would go on.
+    @Test
+    public void aNightThatWouldGoOnAgainIsAWarning() {
+        saveFor(DAY.minusDays(1), at(DAY.minusDays(1), "22:00"), at(DAY, "06:00"));
+        save(DAY, "13:00");
+        now = at(DAY, "14:30");
+        change("13:00", "02:00");
+        assertWouldBe("12h30, checked in since 06:00!");
+        assertEquals(DAY.minusDays(1), NextCheckIn.ofChanges(
+                DAY, sheet.getChanges(), now, list(), list().with(sheet.getChanges(), DAY)).getDay());
+    }
+
     @Test
     public void aDayOfMoreThanADayIsAWarning() {
         saveFor(DAY, at(DAY, "22:00"), at(DAY.plusDays(1), "06:00"));
