@@ -35,6 +35,10 @@ internal fun CheckInList.reaches(target: Duration, now: ZonedDateTime): TargetRe
     return TargetReached(day, since, at).takeIf { at.isAfter(since) && openDay(at) == day }
 }
 
+/** The last time of [day], a whole minute, or null if it has none. */
+internal fun CheckInList.lastOf(day: LocalDate): ZonedDateTime? =
+    ofDay(day).lastOrNull()?.let { TimeCalculator.roundFloorOfMinute(it.moment) }
+
 /** The first time after [now] that is saved already. Someone who checks in for later is checked in from then on. */
 internal fun CheckInList.nextAfter(now: ZonedDateTime): ZonedDateTime? =
     all().map { TimeCalculator.roundFloorOfMinute(it.moment) }.filter { it.isAfter(now) }.minByOrNull { it.toInstant() }

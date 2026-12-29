@@ -95,41 +95,46 @@ internal class Reminders(
         val target = checkNotNull(preferences.targetOf(list.id))
         val reached = days.reaches(target, now)
         val wasShown = reached != null && shownFor(list.id) == reached.day
-        if (!wasShown) {
-            // There can be one of the day before: they have checked in for a new day, and not out of that
+        val isShown = wasShown && notifications.isShown(list.id)
+        if (!isShown) {
+            // There can be one of the day before: they have checked in for a new day, and not out of that. Or one that
+            // Android brings back later, as it was, because the user has asked for that.
             notifications.takeAway(list.id)
         }
-        if (reached == null) {
-            forgetThePlan(list.id)
-            // They can have set a check-in for later
-            return days.nextAfter(now)?.let { nextLook(now.toInstant(), by = it.toInstant()) }
+        val planned = reached?.let { planFor(list.id, it) }
+        if (planned != null && planned.due.isAfter(now.toInstant()) && !wasShown) {
+            plan(list.id, planned)
+            return nextLook(now.toInstant(), by = planned.due)
         }
-        val due = reached.at - preferences.reminderOf(list.id).before
-        val planned = Planned(reached.day, due.toInstant())
-        val shows = when {
-            // One a day. It goes with the check-ins while it is there, and does not come back.
-            wasShown -> notifications.isShown(list.id)
-            // Who checks in with less than that to go knows
-            !due.isAfter(reached.since) -> false
-            due.isAfter(now) -> {
-                plan(list.id, planned)
-                return nextLook(now.toInstant(), by = due.toInstant())
-            }
-            else -> plannedFor(list.id) == planned
-        }
-        if (!shows) {
-            forgetThePlan(list.id)
-            // Of the days to come, one can have its check-in already, and this one no check-out
-            return days.nextAfter(now)?.let { nextLook(now.toInstant(), by = it.toInstant()) }
+        // One a day. It goes with the check-ins while it is there, and does not come back.
+        val shows = isShown || planned != null && !wasShown && plannedFor(list.id) == planned
+        if (reached == null || !shows) {
+            return lookAhead(list.id, target, days, now)
         }
         if (!wasShown) {
             saved.edit().putString(SHOWN + list.id, reached.day.toString()).apply()
         }
-        notifications.show(list.id, name, target, reached.at, now, until = days.closes(reached.day, now))
-        // For it to say then that the target is reached
-        val next = reached.at.takeIf { it.isAfter(now) } ?: days.nextAfter(now)
+        val closes = days.closes(reached.day, now)
+        notifications.show(list.id, name, target, reached.at, now, until = closes)
+        // For it to say then that the target is reached, or to go
+        val next = reached.at.takeIf { it.isAfter(now) } ?: listOfNotNull(closes, days.nextAfter(now)).minBy { it.toInstant() }
+        return nextLook(now.toInstant(), by = next.toInstant())
+    }
+
+    // They can have set a check-in for later. Its reminder is planned now, to come late if the phone is off when it is due.
+    private fun lookAhead(list: Long, target: Duration, days: CheckInList, now: ZonedDateTime): Instant? {
+        val next = days.nextAfter(now)
+        // What is planned stays if its check-in is still to come, as it is when the clock is wrong for a while after a restart
+        val ahead = plannedFor(list)?.let { days.lastOf(it.day) }?.takeIf { it.isAfter(now) } ?: next
+        val planned = ahead?.let { days.reaches(target, it.withZoneSameInstant(now.zone)) }?.let { planFor(list, it) }
+        if (planned != null) plan(list, planned) else forgetThePlan(list)
         return next?.let { nextLook(now.toInstant(), by = it.toInstant()) }
     }
+
+    // Null if there is no longer to go at the check-in than that: who checks in then knows
+    private fun planFor(list: Long, reached: TargetReached): Planned? =
+        (reached.at - preferences.reminderOf(list).before).takeIf { it.isAfter(reached.since) }
+            ?.let { Planned(reached.day, it.toInstant()) }
 
     private fun plan(list: Long, planned: Planned) =
         saved.edit().putString(PLANNED + list, "${planned.day}/${planned.due.toEpochMilli()}").apply()

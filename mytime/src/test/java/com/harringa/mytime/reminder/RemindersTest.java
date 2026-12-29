@@ -111,12 +111,16 @@ public class RemindersTest {
         phone.waitUntil("2026-01-05T17:00");
         assertShown("You reached 8 hours at 5:00 PM");
         final Notification reached = phone.notification();
-        assertEquals("At 5:00 PM. This is your daily target, and you are still checked in.",
+        assertEquals("At 5:00 PM, and you are still checked in. This is your daily target.",
                 text(reached));
         // The same one, without another sound
         assertEquals(reminder.when, reached.when);
         assertTrue((reached.flags & Notification.FLAG_ONLY_ALERT_ONCE) != 0);
-        // And nothing more to wait for
+        // It goes at midnight, when the app no longer has them as checked in. Android's own timeout does not find one
+        // that is to come back later.
+        assertNotNull(phone.alarm());
+        phone.waitUntil("2026-01-06T01:00");
+        assertShown();
         assertNull(phone.alarm());
     }
 
@@ -438,6 +442,39 @@ public class RemindersTest {
         assertShown("You reach 8 hours at 6:00 PM");
     }
 
+    @Test
+    public void oneForLaterStillComesIfThePhoneIsOffMeanwhile() {
+        remind(WORK, 15);
+        phone.setClock("2026-01-05T08:55");
+        assertNotNull(provider.saveNew(WORK, zoned("2026-01-05T09:00"), phone.now()));
+        phone.letTheAppFinish();
+        phone.restartsAt("2026-01-05T16:50");
+        assertShown(AT_FIVE);
+
+        // Or if the alarm for that check-in comes after it was due
+        tapAt("2026-01-05T17:00");
+        phone.isAsLateAsItMayBe();
+        preferences.setTarget(WORK, Duration.ofMinutes(40));
+        remind(WORK, 30);
+        phone.waitUntil("2026-01-06T08:43");
+        assertNotNull(provider.saveNew(WORK, zoned("2026-01-06T09:00"), phone.now()));
+        phone.waitUntil("2026-01-06T09:35");
+        assertShown("You reach 40 minutes at 9:40 AM");
+    }
+
+    // One is in the shade or swiped away, and the next check-in is there already
+    @Test
+    public void theNextDayComesAlsoAfterOneThatWasSwipedAway() {
+        remind(WORK, 15);
+        tapAt("2026-01-05T09:00");
+        assertNotNull(provider.saveNew(WORK, zoned("2026-01-06T09:00"), phone.now()));
+        phone.waitUntil("2026-01-05T16:46");
+        assertShown(AT_FIVE);
+        phone.swipeAway();
+        phone.waitUntil("2026-01-06T16:46");
+        assertShown(AT_FIVE);
+    }
+
     // ---- Midnight, clocks and time zones ----
 
     @Test
@@ -466,8 +503,10 @@ public class RemindersTest {
         phone.waitUntil("2026-01-06T13:35");
         assertShown("You reach 8 hours at 1:50 PM");
         // Also once that says that it is reached
-        phone.waitUntil("2026-01-07T01:00");
-        assertShown("You reached 8 hours at 1:50 PM");
+        tapAt("2026-01-06T14:00");
+        tapAt("2026-01-07T19:00");
+        phone.waitUntil("2026-01-08T04:00");
+        assertShown("You reached 8 hours at 3:00 AM");
         checkInInstead();
         assertShown();
     }
@@ -546,6 +585,30 @@ public class RemindersTest {
         phone.setClock("2026-01-05T08:50");
         phone.broadcast(Intent.ACTION_TIME_CHANGED);
         assertShown();
+    }
+
+    // As with a battery that was empty: it is wrong until the network sets it
+    @Test
+    public void aWrongClockAfterARestartLosesNothing() {
+        remind(WORK, 15);
+        tapAt("2026-01-05T09:00");
+        phone.restartsAt("2026-01-01T00:00");
+        assertShown();
+        phone.setClock("2026-01-05T16:50");
+        phone.broadcast(Intent.ACTION_TIME_CHANGED);
+        assertShown(AT_FIVE);
+    }
+
+    // Some have "5:00 p.m." with a full stop of its own
+    @Test
+    @Config(sdk = 36, qualifiers = "en-rCA")
+    public void noSentenceEndsWithTheTime() {
+        remind(WORK, 15);
+        tapAt("2026-01-05T09:00");
+        phone.waitUntil("2026-01-05T16:45");
+        assertFalse(text(phone.notification()), text(phone.notification()).contains(".."));
+        phone.waitUntil("2026-01-05T17:00");
+        assertEquals("At 5:00 p.m., and you are still checked in. This is your daily target.", text(phone.notification()));
     }
 
     // ---- More than one list ----

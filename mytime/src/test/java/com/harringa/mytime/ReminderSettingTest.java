@@ -12,6 +12,7 @@ import static org.robolectric.Shadows.shadowOf;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.AlarmManager;
 import android.app.Application;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -28,6 +29,7 @@ import androidx.test.core.app.ApplicationProvider;
 
 import com.harringa.mytime.repository.CheckInContentProvider;
 import com.harringa.mytime.repository.TimeList;
+import com.harringa.mytime.testing.Databases;
 import com.harringa.mytime.testing.Phone;
 import com.harringa.mytime.testing.ResetCheckInContentProviderRule;
 import com.harringa.mytime.testing.Screen;
@@ -46,6 +48,7 @@ import org.robolectric.shadows.ShadowActivity;
 
 import java.time.Duration;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
 
 /** The switch for the reminder, in Settings and for each list, and what Android has to say about it. */
 @RunWith(RobolectricTestRunner.class)
@@ -307,6 +310,92 @@ public class ReminderSettingTest {
         preferences.setTarget(WORK, null);
         try (ActivityScenario<SettingsActivity> scenario = settings()) {
             assertEquals(List.of(), screen.allTagged(TestTags.REMINDER));
+        }
+    }
+
+    // What the app has made of the one kind goes with the last reminder. Android remembers that the user has it off.
+    @Test
+    public void theOneKindIsStillOffAfterTheAppHasTakenItAway() {
+        allow(true);
+        preferences.setReminder(WORK, new Reminder(true, Duration.ofMinutes(15)));
+        phone.letTheAppFinish();
+        final NotificationChannel channel = channel();
+        channel.setImportance(NotificationManager.IMPORTANCE_NONE);
+        phone.notificationManager().createNotificationChannel(channel);
+        try (ActivityScenario<SettingsActivity> scenario = settings()) {
+            tap(TestTags.REMINDER);
+            phone.letTheAppFinish();
+            assertNull(channel());
+            tap(TestTags.REMINDER);
+            assertFalse(isOn());
+            assertTrue(screen.shows(NOT_ALLOWED));
+            for (int time = 0; time < 2; time++) {
+                // There is a screen for it to lead to
+                tap(TestTags.NOT_ALLOWED);
+                assertSettingsOpened(scenario, Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS);
+                assertNotNull(channel());
+                comeBack(scenario);
+            }
+        }
+    }
+
+    @Test
+    public void theLineGoesWithTheSwitch() {
+        allow(false);
+        preferences.setReminder(WORK, new Reminder(true, Duration.ofMinutes(15)));
+        try (ActivityScenario<SettingsActivity> scenario = settings()) {
+            tap(TestTags.NOT_ALLOWED);
+            comeBack(scenario);
+            assertTrue(screen.shows(NOT_ALLOWED));
+            tap(TestTags.REMINDER);
+            assertFalse(isOn());
+            assertFalse(screen.shows(NOT_ALLOWED));
+        }
+    }
+
+    // The answer to a second question is no, before the user has seen the first
+    @Test
+    @Config(sdk = 36)
+    public void aDoubleTapAsksOnce() {
+        try (ActivityScenario<SettingsActivity> scenario = settings()) {
+            screen.tagged(TestTags.REMINDER).click();
+            screen.tagged(TestTags.REMINDER).click();
+            readTheScreen();
+            assertFalse(screen.shows(NOT_ALLOWED));
+            answer(scenario, true);
+            assertTrue(isOn());
+        }
+    }
+
+    // It would be there for a moment, and what is under it would move under the finger
+    @Test
+    public void itIsNotThereBeforeTheListsAreRead() throws Exception {
+        provider.addList("Guitar", "Work");
+        final CountDownLatch release = Databases.occupyTheDatabaseThread();
+        try (ActivityScenario<SettingsActivity> scenario = ActivityScenario.launch(SettingsActivity.class)) {
+            readTheScreen();
+            assertEquals(List.of(), screen.allTagged(TestTags.REMINDER));
+            release.countDown();
+            waitUntil("the lists", () -> screen.shows("Each list has its own, or none, and its own reminder."));
+            assertEquals(List.of(), screen.allTagged(TestTags.REMINDER));
+        } finally {
+            release.countDown();
+        }
+    }
+
+    // Its alarm is gone if the user has stopped the app in Android's settings
+    @Test
+    public void openingTheAppSetsTheAlarmAgain() {
+        allow(true);
+        phone.setClock("2026-01-05T09:00");
+        assertNotNull(provider.saveNew(WORK, phone.now(), phone.now()));
+        preferences.setReminder(WORK, new Reminder(true, Duration.ofMinutes(15)));
+        phone.letTheAppFinish();
+        application.getSystemService(AlarmManager.class).cancel(phone.alarm().operation);
+        assertNull(phone.alarm());
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            phone.letTheAppFinish();
+            assertNotNull(phone.alarm());
         }
     }
 

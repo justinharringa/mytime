@@ -20,6 +20,7 @@ import androidx.compose.material3.TimePickerSelectionMode
 import androidx.compose.material3.TimePickerState
 import androidx.compose.material3.isInputValid
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -46,7 +47,7 @@ import java.time.Duration
  *
  * @param dailyTarget the total at which a day has reached its target, or null for none
  * @param onDailyTarget called when the user has set another one
- * @param reminder the one before that target
+ * @param reminder the one before that target, or null as long as it is not known whether there are more lists
  * @param onReminder called when the user has switched it on or off, or set how long before it comes
  * @param list what the list is called that it is of, or null while there is only one
  * @param onEditList called when the user wants to change the target or the reminder of [list], which are with the rest of that
@@ -58,7 +59,7 @@ import java.time.Duration
 fun SettingsScreen(
     dailyTarget: Duration?,
     onDailyTarget: (Duration) -> Unit,
-    reminder: Reminder,
+    reminder: Reminder?,
     onReminder: (Reminder) -> Unit,
     list: String?,
     onEditList: () -> Unit,
@@ -76,6 +77,9 @@ fun SettingsScreen(
         settingTheReminder = false
         inViewSince = SystemClock.uptimeMillis()
     }
+    // The reminder comes a moment after the rest, and moves what is under it
+    var inPlaceSince by remember { mutableLongStateOf(SystemClock.uptimeMillis()) }
+    LaunchedEffect(reminder == null) { inPlaceSince = SystemClock.uptimeMillis() }
     TextScreen(
         title = stringResource(R.string.settingsTitle),
         onUp = onUp,
@@ -96,21 +100,23 @@ fun SettingsScreen(
                 onChange = { if (list == null) settingTheTarget = true else onEditList() },
                 modifier = Modifier.testTag(TestTags.DAILY_TARGET),
             )
-            if (list == null && dailyTarget != null) {
-                ReminderSetting(
-                    reminder,
-                    dailyTarget,
-                    onSwitch = { onReminder(reminder.copy(isOn = it)) },
-                    onSetBefore = { settingTheReminder = true },
+            Column(Modifier.ignoringTouchesThatBeginWhile { it - inPlaceSince < ViewConfiguration.getDoubleTapTimeout() }) {
+                if (list == null && dailyTarget != null && reminder != null) {
+                    ReminderSetting(
+                        reminder,
+                        dailyTarget,
+                        onSwitch = { onReminder(reminder.copy(isOn = it)) },
+                        onSetBefore = { settingTheReminder = true },
+                    )
+                }
+                SwitchedSetting(
+                    title = stringResource(R.string.leftHandedTitle),
+                    explanation = stringResource(R.string.leftHandedExplanation),
+                    on = leftHanded,
+                    onSwitch = onLeftHanded,
+                    modifier = Modifier.testTag(TestTags.LEFT_HANDED),
                 )
             }
-            SwitchedSetting(
-                title = stringResource(R.string.leftHandedTitle),
-                explanation = stringResource(R.string.leftHandedExplanation),
-                on = leftHanded,
-                onSwitch = onLeftHanded,
-                modifier = Modifier.testTag(TestTags.LEFT_HANDED),
-            )
         }
     }
     if (settingTheTarget) {
@@ -124,7 +130,7 @@ fun SettingsScreen(
             onClose = close,
         )
     }
-    if (settingTheReminder) {
+    if (settingTheReminder && reminder != null) {
         LengthDialog(
             stringResource(R.string.reminderBeforeTitle),
             reminder.before,

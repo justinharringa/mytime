@@ -422,9 +422,10 @@
     <!-- The same with more than one list. %1$s is the name of the list. -->
     <string name="targetOfListWillBeReached">%1$s: you reach %2$s at %3$s</string>
     <string name="targetOfListIsReached">%1$s: you reached %2$s at %3$s</string>
-    <!-- Under those. The time once more, and first: what is above may be cut off before it. -->
+    <!-- Under those. The time once more, and first: what is above may be cut off before it.
+         No sentence ends with it: in some languages it is 5:12 p.m. -->
     <string name="targetWillBeReachedText">At %1$s, if you stay checked in. This is your daily target.</string>
-    <string name="targetIsReachedText">At %1$s. This is your daily target, and you are still checked in.</string>
+    <string name="targetIsReachedText">At %1$s, and you are still checked in. This is your daily target.</string>
     <!-- A switch, off at first: they are on the right then, or as wide as the screen -->
     <string name="leftHandedTitle">Left-handed</string>
     <string name="leftHandedExplanation">Puts the minute buttons, Save and Undo closer to your left thumb.</string>

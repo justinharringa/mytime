@@ -485,6 +485,7 @@ public class ThemeTest {
 
     private void assertEveryTextOnTheSettingsScreenCanBeRead(int count) {
         try (ActivityScenario<SettingsActivity> scenario = ActivityScenario.launch(SettingsActivity.class)) {
+            waitUntil("the lists", () -> !screen.allTagged(TestTags.REMINDER).isEmpty());
             final List<Node> texts = screen.texts();
             assertEquals(count, texts.size());
             for (Node text : texts) {

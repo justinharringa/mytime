@@ -87,9 +87,15 @@ internal fun ReminderSetting(reminder: Reminder, target: Duration, onSwitch: (Bo
             onSwitch(true)
         }
     }
+    // Whether they are being asked. Android answers a second question at once, with no.
+    var isAsked by remember { mutableStateOf(false) }
     // Whatever the answer: what counts is what Android lets the app do now
-    val question = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { switchOn() }
+    val question = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        isAsked = false
+        switchOn()
+    }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        isAsked = false
         if (isInTheSettings) {
             isInTheSettings = false
             val wasOnTheLine = isOnTheLine
@@ -134,7 +140,10 @@ internal fun ReminderSetting(reminder: Reminder, target: Duration, onSwitch: (Bo
                 isNotAllowed -> openTheSettings()
                 Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
                     context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED ->
-                    question.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    if (!isAsked) {
+                        isAsked = true
+                        question.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    }
                 else -> switchOn()
             }
         },
