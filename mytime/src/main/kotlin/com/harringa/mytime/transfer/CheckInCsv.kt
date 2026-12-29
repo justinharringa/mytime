@@ -251,7 +251,7 @@ object CheckInCsv {
                 ?: return if (line.isCut && format.isStartOfWrittenLine(text, checkIns.size)) {
                     CsvProblem.CutShort(lineBefore)
                 } else {
-                    CsvProblem.NotACheckIn(line.number, text, withZone = format == Format.V2)
+                    CsvProblem.NotACheckIn(line.number, text, withZone = format == Format.V2, withDay = !values?.getOrNull(2).isNullOrEmpty())
                 }
             if (values.isFromALaterVersion()) {
                 return CsvProblem.NewerValue(line.number)
@@ -465,11 +465,14 @@ sealed interface CsvProblem : CsvContents {
      * [line] reads [text], which is not a check-in.
      *
      * @param withZone whether the lines of this file have more on them than a time
+     * @param withDay whether this one has something for its day, which can be what is wrong with it: Excel
+     * writes a date in its own way
      */
     data class NotACheckIn @JvmOverloads constructor(
         val line: Int,
         val text: String,
         val withZone: Boolean = false,
+        val withDay: Boolean = false,
     ) : CsvProblem
 
     /** [line] has a list on it, which this version of the app does not know what to do with. */

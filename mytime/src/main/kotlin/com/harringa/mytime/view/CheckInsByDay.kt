@@ -53,7 +53,7 @@ data class CountsFor(val day: LocalDate, val instead: LocalDate? = null)
  * The day that a check-in at [moment] counts for, on top of these, which are those [byDay] around it.
  *
  * That is its date, but for a shift through midnight and a flight. It is worked out once, when the check-in is
- * saved. After midnight, while the new date has no time of its own:
+ * saved. After midnight, until the new date has a time before it:
  * - Who is still checked in on the day before checks out of that. They are for as long as that day has no
  *   more than a [LONGEST_SHIFT] by then, and not only the time since they last checked in: who works all
  *   day, and has forgotten to check out, starts anew the next morning.
@@ -64,7 +64,6 @@ data class CountsFor(val day: LocalDate, val instead: LocalDate? = null)
  */
 fun Map<LocalDate, List<ListedCheckIn>>.dayOfOneMore(moment: ZonedDateTime): CountsFor {
     val date = moment.toLocalDate()
-    val dateHasTimes = !this[date].isNullOrEmpty()
     // After any that is saved for the very same moment
     val (day, checkIns) = entries.filter { (_, day) -> day.any { !it.moment.isAfter(moment) } }
         .maxWithOrNull(compareBy { (_, day) -> day.last { !it.moment.isAfter(moment) }.moment.toInstant() })
@@ -73,9 +72,9 @@ fun Map<LocalDate, List<ListedCheckIn>>.dayOfOneMore(moment: ZonedDateTime): Cou
     val isTheLast = before == checkIns.last()
     val afterAFlight = dayByItsTime(moment)
     if (afterAFlight != date) {
-        return CountsFor(afterAFlight, instead = date.takeIf { isTheLast && !dateHasTimes })
+        return CountsFor(afterAFlight, instead = date.takeIf { isTheLast })
     }
-    if (day == date || !isTheLast || dateHasTimes) {
+    if (day == date || !isTheLast) {
         // In the middle of a shift, a time is one of that
         return CountsFor(if (isTheLast) date else day)
     }

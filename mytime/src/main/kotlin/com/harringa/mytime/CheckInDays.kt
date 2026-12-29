@@ -101,7 +101,8 @@ fun dayTotal(
     val hasOneLeft = TimeCalculator.hasAnInstantWithoutAPair(day)
     return when {
         hasOneLeft && isOpen -> totalUntil(TimeCalculator.now(), day)
-        hasOneLeft && date.isBefore(today) -> null
+        // Not if that one is yet to come: they have set it for a few minutes later, after a break in the night
+        hasOneLeft && date.isBefore(today) && !day.last().toInstant().isAfter(TimeCalculator.now()) -> null
         else -> TimeCalculator.totalTime(day)
     }
 }

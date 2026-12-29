@@ -1,5 +1,7 @@
 package com.harringa.mytime.ui;
 
+import com.harringa.mytime.math.TimeCalculator;
+import com.harringa.mytime.CheckInDaysKt;
 import com.harringa.mytime.view.DurationsKt;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -13,6 +15,8 @@ import com.harringa.mytime.view.ListedCheckIn;
 
 import org.junit.Test;
 
+import java.util.stream.Collectors;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -133,8 +137,55 @@ public class NextCheckInTest {
         save(YESTERDAY, "20:00");
         save(TODAY, "00:10");
         assertNow("00:40", Action.CHECK_OUT, "CheckedInSince 00:10", null);
-        // Also if that is yet to come
-        assertNow("00:05", Action.CHECK_IN, "LaterToday 00:10", null);
+        // One that is yet to come says nothing about now
+        assertEquals(Action.CHECK_OUT, now("00:05").getAction());
+        assertEquals("LaterToday 00:10", say(now("00:05").getLine()));
+        assertEquals("CHECK_IN 12-16", other(now("00:05")));
+    }
+
+    // Forgotten in the morning, and found in the evening, with the next shift begun
+    @Test
+    public void aCheckOutOfTheNightIsOneAlsoOnceTodayHasLaterTimes() {
+        save(YESTERDAY, "19:00");
+        save(TODAY, "19:00");
+        assertSet("20:00", TODAY, "07:00", Action.CHECK_OUT, "WouldBe 12h 00m");
+        final NextCheckIn next = set(TODAY, "20:00", "07:00");
+        assertEquals(YESTERDAY, next.getDay());
+        assertEquals("CHECK_IN 12-16", other(next));
+        // It is the end of last night, and tonight goes on
+        assertEquals("CheckedInSince 19:00", say(now("20:00").getLine()));
+    }
+
+    // "+1 min", and the day before does not lose its total until that comes
+    @Test
+    public void aCheckInThatIsSetForAMinuteLaterLeavesTheTotalAsItIs() {
+        save(YESTERDAY, "18:00", "23:30");
+        assertSet("00:40", TODAY, "00:41", Action.CHECK_IN, "WouldBe 5h 30m");
+        saveFor(YESTERDAY, TODAY, "00:41");
+        final List<ZonedDateTime> times = list().ofDay(YESTERDAY).stream().map(ListedCheckIn::getMoment).collect(Collectors.toList());
+        try {
+            for (String now : List.of("00:40", "00:41", "00:50")) {
+                TimeCalculator.setClock(Clock.fixed(at(TODAY, now).toInstant(), NEW_YORK));
+                final boolean isOpen = YESTERDAY.equals(list().openDay(at(TODAY, now)));
+                assertEquals(now, !now.equals("00:40"), isOpen);
+                assertEquals(now, Duration.ofMinutes(330 + Math.max(0, Integer.parseInt(now.substring(3)) - 41)),
+                        CheckInDaysKt.dayTotal(times, TODAY, isOpen, YESTERDAY));
+            }
+            // They have forgotten to check out again
+            TimeCalculator.setClock(Clock.fixed(at(TODAY, "23:00").toInstant(), NEW_YORK));
+            assertNull(CheckInDaysKt.dayTotal(times, TODAY, false, YESTERDAY));
+        } finally {
+            TimeCalculator.setClock(Clock.systemDefaultZone());
+        }
+    }
+
+    // Set a while before midnight
+    @Test
+    public void aTimeOfTomorrowThatIsSavedAlreadyIsNotOneOfToday() {
+        save(TODAY, "20:00");
+        saveFor(TODAY, TODAY.plusDays(1), "00:20");
+        final NextCheckIn next = now("23:51");
+        assertEquals(at(TODAY.plusDays(1), "00:20"), ((Line.LaterToday) next.getLine()).getMoment());
     }
 
     // A night shift with a break in it, and one that ends for good

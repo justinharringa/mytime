@@ -10,6 +10,7 @@ import static com.harringa.mytime.testing.Waits.waitUntil;
 import static com.harringa.mytime.testing.Waits.waitUntilWithTheClockStill;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.robolectric.Shadows.shadowOf;
@@ -380,6 +381,8 @@ public class MyTimeMainActivityUndoTest {
             checkIn();
             assertTrue(screen.status(), screen.status().startsWith("6:00 PM is saved"));
             assertFalse(screen.button("Undo").isPartlyHidden());
+            // Or it is the second tap of a double tap
+            letPass(1000);
             undo();
             waitUntil("the undo", () -> provider.getAll().size() == 2);
         }
@@ -665,6 +668,112 @@ public class MyTimeMainActivityUndoTest {
             waitUntil("the check-out", () -> provider.getAll().size() == 3);
             assertEquals(today.atTime(6, 0), provider.getAll().get(0));
             assertEquals(List.of(today.minusDays(1), today.minusDays(1)), daysOfTheLast(2));
+        }
+    }
+
+    // Also where a phone on its side has no room for what is not needed
+    @Test
+    public void aCheckInAfterABreakInTheNightSaysWhichDayItIsOf() {
+        clock.moveToWhereItIs(LocalTime.of(2, 20));
+        final LocalDate night = LocalDate.now().minusDays(1);
+        assertTrue(CheckIns.save(provider, night.atTime(20, 0)));
+        assertNotNull(provider.saveNew(night.plusDays(1).atTime(2, 0).atZone(ZoneId.systemDefault()), ZonedDateTime.now(), night,
+                List.of(provider.getAllSaved().get(0).getId())));
+        for (String size : List.of(PickerScreens.PHONE, PickerScreens.SMALL, PickerScreens.LOW)) {
+            for (float text : new float[] {1f, 2f}) {
+                RuntimeEnvironment.setQualifiers(size);
+                RuntimeEnvironment.setFontScale(text);
+                try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
+                    assertEquals("Checked out at 2:00 AM. A check-in now counts for " + inShort(night) + ".", screen.status());
+                    assertEquals("Check In", screen.checkInAction());
+                    final boolean isLow = size.equals(PickerScreens.LOW);
+                    assertEquals(isLow ? "2:20 AM, for " + inShort(night) : "Today, 2:20 AM", screen.checkInWhen());
+                }
+            }
+        }
+    }
+
+    @Test
+    public void theOtherChoiceIsThereOnALowScreenToo() {
+        clock.moveToWhereItIs(LocalTime.of(6, 0));
+        assertTrue(CheckIns.save(provider, LocalDate.now().minusDays(1).atTime(22, 0)));
+        RuntimeEnvironment.setQualifiers(PickerScreens.LOW);
+        for (float text : new float[] {1f, 1.3f, 2f}) {
+            RuntimeEnvironment.setFontScale(text);
+            try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
+                assertEquals("Checked in since 10:00 PM yesterday", screen.status());
+                assertTrue(screen.button("Check in instead").isEnabled());
+            }
+        }
+    }
+
+    // The line has Undo then, and the button says it
+    @Test
+    public void theButtonSaysWhichDayACheckInIsOfWhileTheLineHasUndo() {
+        clock.moveToWhereItIs(LocalTime.of(23, 58));
+        final LocalDate night = LocalDate.now();
+        assertTrue(CheckIns.save(provider, night.atTime(20, 0)));
+        try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
+            checkIn();
+            assertEquals("Checked out at 11:58 PM", said());
+            letPass(1000);
+            setTheClockForward(Duration.ofMinutes(10));
+
+            waitUntil("midnight", () -> screen.checkInWhen().equals("12:08 AM, for " + inShort(night)));
+            assertEquals("11:58 PM is saved for " + inShort(night), said());
+            assertEquals("Check In", screen.checkInAction());
+            checkIn();
+            assertEquals(List.of(night, night), daysOfTheLast(2));
+        }
+    }
+
+    // On Tuesday, for the night from Sunday to Monday
+    @Test
+    public void theDayThatIsSaidIsTheOneThatItCountsFor() {
+        final LocalDate sunday = LocalDate.now().minusDays(2);
+        assertTrue(CheckIns.save(provider, sunday.atTime(22, 0)));
+        try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
+            pickTime(screen, 6, 0);
+            pickDay(screen, sunday.plusDays(1));
+            assertEquals("Not saved yet. " + inShort(sunday) + " would be 8h 00m.", screen.status());
+            checkIn();
+            assertEquals("6:00 AM is saved for " + inShort(sunday), said());
+        }
+    }
+
+    // As with the big button: the minute may turn before the finger lifts
+    @Test
+    public void theOtherChoiceSavesWhatItWasWhenTheFingerWentDown() {
+        clock.moveToWhereItIs(LocalTime.of(5, 0));
+        final String zone = ZoneId.systemDefault().getId();
+        assertTrue(CheckIns.save(provider, LocalDate.now().minusDays(1).atTime(22, 0)));
+        try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
+            final Node button = screen.button("Check in instead");
+            button.fingerDown();
+            // Another time of the clock is another zone here
+            setTheClockForward(Duration.ofMinutes(20));
+            button.fingerUp();
+            waitUntil("the check-in", () -> provider.getAll().size() == 3);
+            assertEquals(zone, CheckIns.allOf(provider).get(0).getZone());
+        }
+    }
+
+    // In is not out: a finger that is on the one does not tap the other
+    @Test
+    public void theOtherChoiceSavesNothingOnceItHasBecomeTheOpposite() {
+        clock.moveToWhereItIs(LocalTime.of(5, 0));
+        assertTrue(CheckIns.save(provider, LocalDate.now().minusDays(1).atTime(13, 20)));
+        try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
+            final Node button = screen.button("Check in instead");
+            button.fingerDown();
+            setTheClockForward(Duration.ofMinutes(40));
+            waitUntil("16 hours", () -> screen.checkInAction().equals("Check In"));
+            screen.checkInButton().fingerUp();
+            settle();
+            assertEquals(2, provider.getAll().size());
+            letPass(1000);
+            screen.button("Check out instead").click();
+            waitUntil("the check-out", () -> provider.getAll().size() == 3);
         }
     }
 

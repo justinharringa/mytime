@@ -242,7 +242,7 @@ class CheckInContentProvider private constructor(context: Context) {
      * One that is moved stays in its row, with the time zone that it has. So does one that only counts for
      * another day.
      *
-     * @param now as in [saveAllNew]
+     * @param now as in [saveNew]
      */
     fun change(changes: CheckInChanges, now: ZonedDateTime): ChangedCheckIns? = database.transaction {
         val saved = millisOfRows()

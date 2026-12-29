@@ -25,6 +25,12 @@ private const val REFUSED = "refused"
 private const val REFUSED_AT = "refusedAt"
 private const val ASKS = "asks"
 
+// The days that a time of the sheet can meet, with one on each side of midnight
+private const val DAYS_NEAR = 3L
+
+// By how much someone puts the end of a long shift later
+private val A_BIT: Duration = Duration.ofHours(1)
+
 // What the end of a break is before the user has set it
 private val A_BREAK: Duration = Duration.ofMinutes(30)
 
@@ -182,32 +188,45 @@ data class DaySheet(
      * @param id the one that the time is of, or null for another one
      * @param time what they have set, on either date
      */
-    private inner class NightTime(then: CheckInList, id: Long?, private val time: ZonedDateTime, now: ZonedDateTime) {
+    private inner class NightTime(then: CheckInList, id: Long?, private val time: ZonedDateTime, private val now: ZonedDateTime) {
 
         private val others = then.ofDay(day).filter { it.id != id }.map { it.moment }
+
+        // Those of the days around it
+        private val otherDays = then.dates.filter { it != day && it > day.minusDays(DAYS_NEAR) && it < day.plusDays(DAYS_NEAR) }
+            .map { date -> then.ofDay(date).filter { it.id != id }.map { it.moment } }.filter { it.isNotEmpty() }
 
         /** On the day of the sheet. */
         private val here: ZonedDateTime = time.onDate(day)
 
-        // On the next date, or null if it cannot be of that: it is yet to come, or has a time of another day before
-        // it. After a flight the clock is another one, and the date is not for this to say.
-        private val next: ZonedDateTime? = time.onDate(day.plusDays(1)).takeIf { next ->
-            others.isNotEmpty() && isOnOneClock && !next.isAfter(now) && then.near(day).none {
-                it !in then.ofDay(day) && it.moment.isAfter(others.first()) && !it.moment.isAfter(next)
-            }
-        }
+        private val next: ZonedDateTime = time.onDate(day.plusDays(1))
 
+        private val isOnTheNextDate = time.toLocalDate() == day.plusDays(1)
+
+        // After a flight the clock is another one, and the date is not for this to say
         private val isOnOneClock: Boolean get() = others.all { it.isOnTheClockOf(time.zone) }
 
+        // It is in the middle of the shift of another day, most likely the one of the night before
+        private val hereIsOfAnotherDay = otherDays.any { it.first() <= here && here <= it.last() || here.isInTheMinuteOf(it.last()) }
+
+        // Not if another day has begun by then. If that has a time in the very same minute, the user is told.
+        private val canBeNext = others.isNotEmpty() && isOnOneClock &&
+            otherDays.none { day -> day.any { it.isAfter(others.first()) && it.isBefore(next) && !it.isInTheMinuteOf(next) } }
+
+        // As on the main screen: a time that comes within the hour is meant for then
+        private val nextIsNearNow get() = !next.isAfter(now.plusHours(1))
+
         /**
-         * What a new one is. In the middle of the others it is of their shift. With one that has no pair, it makes the
-         * shorter shift of the two that it can. And who is back after a short break goes on with the day before.
+         * What a new one is. In the middle of the others it is of their shift. With one that has no pair, it goes to
+         * the date where it is closer to them. And who is back after a short break goes on with the day before.
          */
         fun added(): ZonedDateTime = when {
-            next == null || here.isBetweenTheOthers() -> here
+            !canBeNext || !nextIsNearNow -> here
+            hereIsOfAnotherDay -> next
+            here.isBetweenTheOthers() -> here
             next.isBetweenTheOthers() -> next
-            others.size.isOdd() -> theShorter(next)
-            next.isAfter(others.last()) && Duration.between(others.last(), next) <= LONGEST_BREAK_IN_THE_NIGHT -> next
+            others.size.isOdd() -> theCloser(time)
+            isBackAfterABreak -> next
             else -> here
         }
 
@@ -216,43 +235,58 @@ data class DaySheet(
          * only. The user may have said which date it is, and then it stays on that.
          */
         fun insteadOf(shown: ZonedDateTime): ZonedDateTime {
-            val isOnTheNextDate = shown.toLocalDate() == day.plusDays(1)
-            if (!isOnTheNextDate && shown.toLocalDate() != day || others.isEmpty() || !isOnOneClock) {
+            val wasNext = shown.toLocalDate() == day.plusDays(1)
+            if (!wasNext && shown.toLocalDate() != day || others.isEmpty() || !isOnOneClock) {
                 return time
             }
             fun ZonedDateTime.isAsItWas() = placeAmongTheOthers().isOdd() == shown.placeAmongTheOthers().isOdd()
+            val length = Duration.between(others.last(), next)
             return when {
-                next == null || here.isBetweenTheOthers() -> here
+                // If another day has begun by then, this is what they have said, and the line tells what comes of it
+                !canBeNext -> if (wasNext && here.isBefore(others.first())) next else here
+                // It can be yet to come, as on any day
+                !wasNext && !nextIsNearNow -> here
+                hereIsOfAnotherDay -> next
+                here.isBetweenTheOthers() -> here
                 next.isBetweenTheOthers() -> next
-                Duration.between(others.last(), next) > LONGEST_SHIFT -> here
+                // They can have been checked in for longer, and have said so with "Check out instead"
+                length > LONGEST_SHIFT && !(wasNext && here.isBefore(others.first()) && length <= Duration.between(others.last(), shown) + A_BIT) -> here
                 here.isAsItWas() != next.isAsItWas() -> if (next.isAsItWas()) next else here
-                others.size.isOdd() && isTheShorter(shown) -> theShorter(next)
-                else -> if (isOnTheNextDate) next else here
+                others.size.isOdd() && theCloser(shown).isEqual(shown) -> theCloser(time)
+                else -> if (wasNext) next else here
             }
         }
 
         /** The one of the two that [time] is not, if there is one to ask the user about. */
-        fun other(): ZonedDateTime? = when {
-            !isOnOneClock || others.isEmpty() -> null
-            time.toLocalDate() == day.plusDays(1) -> here
-            time.toLocalDate() != day || next == null || !others.size.isOdd() -> null
-            // Not for one after the last: that is where the end of a day is
-            here.isBefore(others.first()) -> next
-            here.isBefore(others.last()) && Duration.between(others.last(), next) <= LONGEST_SHIFT -> next
-            else -> null
+        fun other(): ZonedDateTime? {
+            val isOneOfTheTwo = isOnTheNextDate || time.toLocalDate() == day
+            // One of today is not for tomorrow
+            val canBeEither = isOneOfTheTwo && canBeNext && !hereIsOfAnotherDay &&
+                (isOnTheNextDate || nextIsNearNow || next.toLocalDate() <= now.toLocalDate()) &&
+                !next.isBetweenTheOthers() && when {
+                    here.isBefore(others.first()) -> others.size.isOdd() || isBackAfterABreak
+                    // Not for one after the last: that is where the end of a day is
+                    here.isBefore(others.last()) -> others.size.isOdd() && Duration.between(others.last(), next) <= LONGEST_SHIFT
+                    else -> false
+                }
+            return if (canBeEither) if (isOnTheNextDate) here else next else null
         }
+
+        private val isBackAfterABreak
+            get() = next.isAfter(others.last()) && Duration.between(others.last(), next) <= LONGEST_BREAK_IN_THE_NIGHT
 
         private fun ZonedDateTime.placeAmongTheOthers() = others.count { !it.isAfter(this) }
 
         private fun ZonedDateTime.isBetweenTheOthers() = others.isNotEmpty() && isAfter(others.first()) && isBefore(others.last())
 
-        private fun theShorter(next: ZonedDateTime) = if (workedWith(next) < workedWith(here)) next else here
-
-        private fun isTheShorter(shown: ZonedDateTime) =
-            listOf(day, day.plusDays(1)).all { workedWith(shown) <= workedWith(shown.onDate(it)) }
-
-        private fun workedWith(one: ZonedDateTime) = (others + one).sorted().chunked(2)
-            .fold(Duration.ZERO) { sum, (from, to) -> sum + Duration.between(from, to) }
+        // To the last of the others on the next date, or to the first of them on this one. As far from both, it is the end
+        // of a night: that is what a day is missing more often than its start.
+        private fun theCloser(time: ZonedDateTime): ZonedDateTime {
+            val here = time.onDate(day)
+            val next = time.onDate(day.plusDays(1))
+            val isNext = here.isBefore(others.first()) && Duration.between(others.last(), next) <= Duration.between(here, others.first())
+            return if (isNext) next else here
+        }
 
         private fun Int.isOdd() = this % 2 == 1
     }

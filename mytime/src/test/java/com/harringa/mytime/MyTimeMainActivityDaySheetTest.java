@@ -318,6 +318,29 @@ public class MyTimeMainActivityDaySheetTest {
         }
     }
 
+    @Test
+    public void aSecondEnterOnTheDateDoesNotSwitchItBack() {
+        final LocalDate before = LocalDate.now().minusDays(2);
+        save(before.atTime(17, 0));
+        screen.isUsedWithAKeyboard();
+        try (ActivityScenario<MyTimeMainActivity> scenario = launch(2)) {
+            final DaySheetOnScreen sheet = open(before);
+            sheet.addATime(8, 0);
+            dateOfTheTime().focus();
+            dateOfTheTime().press("Enter");
+            dateOfTheTime().press("Enter");
+            settle();
+            final String next = inShort(before.plusDays(1));
+            assertEquals(List.of("In, 5:00 PM", "Out, 8:00 AM, " + next + ", new"), sheet.times());
+            assertTrue(dateOfTheTime().hasFocus());
+            waitForADoubleTap();
+            letPass(1000);
+            dateOfTheTime().press("Enter");
+            settle();
+            assertEquals("Out, 5:00 PM", sheet.times().get(1));
+        }
+    }
+
     private Node dateOfTheTime() {
         final List<Node> dates = screen.allTagged(TestTags.SHEET_TIME_DATE);
         assertEquals(1, dates.size());

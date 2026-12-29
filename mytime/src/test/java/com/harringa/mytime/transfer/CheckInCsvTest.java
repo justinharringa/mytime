@@ -410,7 +410,7 @@ public class CheckInCsvTest {
     public void aDayThatIsNoneOrFarFromTheTimeIsNotRead() throws IOException {
         for (String day : List.of("1/5/2026", "2026-1-5", "2026-02-30", "2026-01-02", "2026-01-10", "2025-01-06", "Monday")) {
             final String line = "2026-01-06T06:00-05:00,America/New_York," + day + ",";
-            assertEquals(day, new CsvProblem.NotACheckIn(3, line, true), read(v2("2026-01-05T09:00-05:00,,,", line)));
+            assertEquals(day, new CsvProblem.NotACheckIn(3, line, true, true), read(v2("2026-01-05T09:00-05:00,,,", line)));
         }
     }
 

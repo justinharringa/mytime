@@ -411,7 +411,13 @@ private fun ColumnScope.SheetContent(
                         titleFocus,
                         shownRow.focus.takeIf { shownRow.id == row.id },
                         onChange = ifEnabled { actions.change(row.id, row.moment) },
-                        onDate = ifEnabled { row.onTheOtherDate?.let { actions.switchDate(row.id, it) } },
+                        onDate = {
+                            val other = row.onTheOtherDate
+                            if (works && other != null && !clicks.isSecondOn("date ${row.id}")) {
+                                clicks.becomesOther("date ${row.id}")
+                                actions.switchDate(row.id, other)
+                            }
+                        },
                         onButton = {
                             if (works && !clicks.isSecondOn(row.id)) {
                                 clicks.becomesOther(row.id)

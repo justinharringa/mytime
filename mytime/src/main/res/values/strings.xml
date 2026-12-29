@@ -15,6 +15,9 @@
     <string name="freeFrom">Next from %1$s</string>
     <!-- Under them, what they save. %1$s is the day, Today or Mon, Jan 5, and %2$s the time -->
     <string name="dayAndTime">%1$s, %2$s</string>
+    <!-- The same after a check-out past midnight, while a check-in goes on with that shift. %1$s is the time, and
+         %2$s the day that the shift began on: 2:20 AM, for Mon, Jan 5 -->
+    <string name="timeForDay">%1$s, for %2$s</string>
     <!-- In place of its date -->
     <string name="today">Today</string>
     <!-- What the button saves, which the user changes with these five. The first two open a picker,
@@ -40,6 +43,8 @@
     <string name="checkedInSince">Checked in since %1$s</string>
     <string name="checkedOutAt">Checked out at %1$s</string>
     <string name="laterToday">Already saved for later today: %1$s</string>
+    <!-- After midnight. %1$s is the day and the time, as in dayAndTime -->
+    <string name="laterThanToday">Already saved for later: %1$s</string>
     <!-- %1$s is a time: 10:00 PM -->
     <string name="timeYesterday">%1$s yesterday</string>
     <!-- After midnight, while a check-in goes on with the shift that began the day before. %1$s is a time as in
@@ -231,7 +236,8 @@
     <!-- %1$s is a version number, such as 2 -->
     <string name="importNewerFormat">This file was exported in a newer format (version %1$s) than this version of My Time can read. Update My Time, then import the file again.</string>
     <!-- %1$s is a line number, %2$s what that line of the file says, and %3$s a check-in time
-         as the file writes one: 2026-01-05T09:00-05:00, or 2026-01-05T09:00-05:00,America/New_York -->
+         as the file writes one: 2026-01-05T09:00-05:00, 2026-01-05T09:00-05:00,America/New_York,
+         or 2026-01-05T09:00-05:00,America/New_York,2026-01-05 -->
     <string name="importNotACheckIn">Line %1$s is not a check-in time: %2$s. A check-in time looks like %3$s.</string>
     <!-- %1$s is a line number -->
     <string name="importNewerValue">Line %1$s has something in its last column, which this version of My Time cannot read yet. Update My Time, then import the file again.</string>

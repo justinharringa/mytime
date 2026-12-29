@@ -459,6 +459,99 @@ public class DaySheetTest {
         assertNull(row("03:30", false).getOnTheOtherDate());
     }
 
+    // From seven to seven, night after night. The first of the two is as far from seven in the evening as the other.
+    @Test
+    public void aNightOfTwelveHoursEndsInTheMorningAfterIt() {
+        save(DAY, "19:00");
+        add("07:00");
+        assertRows("In 19:00", "Out 07:00 next new");
+
+        // Also where the night before has ended at the same time, or later
+        saved.clear();
+        saveFor(DAY.minusDays(1), at(DAY.minusDays(1), "19:00"), at(DAY, "07:15"));
+        save(DAY, "19:00");
+        for (String end : List.of("07:15", "07:00")) {
+            sheet = new DaySheet(DAY);
+            add(end);
+            assertRows("In 19:00", "Out " + end + " next new");
+            assertEquals(2, list().with(sheet.getChanges(), DAY).ofDay(DAY.minusDays(1)).size());
+        }
+    }
+
+    // It is the evening that has no end, whatever else the day has
+    @Test
+    public void aTimeAfterMidnightEndsTheEveningOfADayWithAnotherShift() {
+        save(DAY, "09:00", "17:00", "20:00");
+        add("01:00");
+        assertRows("In 09:00", "Out 17:00", "In 20:00", "Out 01:00 next new");
+        assertWouldBe("13h0");
+        // And a morning that has no start
+        saved.clear();
+        save(DAY, "12:00", "13:00", "17:00");
+        sheet = new DaySheet(DAY);
+        add("08:00");
+        assertRows("In 08:00 new", "Out 12:00", "In 13:00", "Out 17:00");
+    }
+
+    // At 5:35 they know that they will leave at 5:45
+    @Test
+    public void aTimeOfTheMorningStaysOneWhenItIsSetForLater() {
+        now = at(DAY.plusDays(1), "05:35");
+        saveFor(DAY, at(DAY, "22:00"), at(DAY.plusDays(1), "05:30"));
+        change("05:30", "05:45");
+        assertRows("In 22:00", "Out 05:45 next was 05:30");
+        change("05:45", "07:00");
+        assertRows("In 22:00", "Out 07:00 next was 05:30");
+
+        saved.clear();
+        sheet = new DaySheet(DAY);
+        save(DAY, "22:00");
+        add("06:00");
+        assertRows("In 22:00", "Out 06:00 next new");
+        // Not for hours ahead
+        sheet = new DaySheet(DAY);
+        add("08:00");
+        assertRows("In 08:00 new", "Out 22:00");
+    }
+
+    // They have said so with "Check out instead"
+    @Test
+    public void theEndOfAVeryLongShiftStaysOnItsDate() {
+        saveFor(DAY, at(DAY, "13:00"), at(DAY.plusDays(1), "06:00"));
+        change("06:00", "06:10");
+        assertRows("In 13:00", "Out 06:10 next was 06:00");
+        change("06:10", "05:00");
+        assertRows("In 13:00", "Out 05:00 next was 06:00");
+    }
+
+    @Test
+    public void theDateThatWasTakenCanBeTakenBack() {
+        save(DAY, "14:00", "23:00");
+        add("00:30");
+        assertRows("In 14:00", "Out 23:00", "In 00:30 next new");
+        switchDate("00:30");
+        assertRows("In 00:30 new", "Out 14:00", "In 23:00");
+        switchDate("00:30");
+        assertRows("In 14:00", "Out 23:00", "In 00:30 next new");
+        // In the middle of a night there is nothing to ask
+        saved.clear();
+        sheet = new DaySheet(DAY);
+        saveFor(DAY, at(DAY, "22:00"), at(DAY.plusDays(1), "06:00"));
+        add("02:00");
+        assertRows("In 22:00", "Out 02:00 next new", "In 06:00 next");
+        assertTrue(allRows().stream().allMatch(row -> row.getOnTheOtherDate() == null));
+    }
+
+    // From 1.6, where nobody has tapped "Still checked in". It is there, on the next day.
+    @Test
+    public void aTimeThatTheNextDayHasIsSavedAlready() {
+        save(DAY, "22:00");
+        save(DAY.plusDays(1), "06:00");
+        add("06:00");
+        assertRefused(Why.IS_SAVED, "06:00", "06:00");
+        assertEquals(DAY.plusDays(1), sheet.getRefused().getFrom().toLocalDate());
+    }
+
     @Test
     public void aTimeInTheNextShiftIsNotOfThisOne() {
         save(DAY, "22:00");

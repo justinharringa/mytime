@@ -239,6 +239,9 @@ class NextCheckIn private constructor(
 
         private fun Int.isEven() = this % 2 == 0
 
+        // Of a day that is over. One that is yet to come has not begun, and leaves nothing open.
+        private fun List<ZonedDateTime>.missesATime(minute: ZonedDateTime) = !size.isEven() && !last().isAfter(minute)
+
         private fun CheckInList.find(justSaved: JustSaved, minute: ZonedDateTime): Saved? {
             val id = justSaved.checkIn.id
             // None if the list is from before it was saved, or it is gone since
@@ -289,11 +292,11 @@ class NextCheckIn private constructor(
             val openThen = with.list.openDay(minute)
             // Not one that the user is still checked in on, through midnight or after a flight
             val isOver = with.day < minute.toLocalDate() && with.day != openThen
-            val isMissingATime = isOver && !day.size.isEven()
+            val isMissingATime = isOver && day.missesATime(minute)
             val total = total(day, minute, isOpen = with.day == openThen)
             // A day that is missing a time has none
             val totalNow = if (before.isEmpty() ||
-                with.day < minute.toLocalDate() && with.day != openNow && !before.size.isEven()
+                with.day < minute.toLocalDate() && with.day != openNow && before.missesATime(minute)
             ) {
                 null
             } else {
@@ -306,7 +309,7 @@ class NextCheckIn private constructor(
             val isBeforeOthers = (before + day).any { it.isAfter(moment) }
             val otherDays = dates.union(with.list.dates).filter { it != with.day && it < minute.toLocalDate() }
             val anotherDay = otherDays.firstOrNull {
-                it != openThen && !with.list.on(it).size.isEven() && on(it).size.isEven()
+                it != openThen && with.list.on(it).missesATime(minute) && on(it).size.isEven()
             }
             // With nothing after it on its own day, it has the check-out that it was missing
             val takesFromAnotherDay = before.any { it.isAfter(moment) } && otherDays.any { it !in with.list.dates } || otherDays.any {
@@ -361,10 +364,10 @@ class NextCheckIn private constructor(
             val openNow = checkIns.openDay(minute)
             val openThen = then.openDay(minute)
             val isOver = day < today && day != openThen
-            val isMissingATime = isOver && !after.size.isEven()
+            val isMissingATime = isOver && after.missesATime(minute)
             val total = if (after.isEmpty()) Duration.ZERO else total(after, minute, isOpen = day == openThen)
             // A day that is missing a time has none
-            val totalNow = if (before.isEmpty() || day < today && day != openNow && !before.size.isEven()) {
+            val totalNow = if (before.isEmpty() || day < today && day != openNow && before.missesATime(minute)) {
                 null
             } else {
                 total(before, minute, isOpen = day == openNow)
@@ -385,7 +388,7 @@ class NextCheckIn private constructor(
                 ?.let { if (openThen == null) Line.CheckedOutAt(it) else Line.CheckedInSince(it) }
             val otherDays = allDays.filter { it != day && it < today }
             val anotherDay = otherDays.firstOrNull {
-                it != openThen && !then.on(it).size.isEven() && checkIns.on(it).size.isEven()
+                it != openThen && then.on(it).missesATime(minute) && checkIns.on(it).size.isEven()
             }
             val daysThen = then.dates.toSet()
             val takesFromAnotherDay = anotherDay != null || otherDays.any {
