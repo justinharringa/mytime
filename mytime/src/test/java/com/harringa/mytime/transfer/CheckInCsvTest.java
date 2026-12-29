@@ -433,16 +433,81 @@ public class CheckInCsvTest {
         assertEquals(new CsvProblem.TooManyOnOneDay(5_002, day), read(writtenWithZones(checkIns, NEW_YORK)));
     }
 
-    // ---- Files of a later version, in the same format ----
+    // ---- Separate lists ----
 
-    // A list of its own. This version has none, and would add them up to something else.
     @Test
-    public void aListIsForALaterVersionToRead() throws IOException {
-        for (String line : List.of(
-                "2026-01-06T06:00-05:00,America/New_York,,Guitar",
-                "2026-01-06T06:00-05:00,America/New_York,2026-01-05,\"Guitar, \"\"slow\"\"\"")) {
-            assertEquals(line, new CsvProblem.NewerValue(3), read(v2("2026-01-05T09:00-05:00,,,", line)));
+    public void eachLineHasTheNameOfItsList() throws IOException {
+        final List<CheckIn> checkIns = List.of(
+                inList("2026-01-05T14:00:00Z", "Work"),
+                inList("2026-01-05T23:00:00Z", "Guitar, \"slow\""),
+                inList("2026-01-06T23:00:00Z", "Klavier & Übung; 練習 🎸"),
+                inList("2026-01-07T23:00:00Z", null));
+
+        final String file = writtenWithZones(checkIns, NEW_YORK);
+
+        // The mark is for Excel, which would take the letters for others without it
+        assertEquals("\uFEFF" + HEADER_V2 + "\r\n"
+                + "2026-01-05T09:00-05:00,America/New_York,,Work\r\n"
+                + "2026-01-05T18:00-05:00,America/New_York,,\"Guitar, \"\"slow\"\"\"\r\n"
+                + "2026-01-06T18:00-05:00,America/New_York,,Klavier & Übung; 練習 🎸\r\n"
+                + "2026-01-07T18:00-05:00,America/New_York,,\r\n"
+                + END + "4,,,\r\n", file);
+        assertEquals(new CsvContents.CheckIns(checkIns), read(file));
+    }
+
+    @Test
+    public void aNameThatTheAppWouldNotTakeIsRefused() throws IOException {
+        final String line = "2026-01-06T06:00-05:00,America/New_York,,";
+        assertEquals(new CsvProblem.NotAListName(3), read(v2("2026-01-05T09:00-05:00,,,", line + "g".repeat(41))));
+        // A zero width space, and nothing to see
+        assertEquals(new CsvProblem.NotAListName(3), read(v2("2026-01-05T09:00-05:00,,,", line + "\u200B")));
+        assertEquals(CsvContents.CheckIns.class, read(v2("2026-01-05T09:00-05:00,,,", line + "g".repeat(40))).getClass());
+        // What is left of \u97f3\u697d, and of every other name in Japanese, in the encoding of an English computer
+        assertEquals(new CsvProblem.NotAListName(3), read(v2("2026-01-05T09:00-05:00,,,", line + "??")));
+        assertEquals(CsvContents.CheckIns.class, read(v2("2026-01-05T09:00-05:00,,,", line + "What?")).getClass());
+    }
+
+    // By its bytes: a letter can be several
+    @Test
+    public void aFileThatIsCutInTheMiddleOfALetterIsCutShort() throws IOException {
+        final ByteArrayOutputStream whole = new ByteArrayOutputStream();
+        CheckInCsv.write(List.of(inList("2026-01-05T14:00:00Z", "\u00dcbung"), inList("2026-01-05T23:00:00Z", "\u97f3\u697d, \ud83c\udfb8")),
+                NEW_YORK, whole);
+        final byte[] file = whole.toByteArray();
+        for (int length = HEADER_V2.length() + 5; length < file.length - ",,,\r\n".length(); length++) {
+            assertEquals("" + length, CsvProblem.CutShort.class,
+                    CheckInCsv.read(new ByteArrayInputStream(file, 0, length), NEW_YORK).getClass());
         }
+    }
+
+    // Wherever a file stops, it is not taken for a whole one, also in the middle of a name
+    @Test
+    public void aFileWithListsThatIsCutAnywhereIsRefused() throws IOException {
+        final String file = writtenWithZones(
+                List.of(inList("2026-01-05T14:00:00Z", "Work"), inList("2026-01-05T23:00:00Z", "Guitar, \"slow\""), inList("2026-01-06T23:00:00Z", "? Guitar")), NEW_YORK);
+        final int endOfTheCount = file.length() - ",,,\r\n".length();
+        for (int length = HEADER_V2.length() + 2; length < endOfTheCount; length++) {
+            assertEquals(file.substring(0, length), CsvProblem.CutShort.class, read(file.substring(0, length)).getClass());
+        }
+    }
+
+    // The days of one list are not those of another: neither has too many
+    @Test
+    public void theMostOnOneDayIsForEachList() throws IOException {
+        final List<CheckIn> checkIns = new ArrayList<>();
+        for (int i = 0; i < CheckInCsv.MAX_CHECK_INS_ON_ONE_DAY; i++) {
+            checkIns.add(inList(Instant.parse("2026-01-05T14:00:00Z").plusSeconds(i).toString(), "Work"));
+            checkIns.add(inList(Instant.parse("2026-01-05T14:00:00Z").plusSeconds(i).toString(), "Guitar"));
+        }
+        assertEquals(new CsvContents.CheckIns(checkIns), read(writtenWithZones(checkIns, NEW_YORK)));
+
+        // The same name to the app
+        checkIns.add(inList("2026-01-05T20:00:00Z", "WORK"));
+        assertEquals(new CsvProblem.TooManyOnOneDay(10_002, LocalDate.of(2026, 1, 5)), read(writtenWithZones(checkIns, NEW_YORK)));
+    }
+
+    private static CheckIn inList(String moment, String list) {
+        return new CheckIn(Instant.parse(moment), "America/New_York", null, list);
     }
 
     /** A whole file of version 2 with these lines between its first line and its last. */

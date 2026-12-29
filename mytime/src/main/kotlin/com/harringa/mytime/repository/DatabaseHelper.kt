@@ -31,13 +31,19 @@ class DatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME
             db.execSQL("ALTER TABLE $CHECKIN_TABLE ADD COLUMN $CHECKIN_LIST INTEGER NOT NULL DEFAULT 1")
         }
         // Version 3 has the same table, and fills CHECKIN_DAY
+        if (oldVersion < 4) {
+            // All there is stays in the one list there was, whose number each row has had since version 2.
+            // AUTOINCREMENT, for the number of a deleted list never to be given to another
+            db.execSQL("CREATE TABLE $LIST_TABLE ($LIST_ID INTEGER PRIMARY KEY AUTOINCREMENT, $LIST_NAME TEXT)")
+            db.execSQL("INSERT INTO $LIST_TABLE ($LIST_ID, $LIST_NAME) VALUES (${TimeList.FIRST}, NULL)")
+        }
     }
 
     // No onDowngrade(): an older version of the app then fails to open a newer database, and leaves
     // it as it is. Android does not install one over a newer one, nor restore a newer backup to it.
 
     companion object {
-        const val VERSION = 3
+        const val VERSION = 4
         const val DATABASE_NAME = "myTime.db"
         const val CHECKIN_TABLE = "CheckIn"
 
@@ -58,11 +64,18 @@ class DatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME
         const val CHECKIN_DAY = "day"
 
         /**
-         * Not used yet. For separate lists: the number of the list it is in. The first is 1. A version
-         * that starts to fill it takes the next VERSION, also if the table stays as it is: this one would
-         * open the database, and leave it out without a word.
+         * The number of the list it is in: a row of [LIST_TABLE]. Those from before there were others are in the first.
+         * A version that starts to fill a column that an older one leaves out takes the next VERSION, also if the table
+         * stays as it is: the older one would open the database, and drop what it does not know without a word.
          */
         const val CHECKIN_LIST = "list"
+
+        /** The user's lists. What a day of each is measured by is in `Preferences`, as it was with one list. */
+        const val LIST_TABLE = "TimeList"
+        const val LIST_ID = "id"
+
+        /** NULL while there has only been one: see [TimeList.name]. */
+        const val LIST_NAME = "name"
 
         // As version 1 had it. What came later is in onUpgrade().
         private const val CREATE_CHECKIN = "CREATE TABLE $CHECKIN_TABLE" +

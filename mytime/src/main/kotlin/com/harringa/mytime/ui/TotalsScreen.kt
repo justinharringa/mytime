@@ -52,6 +52,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.style.TextOverflow
 import com.harringa.mytime.R
 import com.harringa.mytime.view.inShort
 import com.harringa.mytime.view.inWords
@@ -66,15 +67,23 @@ import java.time.ZonedDateTime
  *
  * @param checkIns the list of the main screen, or null until it has been read
  * @param now the clock: today's total counts up to it
+ * @param list what the list is called that they are of, or null while there is only one
  * @param onUp called for the arrow in the top bar
  */
 @Composable
-fun TotalsScreen(checkIns: CheckInList?, now: ZonedDateTime, onUp: () -> Unit) {
+fun TotalsScreen(checkIns: CheckInList?, list: String?, now: ZonedDateTime, onUp: () -> Unit) {
     var period by rememberSaveable { mutableStateOf(Period.WEEK) }
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(stringResource(R.string.totalsTitle), Modifier.testTag(TestTags.SCREEN_TITLE)) },
+                title = {
+                    Text(
+                        if (list == null) stringResource(R.string.totalsTitle) else stringResource(R.string.totalsOfList, list),
+                        Modifier.testTag(TestTags.SCREEN_TITLE),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
                 navigationIcon = {
                     IconButton(onClick = onUp) {
                         Icon(

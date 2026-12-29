@@ -5,6 +5,8 @@ import android.content.res.Resources
 import androidx.annotation.StringRes
 import com.harringa.mytime.R
 import com.harringa.mytime.repository.CheckIn
+import com.harringa.mytime.repository.SaveResult
+import com.harringa.mytime.repository.TimeList
 import com.harringa.mytime.view.PhoneClock
 import com.harringa.mytime.view.fullDate
 import java.time.LocalDate
@@ -40,6 +42,7 @@ val TransferOutcome.title: Int
         is TransferOutcome.Imported,
         is TransferOutcome.ImportRejected,
         TransferOutcome.ImportTooManyInAll,
+        TransferOutcome.ImportTooManyLists,
         is TransferOutcome.ImportTooManyOnOneDay,
         TransferOutcome.ImportUnreadable,
         TransferOutcome.ImportNotSaved,
@@ -72,7 +75,7 @@ private fun TransferOutcome.describe(resources: Resources, clock: PhoneClock): S
             resources.getQuantityString(R.plurals.importedCheckIns, added, added),
             resources.getQuantityString(R.plurals.skippedSavedAlready, duplicates, duplicates),
         )
-    }
+    }.let { message -> lists?.describe(resources, message) ?: message }
     is TransferOutcome.ImportRejected -> resources.nothingImported(problem.describe(resources))
     TransferOutcome.ImportTooManyInAll -> resources.nothingImported(
         resources.getQuantityString(
@@ -86,6 +89,9 @@ private fun TransferOutcome.describe(resources: Resources, clock: PhoneClock): S
             CheckInCsv.MAX_CHECK_INS_ON_ONE_DAY,
             day.toString(),
         ),
+    )
+    TransferOutcome.ImportTooManyLists -> resources.nothingImported(
+        resources.getQuantityString(R.plurals.importTooManyLists, TimeList.MOST, TimeList.MOST),
     )
     TransferOutcome.ImportUnreadable ->
         resources.nothingImported(resources.getString(R.string.importUnreadable))
@@ -117,6 +123,18 @@ private fun TransferOutcome.describe(resources: Resources, clock: PhoneClock): S
     is TransferOutcome.NoFilePicker -> resources.getString(R.string.noFilePicker)
 }
 
+// Which lists they are in, and what the user finds under another name than before
+private fun SaveResult.Lists.describe(resources: Resources, message: String): String {
+    val names = into.joinToString(", ") { if (it in new) resources.getString(R.string.newListInMessage, it) else it }
+    return listOfNotNull(
+        // The sentences that say nothing was added end in a full stop
+        message.removeSuffix(".") + ".",
+        if (into.isEmpty()) null else resources.getQuantityString(R.plurals.importedIntoLists, into.size, names),
+        firstIsNow?.let { resources.getString(R.string.importNamedTheFirst, it) },
+        if (new.isEmpty()) null else resources.getString(R.string.importHasNoTargets),
+    ).joinToString(" ")
+}
+
 private fun Resources.nothingImported(why: String): String =
     getString(R.string.importNothingImported, why)
 
@@ -130,7 +148,9 @@ private fun CsvProblem.describe(resources: Resources): String = when (this) {
     is CsvProblem.NewerFormat -> resources.getString(R.string.importNewerFormat, version)
     is CsvProblem.NotACheckIn ->
         resources.getString(R.string.importNotACheckIn, line.toString(), quoted(text), exampleCheckIn(withZone, withDay))
-    is CsvProblem.NewerValue -> resources.getString(R.string.importNewerValue, line.toString())
+    is CsvProblem.NotAListName -> resources.getQuantityString(
+        R.plurals.importNotAListName, TimeList.LONGEST_NAME, line.toString(), TimeList.LONGEST_NAME,
+    )
     is CsvProblem.LineTooLong -> resources.getString(R.string.importLineTooLong, line.toString())
     CsvProblem.TooManyCheckIns -> resources.getQuantityString(
         R.plurals.importTooManyCheckIns, CheckInCsv.MAX_CHECK_INS, CheckInCsv.MAX_CHECK_INS,

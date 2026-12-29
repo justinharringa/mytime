@@ -60,6 +60,12 @@ public final class Databases {
                 + " BEGIN SELECT RAISE(ABORT, 'refused by the test'); END");
     }
 
+    /** Makes the database fail to save a new list from now on. The database must exist already. */
+    public static void refuseLists(Context context) {
+        execute(context, "CREATE TRIGGER refuseList BEFORE INSERT ON " + DatabaseHelper.LIST_TABLE
+                + " BEGIN SELECT RAISE(ABORT, 'refused by the test'); END");
+    }
+
     /** Makes every read and write of the check-ins fail from now on. The database must exist already. */
     public static void loseTheCheckIns(Context context) {
         execute(context, "DROP TABLE " + DatabaseHelper.CHECKIN_TABLE);

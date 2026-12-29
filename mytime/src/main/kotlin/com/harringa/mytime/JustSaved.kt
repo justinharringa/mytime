@@ -1,6 +1,7 @@
 package com.harringa.mytime
 
 import com.harringa.mytime.repository.ChangedCheckIns
+import com.harringa.mytime.repository.TimeList
 import com.harringa.mytime.ui.CheckInTime
 import com.harringa.mytime.ui.DayChanges
 import com.harringa.mytime.view.ListedCheckIn
@@ -17,15 +18,14 @@ import kotlinx.coroutines.flow.update
  * @param checkIn the row it is saved in, which is what an undo takes away
  * @param pick what the user had picked for it, which an undo brings back
  * @param gotADay the rows that count for its day since then, and had none saved: an undo takes that back too
+ * @param list the list that it is in: the offer to undo it is only there while that is open
  */
 class JustSaved @JvmOverloads constructor(
     val checkIn: ListedCheckIn,
     val pick: CheckInTime,
     val gotADay: List<Long> = emptyList(),
+    val list: Long = TimeList.FIRST,
 ) {
-
-    /** Whether the screen has gone back to now since, which it does once for each. */
-    var isPickDropped = false
 
     /**
      * What to pick when it is undone at [now], for the user to put it right: what they had picked, or
@@ -52,7 +52,11 @@ class JustSaved @JvmOverloads constructor(
  * @param changes what the sheet had that is saved now
  * @param changed what an undo takes back, all of it at once
  */
-class JustChanged(val day: LocalDate, internal val changes: DayChanges, internal val changed: ChangedCheckIns)
+class JustChanged(val day: LocalDate, internal val changes: DayChanges, internal val changed: ChangedCheckIns) {
+
+    /** The list that the day is of. */
+    val list: Long get() = changed.list
+}
 
 /**
  * The last check-in that was made, or the last day that was changed, for as long as the user can take

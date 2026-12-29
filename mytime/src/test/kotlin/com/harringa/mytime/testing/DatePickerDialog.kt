@@ -6,6 +6,7 @@ import androidx.activity.ComponentDialog
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import com.harringa.mytime.ui.TestTags
 import java.time.LocalDate
@@ -18,6 +19,8 @@ private const val TO_TYPING = "Switch to text input mode"
 private const val TO_THE_CALENDAR = "Switch to calendar input mode"
 private const val EARLIER = "Change to previous month"
 private const val LATER = "Change to next month"
+
+private val isTheNameOfAList = hasTestTag(TestTags.LIST_NAME) or hasTestTag(TestTags.FIRST_LIST_NAME)
 
 /** The button with the day that Check In would save the check-in for, which opens the date picker. */
 fun Screen.dayButton(): Node = tagged(TestTags.DAY_BUTTON)
@@ -40,9 +43,10 @@ fun Screen.pickDay(day: LocalDate) = openDatePicker().run {
 fun Screen.datePicker(): DatePickerDialog? {
     settle()
     val dialog = ShadowDialog.getLatestDialog()?.takeIf { it.isShowing } ?: return null
-    // There is no other field to type in than those of the time picker
+    // The other fields to type in are those of the time picker, and the names of lists, which a
+    // dialog can be in front of
     val isOne = all(hasContentDescription(LATER)).isNotEmpty() ||
-        (timePicker() == null && all(hasSetTextAction()).isNotEmpty())
+        (timePicker() == null && all(hasSetTextAction() and !isTheNameOfAList).isNotEmpty())
     return if (isOne) DatePickerDialog(this, dialog).also { pickers += dialog } else null
 }
 

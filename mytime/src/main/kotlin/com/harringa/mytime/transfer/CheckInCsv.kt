@@ -1,6 +1,7 @@
 package com.harringa.mytime.transfer
 
 import com.harringa.mytime.repository.CheckIn
+import com.harringa.mytime.repository.TimeList
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
@@ -26,8 +27,8 @@ import kotlin.math.abs
  *
  * ```
  * mytime-check-ins-v2,zone,day,list
- * 2026-01-05T09:00-05:00,America/New_York,,
- * 2026-01-05T17:30-05:00,,,
+ * 2026-01-05T09:00-05:00,America/New_York,,Work
+ * 2026-01-05T17:30-05:00,,,Work
  * mytime-check-ins-end-2,,,
  * ```
  *
@@ -45,18 +46,17 @@ import kotlin.math.abs
  * 3. For shifts through midnight: the day it counts for (`2026-01-05`), or nothing where that follows
  *    from its local time and its zone, as `byDay` has it. A shift has it on each of its times. Versions
  *    of the app that did not know such shifts refuse a file with one.
- * 4. For separate lists: the name of the list it is in, or nothing for the one that is open when
- *    the file is read. This version writes none.
+ * 4. The name of the list it is in, or nothing for the one that is open when the file is read: whoever has only one
+ *    list has nothing there. Versions of the app that did not know separate lists refuse a file with one.
  *
- * A file with a list in it comes from a later version, which knows what to do with it.
- * This one refuses it ([CsvProblem.NewerValue]) rather than read it as something else. So a later
- * version can start to use that column, and files without it can still be read by this one. One that
- * adds columns or changes a value's meaning takes the next number (`mytime-check-ins-v3,note`).
+ * All of these are in use now. A version that adds columns or changes a value's meaning takes the next number
+ * (`mytime-check-ins-v3,note`).
  *
  * A line may leave the offset out (`2026-01-05T09:00`). It is then a local time in the zone on the
  * line, or on the phone that reads the file if there is none. An export never writes one.
  *
- * A value may be in double quotes, as RFC 4180 has it. No value has a line end in it. Empty values
+ * A value may be in double quotes, as RFC 4180 has it. An export only does that to the name of a list with a comma
+ * or a quote in it. No value has a line end in it. Empty values
  * at the end of a line may be missing, with their commas: Excel leaves them out further down a file.
  *
  * Version 1, of the app up to 1.5, has only the time on each line, and is read as well. Its
@@ -88,7 +88,7 @@ object CheckInCsv {
      * The most check-ins [read] takes on one day, as the reading phone's time zone divides
      * the days. The list shows a day's check-ins in one row, and a tap on that row is also the way
      * to delete them: a file with a day too long to show would leave a list that cannot be
-     * shown, and with it no way to take out what the file put in. No day of
+     * shown, and with it no way to take out what the file put in. Each list has its own days. No day of
      * real use comes near this: it is more than three a minute, all day and all night. An
      * import does not leave a day with more than this either, counting what is saved already.
      */
@@ -100,7 +100,7 @@ object CheckInCsv {
      */
     private const val MAX_DAYS_FROM_ITS_DATE = 3
 
-    /** The longest line [read] takes in. A check-in that this version writes has fewer than 200. */
+    /** The longest line [read] takes in. A check-in that this version writes has fewer than 300. */
     const val MAX_LINE_LENGTH = 1_000
 
     // What a spreadsheet expects of a .csv file (RFC 4180)
@@ -133,7 +133,10 @@ object CheckInCsv {
     // could take one that makes the line too long to be read again after the next export.
     private const val ZONE_ID = "[A-Za-z+-][A-Za-z0-9~/._+:-]{0,99}"
 
-    private val WRITTEN_CHECK_IN: Pattern = Pattern.compile("$WRITTEN_TIME,($ZONE_ID)?,($WRITTEN_DATE)?,")
+    // The name of a list: in quotes if there are quotes or commas in it. Possessive, as is QUOTED: a line can be long.
+    private const val WRITTEN_LIST = "(\"(?:[^\"]|\"\")*+\"|[^\",]*+)"
+
+    private val WRITTEN_CHECK_IN: Pattern = Pattern.compile("$WRITTEN_TIME,($ZONE_ID)?,($WRITTEN_DATE)?,$WRITTEN_LIST")
     private val WRITTEN_CHECK_IN_V1: Pattern = Pattern.compile(WRITTEN_TIME)
 
     private val ZONE_ID_ONLY = Regex(ZONE_ID)
@@ -163,6 +166,10 @@ object CheckInCsv {
     @Throws(IOException::class)
     fun write(checkIns: List<CheckIn>, zone: ZoneId, output: OutputStream) {
         val writer = output.bufferedWriter(Charsets.UTF_8)
+        // Without it, Excel takes the file for one in the encoding of the computer, and shows and saves other letters
+        if (checkIns.any { checkIn -> checkIn.list.orEmpty().any { it.code > 127 } }) {
+            writer.append(BYTE_ORDER_MARK)
+        }
         writer.append(HEADER).append(LINE_END)
         for (checkIn in checkIns) {
             writer.append(format(checkIn, zone)).append(LINE_END)
@@ -174,7 +181,8 @@ object CheckInCsv {
     /** One check-in as a line of the file, see [write]. */
     @JvmStatic
     fun format(checkIn: CheckIn, zone: ZoneId): String =
-        time(checkIn.moment, checkIn.knownZone() ?: zone) + "," + checkIn.zone.orEmpty() + "," + (checkIn.day ?: "") + ","
+        time(checkIn.moment, checkIn.knownZone() ?: zone) + "," + checkIn.zone.orEmpty() + "," + (checkIn.day ?: "") + "," +
+            checkIn.list.orEmpty().let { if (it.any { char -> char == ',' || char == '"' }) "\"" + it.replace("\"", "\"\"") + "\"" else it }
 
     /** The first value of that line. Seconds that are zero are left out. */
     @JvmStatic
@@ -201,10 +209,11 @@ object CheckInCsv {
     @JvmStatic
     @Throws(IOException::class)
     fun read(input: InputStream, zone: ZoneId): CsvContents {
-        // Bytes that are not UTF-8 become U+FFFD, which is in neither the header nor a time
+        // Bytes that are not UTF-8 become U+FFFD, which is in neither the header nor a time, nor taken for a name
         val lines = Lines(input.bufferedReader(Charsets.UTF_8))
         val checkIns = ArrayList<CheckIn>()
-        val onEachDay = HashMap<LocalDate, Int>()
+        // Of each list by itself
+        val onEachDay = HashMap<Pair<String?, LocalDate>, Int>()
         var format: Format? = null
         var endRead = false
         var lastLineWithText = 0
@@ -253,14 +262,15 @@ object CheckInCsv {
                 } else {
                     CsvProblem.NotACheckIn(line.number, text, withZone = format == Format.V2, withDay = !values?.getOrNull(2).isNullOrEmpty())
                 }
-            if (values.isFromALaterVersion()) {
-                return CsvProblem.NewerValue(line.number)
+            if (checkIn.list == null && !values.getOrNull(3).isNullOrEmpty()) {
+                // With the rest of it, this may have been a name
+                return if (line.isCut) CsvProblem.CutShort(lineBefore) else CsvProblem.NotAListName(line.number)
             }
             if (checkIns.size == MAX_CHECK_INS) {
                 return CsvProblem.TooManyCheckIns
             }
             val day = checkIn.day ?: checkIn.moment.atZone(zone).toLocalDate()
-            if (onEachDay.merge(day, 1, Int::plus)!! > MAX_CHECK_INS_ON_ONE_DAY) {
+            if (onEachDay.merge(checkIn.list?.let(TimeList::key) to day, 1, Int::plus)!! > MAX_CHECK_INS_ON_ONE_DAY) {
                 return CsvProblem.TooManyOnOneDay(line.number, day)
             }
             checkIns += checkIn
@@ -292,8 +302,8 @@ object CheckInCsv {
         /**
          * Whether [text], the last of a file with no line end after it, is the start of a line,
          * but not the whole of it, that an export writes after [checkIns] check-ins: a check-in,
-         * or the end line with that count. An export writes no quotes and no spaces, so a closing
-         * quote, or anything an export does not write, says that the line is not a cut one.
+         * or the end line with that count. An export writes nothing after the name of a list, so a
+         * value too many, or anything else that an export does not write, says that the line is not a cut one.
          */
         fun isStartOfWrittenLine(text: String, checkIns: Int): Boolean {
             val endLine = END + checkIns + afterTheCount
@@ -330,11 +340,12 @@ object CheckInCsv {
             val date = moment.atZone(zoneId.ifEmpty { null }?.let(CheckIn::zoneOrNull) ?: zone).toLocalDate()
             abs(ChronoUnit.DAYS.between(date, day)) <= MAX_DAYS_FROM_ITS_DATE
         }
-        return if (day == null && written.isNotEmpty()) null else CheckIn(moment, zoneId.ifEmpty { null }, day)
+        return if (day == null && written.isNotEmpty()) null else CheckIn(moment, zoneId.ifEmpty { null }, day, listOf(values))
     }
 
-    // A list
-    private fun List<String>.isFromALaterVersion() = drop(3).any(String::isNotEmpty)
+    // Null for none, and for one that the app would not have let the user type
+    private fun listOf(values: List<String>): String? =
+        values.getOrNull(3)?.takeIf { TimeList.DAMAGED !in it }?.let(TimeList::nameOf)?.takeIf { it.length <= TimeList.LONGEST_NAME }
 
     private fun laterFormat(firstLine: String): CsvProblem.NewerFormat? {
         // A spreadsheet may have put the whole line in quotes
@@ -475,8 +486,8 @@ sealed interface CsvProblem : CsvContents {
         val withDay: Boolean = false,
     ) : CsvProblem
 
-    /** [line] has a list on it, which this version of the app does not know what to do with. */
-    data class NewerValue(val line: Int) : CsvProblem
+    /** [line] has something for its list that is no name of one, or a longer one than the app takes. */
+    data class NotAListName(val line: Int) : CsvProblem
 
     /** [line] is longer than [CheckInCsv.MAX_LINE_LENGTH]. */
     data class LineTooLong(val line: Int) : CsvProblem

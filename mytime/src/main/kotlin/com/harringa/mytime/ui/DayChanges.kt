@@ -163,6 +163,7 @@ class DayChanges private constructor(
             day.plusDays(3).atStartOfDay(ZoneOffset.UTC).toInstant()
         val seen = saved.filter { (id, checkIn) -> id in moved || id in deleted || id in days || checkIn.moment.toInstant() in span }
         return CheckInChanges(
+            list.list,
             seen.mapValues { (_, checkIn) -> checkIn.moment.toInstant() },
             moved = moved.mapValues { (_, to) -> to.toInstant() },
             deleted,

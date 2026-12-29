@@ -21,18 +21,20 @@ private val HelpSections = listOf(
         R.string.helpChangingTitle,
         R.string.helpChanging, R.string.helpMissing, R.string.helpInAndOut, R.string.helpMidnight,
     ),
+    HelpSection(R.string.helpListsTitle, R.string.helpLists),
     HelpSection(R.string.helpFilesTitle, R.string.helpFiles),
 )
 
 /**
  * What the app can do, for who did not find it on the main screen. Short: about one screen.
  *
- * @param dailyTarget the total at which a day has reached its target
+ * @param dailyTarget the total at which a day has reached its target, or null for none
  * @param onUp called for the arrow in the top bar
  */
 @Composable
-fun HelpScreen(dailyTarget: Duration, onUp: () -> Unit) {
-    val target = dailyTarget.inWords(LocalResources.current)
+fun HelpScreen(dailyTarget: Duration?, onUp: () -> Unit) {
+    val target = dailyTarget?.let { stringResource(R.string.helpTarget, it.inWords(LocalResources.current)) }
+        ?: stringResource(R.string.helpNoTarget)
     TextScreen(
         title = stringResource(R.string.helpTitle),
         onUp = onUp,

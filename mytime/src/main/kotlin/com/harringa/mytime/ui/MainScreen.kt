@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -27,6 +28,7 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -41,6 +43,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -87,6 +90,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.harringa.mytime.JustChanged
 import com.harringa.mytime.JustSaved
 import com.harringa.mytime.R
+import com.harringa.mytime.repository.TimeList
 import com.harringa.mytime.transfer.TransferOutcomes
 import com.harringa.mytime.transfer.describe
 import com.harringa.mytime.transfer.title
@@ -116,11 +120,13 @@ import kotlinx.coroutines.withTimeoutOrNull
  * is where a new check-in is.
  * @param showing a day that the list shows instead: one further down that has a new check-in. The
  * list stays where it is if the day is in view.
+ * @param list the number of the list of the user's that they are in
  */
 class CheckInList @JvmOverloads constructor(
     checkInsByDate: Map<LocalDate, List<ListedCheckIn>>,
     val keepsItsPlace: Boolean = false,
     val showing: LocalDate? = null,
+    val list: Long = TimeList.FIRST,
 ) {
     private val shown = checkInsByDate.filterValues { it.isNotEmpty() }.mapValues { (_, day) -> day.earliestFirst() }
 
@@ -132,6 +138,9 @@ class CheckInList @JvmOverloads constructor(
      * saved: "the second 9:00 AM" is the same one each time the list is read
      */
     val days: List<List<ListedCheckIn>> = shown.values.toList()
+
+    /** The same, for a list that starts at its top. */
+    fun fromItsTop(): CheckInList = CheckInList(shown, list = list)
 
     /** The check-ins of [day], in the order of [days]: none if it has no row. */
     fun ofDay(day: LocalDate): List<ListedCheckIn> = shown[day].orEmpty()
@@ -215,6 +224,10 @@ class CheckInList @JvmOverloads constructor(
         return around?.key ?: day.takeIf { moment.toLocalDate() != day || near.dayByItsTime(moment) == day }
     }
 
+    /** Since when the user is checked in at [now], or null if they are not. */
+    fun checkedInSince(now: ZonedDateTime): ZonedDateTime? =
+        dayWith(now.truncatedTo(ChronoUnit.MINUTES)).takeIf { it.isCheckOut }?.before
+
     /** Whether a time at [moment] is in the middle of the shift of another day than [day], in the sheet of that. */
     fun isOfAnotherDay(moment: ZonedDateTime, day: LocalDate): Boolean = dayInTheSheet(moment, day).let { it != null && it != day }
 
@@ -291,6 +304,9 @@ class DayWithOneMore(
 
     /** In and out take turns. */
     val isCheckOut: Boolean get() = at % 2 == 1
+
+    /** The one before it in [checkIns], or null if it is the first. */
+    val before: ZonedDateTime? get() = checkIns.getOrNull(at - 1)
 }
 
 /**
@@ -302,7 +318,10 @@ class DayWithOneMore(
  * see to that for what they place, and the check-in bar does for itself.
  *
  * @param checkIns the list, or null until it has been read for the first time
- * @param dailyTarget the total at which a day has reached its target
+ * @param lists what there is to say of each list, or none while the user has only one: then nothing on the screen says
+ * that there are lists
+ * @param onList called with the number of the list that the user picks
+ * @param dailyTarget the total at which a day has reached its target, or null for none
  * @param leftHanded whether the minute buttons, Undo and Save are near the left thumb
  * @param checkInTime what the user has picked the check-in to be for
  * @param now the clock, which says what time that is
@@ -331,6 +350,7 @@ class DayWithOneMore(
  * time, on the clock of [android.os.SystemClock.uptimeMillis]
  * @param onTotals called when the user asks for all the totals: with the one of this week in the top bar, or
  * in the menu
+ * @param onNewList called when the user wants another list, and [onEditList] for the one that is open
  * @param message the outcome of an export or import to tell the user now, or null
  * @param onMessageRead called when the user has dismissed the message about an outcome
  * @param onOpenDay called with a day when the user taps it, or presses Enter on the row that the keys
@@ -342,7 +362,9 @@ class DayWithOneMore(
 @Composable
 fun MainScreen(
     checkIns: CheckInList?,
-    dailyTarget: Duration,
+    lists: List<ListTab>,
+    onList: (Long) -> Unit,
+    dailyTarget: Duration?,
     leftHanded: Boolean,
     checkInTime: CheckInTime,
     now: ZonedDateTime,
@@ -366,6 +388,8 @@ fun MainScreen(
     ignoresTaps: () -> Boolean,
     ignoresTouch: (wentDownAt: Long) -> Boolean,
     onTotals: () -> Unit,
+    onNewList: () -> Unit,
+    onEditList: () -> Unit,
     onExport: () -> Unit,
     onImport: () -> Unit,
     onSettings: () -> Unit,
@@ -382,12 +406,44 @@ fun MainScreen(
     val week = remember(checkIns, now, weekStart) {
         checkIns?.takeIf { it.days.isNotEmpty() }?.let { Totals(it, now, weekStart).current(Period.WEEK) }
     }
+    val openList = lists.firstOrNull { it.isOpen }?.name
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { TitleAndWeek(week, ignoresTouch, onTotals) },
-                actions = { MainMenu(onTotals, onExport, onImport, onSettings, onHelp, onAbout) },
-            )
+            val height = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() }
+            val bars = with(LocalDensity.current) {
+                ScaffoldDefaults.contentWindowInsets.run { getTop(this@with) + getBottom(this@with) }.toDp()
+            }
+            // Every row is one that the days lose there, and the week is in the menu as well
+            val isLow = height < maxOf(LowScreen * LocalDensity.current.fontScale, LowWithTabs + bars)
+            Column {
+                TopAppBar(
+                    title = {
+                        if (isLow && lists.isNotEmpty()) {
+                            ListTabs(lists, now.toLocalDate(), ignoresTouch, onList, Modifier.padding(end = 8.dp))
+                        } else {
+                            TitleAndWeek(week, ignoresTouch, onTotals)
+                        }
+                    },
+                    actions = {
+                        MainMenu(
+                            onTotals, onNewList, onEditList.takeIf { lists.isNotEmpty() }, onExport, onImport, onSettings, onHelp,
+                            onAbout,
+                        )
+                    },
+                )
+                if (!isLow && lists.isNotEmpty()) {
+                    ListTabs(
+                        lists,
+                        now.toLocalDate(),
+                        ignoresTouch,
+                        onList,
+                        Modifier
+                            .windowInsetsPadding(ScaffoldDefaults.contentWindowInsets.only(WindowInsetsSides.Horizontal))
+                            .padding(horizontal = dimensionResource(R.dimen.activity_horizontal_margin))
+                            .padding(bottom = 8.dp),
+                    )
+                }
+            }
         },
         bottomBar = {
             CheckInBar(
@@ -396,6 +452,7 @@ fun MainScreen(
                     NextCheckIn.of(checkInTime, now, checkIns, justSaved, justChanged)
                 },
                 today = now.toLocalDate(),
+                openList = openList?.let { nameOnTheButton(it, lists.map(ListTab::name)) },
                 onNow = onNow,
                 onMoveBy = onMoveBy,
                 onTime = onCustom,
@@ -410,9 +467,12 @@ fun MainScreen(
         },
     ) { padding ->
         if (checkIns != null) {
-            DayList(checkIns, dailyTarget, now, padding, ignoresTaps, onOpenDay)
+            // Each list from its start: the place that another was scrolled to is not one in this
+            key(checkIns.list) {
+                DayList(checkIns, dailyTarget, now, padding, ignoresTaps, onOpenDay)
+            }
             if (checkIns.days.isEmpty()) {
-                NoCheckInsYet(Modifier.padding(padding))
+                NoCheckInsYet(openList, Modifier.padding(padding))
             }
         }
     }
@@ -457,6 +517,8 @@ fun MainScreen(
 @Composable
 private fun MainMenu(
     onTotals: () -> Unit,
+    onNewList: () -> Unit,
+    onEditList: (() -> Unit)?,
     onExport: () -> Unit,
     onImport: () -> Unit,
     onSettings: () -> Unit,
@@ -473,8 +535,10 @@ private fun MainMenu(
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             // TalkBack reads an item's text: no contentDescription, which would replace it
-            for ((title, action) in listOf(
+            for ((title, action) in listOfNotNull<Pair<Int, () -> Unit>>(
                 R.string.totalsTitle to onTotals,
+                R.string.newListTitle to onNewList,
+                onEditList?.let { R.string.editListTitle to it },
                 R.string.exportTitle to onExport,
                 R.string.importTitle to onImport,
                 R.string.settingsTitle to onSettings,
@@ -499,9 +563,9 @@ private fun MainMenu(
 
 // Who has just installed the app sees what to do, and not an empty screen
 @Composable
-private fun NoCheckInsYet(modifier: Modifier) {
+private fun NoCheckInsYet(list: String?, modifier: Modifier) {
     Text(
-        stringResource(R.string.noCheckInsYet),
+        if (list == null) stringResource(R.string.noCheckInsYet) else stringResource(R.string.noCheckInsInListYet, list),
         modifier
             .fillMaxSize()
             // Large text on a low screen
@@ -516,7 +580,7 @@ private fun NoCheckInsYet(modifier: Modifier) {
 @Composable
 private fun DayList(
     checkIns: CheckInList,
-    dailyTarget: Duration,
+    dailyTarget: Duration?,
     now: ZonedDateTime,
     padding: PaddingValues,
     ignoresTaps: () -> Boolean,
@@ -661,6 +725,10 @@ private fun ZoneHeading(zone: String, modifier: Modifier, maxLines: Int = Int.MA
 }
 
 private val HeadingPadding = PaddingValues(top = 12.dp, bottom = 4.dp)
+
+// Between the bars of the system. What the top bar, the tabs and the bar with the button take of it, of which the last
+// hardly grows with the text, and one day.
+private val LowWithTabs = 430.dp
 
 /** The heading that stays at the top of the list while days under it are there, [offset] from there. */
 private data class HeadingOnTop(val zone: String, val offset: Int)
@@ -816,7 +884,7 @@ internal fun TotalOfTheDay(day: Day, style: TextStyle, isInTheList: Boolean) {
     // Not in red while there is still time to get there
     val color = when {
         day.reachedTarget -> totalColors.reachedTarget
-        day.isOver -> totalColors.belowTarget
+        day.isBelowTarget -> totalColors.belowTarget
         else -> LocalContentColor.current
     }
     Row(verticalAlignment = Alignment.CenterVertically) {

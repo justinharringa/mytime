@@ -15,13 +15,18 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.ViewModel
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.harringa.mytime.repository.CheckInContentProvider
+import com.harringa.mytime.repository.TimeList
 import com.harringa.mytime.transfer.CheckInTransfer
 import com.harringa.mytime.transfer.TransferOutcome
 import com.harringa.mytime.transfer.TransferOutcomes
@@ -30,6 +35,7 @@ import com.harringa.mytime.ui.CheckInTime
 import com.harringa.mytime.ui.CustomTime
 import com.harringa.mytime.ui.DaySheet
 import com.harringa.mytime.ui.DaySheetActions
+import com.harringa.mytime.ui.ListTab
 import com.harringa.mytime.ui.OtherDay
 import com.harringa.mytime.ui.MainScreen
 import com.harringa.mytime.ui.MyTimeTheme
@@ -38,6 +44,7 @@ import com.harringa.mytime.ui.NextCheckIn
 import com.harringa.mytime.view.ListedCheckIn
 import com.harringa.mytime.view.PhoneClock
 import com.harringa.mytime.view.fullDate
+import java.time.Duration
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZonedDateTime
@@ -53,6 +60,9 @@ import kotlinx.coroutines.launch
 private const val TAG = "MyTimeMainActivity"
 
 private const val RELOAD_DEBOUNCE_MILLIS = 100L
+
+private const val STATE_OPEN_LIST = "openList"
+private const val STATE_LIST_TO_OPEN = "listToOpen"
 
 private const val STATE_CHECK_IN_TIME = "checkInTime"
 private const val STATE_CUSTOM_TIME = "customTime"
@@ -86,7 +96,7 @@ internal val databaseDispatcher = Dispatchers.IO.limitedParallelism(1)
 // activity that started it: it still happens if the activity is destroyed first, and a failure
 // the code does not expect reaches the uncaught exception handler (and crash reporting) even
 // then. So does an undo.
-private val saveScope = CoroutineScope(SupervisorJob() + databaseDispatcher)
+internal val saveScope = CoroutineScope(SupervisorJob() + databaseDispatcher)
 
 private val usedPicks = UsedPicks()
 
@@ -115,6 +125,16 @@ private class OpenImportDocument : ActivityResultContracts.OpenDocument() {
 
 class MyTimeMainActivity : ComponentActivity() {
 
+    /**
+     * The check-in since which the next one is for now again. Of this screen alone, also after a rotation: there can be a
+     * second copy of it, behind it, with a pick of its own.
+     */
+    internal class BackToNow : ViewModel() {
+        var since: JustSaved? = null
+    }
+
+    private val backToNow by viewModels<BackToNow>()
+
     private lateinit var checkInContentProvider: CheckInContentProvider
 
     // The check-ins the list shows and the undo of one, apart from this screen. Made when
@@ -126,13 +146,33 @@ class MyTimeMainActivity : ComponentActivity() {
 
     // What the screen shows (com.harringa.mytime.ui.MainScreen), which follows these as they
     // change: the list, null until it has been read (the tests look at it, to wait for it to
-    // be read again); the target for a day's total, and the side of the screen that its buttons are
+    // be read again); all of the user's lists, of which that is one; the target for a day's total, and the side of the screen that its buttons are
     // on; whether Check In can be tapped; the outcome its message is about; and the sheet of a day.
     internal var checkIns by mutableStateOf<CheckInList?>(null)
         private set
-    private var dailyTarget by mutableStateOf(Preferences.DEFAULT_DAILY_TARGET)
+    private var lists by mutableStateOf<List<TimeList>>(emptyList())
+    private var checkInsOfEach by mutableStateOf<Map<Long, CheckInList>>(emptyMap())
+    private var dailyTarget by mutableStateOf<Duration?>(null)
     private var leftHanded by mutableStateOf(false)
     private var checkInEnabled by mutableStateOf(true)
+
+    // The number of the list that is open. Preferences has it as well, for the next time. The screen of a list may have
+    // changed it there, or a second copy of this screen: this one is what this one shows.
+    private var openList by mutableLongStateOf(TimeList.FIRST)
+
+    // The one that the user has just made, to go to once it has been read, or null to stay
+    private var listToOpen: Long? = null
+
+    // What the screen says of each list, or nothing while there is only one
+    private val tabs by derivedStateOf {
+        if (lists.size < 2) {
+            emptyList()
+        } else {
+            lists.map { ListTab(it.id, it.name.orEmpty(), it.id == openList, checkInsOfEach[it.id]?.checkedInSince(now)) }
+        }
+    }
+
+    private val preferences by lazy { Preferences(this) }
 
     // Whether a check-in is on its way to the database, and whether the list has yet to be read
     // after one, or after an undo. What the button says is out of date until both are done.
@@ -199,11 +239,23 @@ class MyTimeMainActivity : ComponentActivity() {
     private val importPicker = registerForActivityResult(OpenImportDocument()) { document ->
         foregroundSessions.backWithAResult()
         if (document != null) {
+            // The one that was open when the user picked it, whichever is by the time that it has been read
+            val list = openList
             transfer(document, Intent.FLAG_GRANT_READ_URI_PERMISSION) { outcomes ->
-                outcomes.add(importFrom(document))
+                outcomes.add(importFrom(document, list))
             }
         }
         transferOutcomes.documentAccess.pickerClosed()
+    }
+
+    // The screen for a new list or to change one. Its button goes away with the tap, and a second one would be for
+    // what is here in its place.
+    private val listScreen = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode == RESULT_OK) {
+            changedAt = SystemClock.uptimeMillis()
+            // Before onResume(), which reads it
+            listToOpen = ListActivity.madeOf(result.data)
+        }
     }
 
     private lateinit var transferOutcomes: TransferOutcomes
@@ -225,11 +277,17 @@ class MyTimeMainActivity : ComponentActivity() {
         pickedInSession = savedInstanceState?.getString(STATE_PICKED_IN_SESSION)
 
         checkInContentProvider = CheckInContentProvider.getInstance(this)
+        // The one that this screen showed, also if another one is open since: what was picked was for it
+        openList = preferences.openList.let { savedInstanceState?.getLong(STATE_OPEN_LIST, it) ?: it }
+        listToOpen = savedInstanceState?.getLong(STATE_LIST_TO_OPEN)?.takeIf { it != 0L }
+        dailyTarget = preferences.targetOf(openList)
 
         setContent {
             MyTimeTheme {
                 MainScreen(
                     checkIns = checkIns,
+                    lists = tabs,
+                    onList = ::goTo,
                     dailyTarget = dailyTarget,
                     leftHanded = leftHanded,
                     checkInTime = checkInTime,
@@ -246,10 +304,11 @@ class MyTimeMainActivity : ComponentActivity() {
                     onOtherDayClosed = ::close,
                     checkInEnabled = checkInEnabled,
                     onCheckIn = ::checkIn,
-                    onInstead = { next, other -> save(next.moment, next.pick, other.day, other.withThese) },
-                    justSaved = justSaved,
+                    onInstead = { next, other -> save(next, other.day, other.withThese) },
+                    // Of another list, there is nothing of it to be seen here
+                    justSaved = justSaved?.takeIf { it.list == openList },
                     onUndo = ::undo,
-                    justChanged = justChanged,
+                    justChanged = justChanged?.takeIf { it.list == openList },
                     onUndoChanges = ::undoChanges,
                     // When the time picker, the sheet of a day or the last message closes, nothing opens in
                     // its place, and the second tap of a double tap on its OK or Cancel reaches the screen
@@ -262,12 +321,14 @@ class MyTimeMainActivity : ComponentActivity() {
                         // It reads the check-ins as it opens. A tap here until it is there would save
                         // one that it does not have.
                         changedAt = SystemClock.uptimeMillis()
-                        startActivity(Intent(this, TotalsActivity::class.java))
+                        startActivity(screenFor(openList, TotalsActivity::class.java))
                     },
+                    onNewList = { listScreen.launch(ListActivity.intent(this)) },
+                    onEditList = { listScreen.launch(ListActivity.intent(this, openList)) },
                     onExport = ::export,
                     onImport = ::import,
-                    onSettings = { startActivity(Intent(this, SettingsActivity::class.java)) },
-                    onHelp = { startActivity(Intent(this, HelpActivity::class.java)) },
+                    onSettings = { startActivity(screenFor(openList, SettingsActivity::class.java)) },
+                    onHelp = { startActivity(screenFor(openList, HelpActivity::class.java)) },
                     onAbout = { startActivity(Intent(this, AboutActivity::class.java)) },
                     message = shownOutcome,
                     // Its collector below then shows the next in line, or none
@@ -298,6 +359,10 @@ class MyTimeMainActivity : ComponentActivity() {
             }
         }
 
+        if (savedInstanceState == null) {
+            // From before this screen, which nothing has changed on yet
+            backToNow.since = lastSaved.justSaved.value
+        }
         // Also one of a save that an earlier activity began
         lifecycleScope.launch {
             lastSaved.justSaved.collect { saved ->
@@ -339,6 +404,8 @@ class MyTimeMainActivity : ComponentActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
+        outState.putLong(STATE_OPEN_LIST, openList)
+        listToOpen?.let { outState.putLong(STATE_LIST_TO_OPEN, it) }
         outState.putString(STATE_CHECK_IN_TIME, checkInTime.toSaved())
         outState.putBundle(STATE_CUSTOM_TIME, customTime?.toSaved())
         outState.putBundle(STATE_OTHER_DAY, otherDay?.toSaved())
@@ -353,10 +420,11 @@ class MyTimeMainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         // The user may be back from the Settings screen
-        val preferences = Preferences(this)
-        dailyTarget = preferences.dailyTarget
+        dailyTarget = preferences.targetOf(openList)
         leftHanded = preferences.leftHanded
-        updateCheckInList()
+        // Or from the screen of a new list, which is the one to go on with. Not from a second copy of this screen: that
+        // has a list of its own. But the one that is open here may be deleted since, and is not to be saved to.
+        updateCheckInList(isBehind = listToOpen != null || preferences.openList != openList)
         if (pickedInSession != foregroundSessions.current) {
             pickedInSession = foregroundSessions.current
             pick(CheckInTime.NOW)
@@ -438,6 +506,33 @@ class MyTimeMainActivity : ComponentActivity() {
     // At [at], or not long before it, or since. A touch may reach the app late, while that is busy.
     private fun somethingJustChanged(at: Long = SystemClock.uptimeMillis()): Boolean = changedAt.let {
         it != null && at - it < ViewConfiguration.getDoubleTapTimeout()
+    }
+
+    // Shows another list. What was picked for a check-in was for the one that was open, and so was the day.
+    private fun goTo(list: Long) {
+        // Also if it is that one: the menu of all lists has closed, and the button may have been under it
+        changedAt = SystemClock.uptimeMillis()
+        val itsCheckIns = checkInsOfEach[list]
+        if (list != openList && itsCheckIns != null && aPickerCanOpen()) {
+            listToOpen = null
+            // From its top, wherever it was
+            showList(list, itsCheckIns.fromItsTop())
+        }
+    }
+
+    private fun showList(list: Long, itsCheckIns: CheckInList) {
+        if (list != openList) {
+            openList = list
+            // For the next time
+            preferences.openList = list
+            pick(CheckInTime.NOW)
+            customTime?.let(::close)
+            otherDay?.let(::close)
+            // Only if its list is gone
+            daySheet?.let { daySheetActions.close() }
+        }
+        dailyTarget = preferences.targetOf(list)
+        checkIns = itsCheckIns
     }
 
     // Opens the sheet of [day], whatever the day is like. One thing at a time: the tap may have been on its
@@ -693,10 +788,11 @@ class MyTimeMainActivity : ComponentActivity() {
     // has picked something else since. The time picker can be open by now, on this pick, and must
     // still find that it is used: so not with pick().
     private fun goBackToNow(saved: JustSaved) {
-        if (!saved.isPickDropped) {
-            saved.isPickDropped = true
+        if (backToNow.since != saved) {
+            backToNow.since = saved
             changedAt = SystemClock.uptimeMillis()
-            if (checkInTime == saved.pick) {
+            // The same time may be picked in another list
+            if (saved.list == openList && checkInTime == saved.pick) {
                 checkInTime = CheckInTime.NOW
                 buttonChangedAt = changedAt
             }
@@ -728,17 +824,20 @@ class MyTimeMainActivity : ComponentActivity() {
         // gets here.
         val sinceItChanged = SystemClock.uptimeMillis() - (buttonChangedAt ?: Long.MIN_VALUE / 2)
         if (byTouch || sinceItChanged >= NOT_A_SECOND_CLICK_MILLIS) {
-            save(next.moment, next.pick, next.day, next.withThese)
+            save(next, next.day, next.withThese)
         }
     }
 
     /**
-     * Saves a check-in at [moment], or none if that minute has one.
+     * Saves the check-in that the button names with [next], in the list that it names, or none if that minute has one.
      *
      * @param day the day to save it for, or null for the one that follows from its time
      * @param withThese the rows that count for that day
      */
-    private fun save(moment: ZonedDateTime, picked: CheckInTime, day: LocalDate?, withThese: List<Long>) {
+    private fun save(next: NextCheckIn, day: LocalDate?, withThese: List<Long>) {
+        val moment = next.moment
+        val picked = next.pick
+        val list = next.list ?: return
         // Prevent rapid button clicks. The button only shows it at the next frame, and a
         // second tap may come before that.
         if (!checkInEnabled) {
@@ -762,10 +861,10 @@ class MyTimeMainActivity : ComponentActivity() {
         saveScope.launch {
             saved.complete(
                 try {
-                    val new = provider.saveNew(moment, now, day, withThese)
+                    val new = provider.saveNew(list, moment, now, day, withThese)
                     custom?.let { usedPicks.saveEnds(it, isSaved = new != null) }
                     // Not one that had the minute already: what is picked stays, to be put right
-                    new?.let { lastSaved.offer(JustSaved(ListedCheckIn(it.checkIn.id, moment, day), picked, it.gotADay)) }
+                    new?.let { lastSaved.offer(JustSaved(ListedCheckIn(it.checkIn.id, moment, day), picked, it.gotADay, list)) }
                     new != null
                 } catch (e: SQLiteException) {
                     // A full disk, say. Nothing was saved, and the user must hear of it: also
@@ -794,7 +893,10 @@ class MyTimeMainActivity : ComponentActivity() {
             }
             // One of an earlier day is not at the top, where a new check-in shows
             val itsDay = day ?: moment.toLocalDate()
-            updateCheckInList(showing = itsDay.takeIf { it.isBefore(LocalDate.now().minusDays(1)) }, isBehind = true)
+            updateCheckInList(
+                showing = itsDay.takeIf { it.isBefore(LocalDate.now().minusDays(1)) && list == openList },
+                isBehind = true,
+            )
             isSaving = false
             updateCheckInEnabled()
         }
@@ -873,9 +975,23 @@ class MyTimeMainActivity : ComponentActivity() {
                 transferOutcomes.seen(it)
             }
             if (!isFinishing) {
-                val list = CheckInList(read, keepsItsPlace = keepPlace, showing = showing)
+                // The one that is open stays for as long as it is there. Two copies of this screen can be side by side,
+                // each with its own.
+                val wanted = listToOpen.takeIf { daySheet == null } ?: openList
+                listToOpen = null
+                val open = preferences.openListOf(read.map { it.list }, wanted)
+                val ofEach = read.associate {
+                    it.list.id to if (it.list.id == openList) {
+                        CheckInList(it.days, keepsItsPlace = keepPlace, showing = showing, list = it.list.id)
+                    } else {
+                        CheckInList(it.days, list = it.list.id)
+                    }
+                }
+                val list = ofEach.getValue(open.id)
                 // Together: nothing that the list has is still to be saved
-                checkIns = list
+                lists = read.map { it.list }
+                checkInsOfEach = ofEach
+                showList(open.id, list)
                 daySheet = daySheet?.upToDateWith(list)
                 changesHaveEnded()
                 if (phoneHasMoved) {

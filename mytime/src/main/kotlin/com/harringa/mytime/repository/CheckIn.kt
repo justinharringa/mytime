@@ -13,8 +13,14 @@ import java.time.ZoneId
  * every zone that another one does, and what is saved must stay as it was.
  * @param day the day that it counts for, or null if that follows from its time and its zone: see
  * `byDay`. A shift through midnight has it on each of its times.
+ * @param list the name of the list that it is in, as a file has it, or null for the one that is open when the file is read
  */
-data class CheckIn @JvmOverloads constructor(val moment: Instant, val zone: String?, val day: LocalDate? = null) {
+data class CheckIn @JvmOverloads constructor(
+    val moment: Instant,
+    val zone: String?,
+    val day: LocalDate? = null,
+    val list: String? = null,
+) {
 
     /** The [zone], or null if there is none or this phone does not know it. */
     fun knownZone(): ZoneId? = zone?.let(::zoneOrNull)

@@ -323,9 +323,10 @@ public class CheckInDaysTest {
 
     /** Waits for the days, as a screen's coroutine does. In the order they were loaded in. */
     private Map<LocalDate, List<ListedCheckIn>> load(ZoneId zone) throws InterruptedException {
-        final Map<LocalDate, ? extends List<ListedCheckIn>> loaded = BuildersKt.runBlocking(
+        final List<DaysOfAList> loaded = BuildersKt.runBlocking(
                 EmptyCoroutineContext.INSTANCE, (scope, continuation) -> days.load(zone, continuation));
-        return new LinkedHashMap<>(loaded);
+        assertEquals(1, loaded.size());
+        return new LinkedHashMap<>(loaded.get(0).getDays());
     }
 
     private static void join(Job job) throws InterruptedException {

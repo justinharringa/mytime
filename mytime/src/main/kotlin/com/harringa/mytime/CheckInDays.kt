@@ -5,6 +5,7 @@ import android.util.Log
 import com.harringa.mytime.math.TimeCalculator
 import com.harringa.mytime.repository.CheckIn
 import com.harringa.mytime.repository.CheckInContentProvider
+import com.harringa.mytime.repository.TimeList
 import com.harringa.mytime.transfer.TransferOutcome
 import com.harringa.mytime.transfer.TransferOutcomes
 import com.harringa.mytime.view.ListedCheckIn
@@ -64,21 +65,29 @@ class CheckInDays(
     }
 
     /**
-     * Every day that has a check-in, as [byDay] has them. Each check-in is on the clock where it was
-     * made, or on that of [zone] if that is not known.
+     * Every list, in their order, and of each every day that has a check-in, as [byDay] has them. Each check-in is
+     * on the clock where it was made, or on that of [zone] if that is not known.
      */
-    suspend fun load(zone: ZoneId = ZoneId.systemDefault()): Map<LocalDate, List<ListedCheckIn>> =
+    suspend fun load(zone: ZoneId = ZoneId.systemDefault()): List<DaysOfAList> =
         withContext(databaseDispatcher) {
             // Many check-ins, and few zones
             val zones = HashMap<String, ZoneId>()
-            checkIns.getAllSaved()
-                .map { saved ->
-                    val madeIn = saved.zone?.let { id -> zones.getOrPut(id) { CheckIn.zoneOrNull(id) ?: zone } } ?: zone
-                    ListedCheckIn(saved.id, saved.moment.atZone(madeIn), saved.day)
-                }
-                .byDay()
+            // By their lists before anything else: no day is worked out from those of two
+            val ofEach = checkIns.getAllSaved().groupBy { it.list }
+            checkIns.getLists().map { list ->
+                val days = ofEach[list.id].orEmpty()
+                    .map { saved ->
+                        val madeIn = saved.zone?.let { id -> zones.getOrPut(id) { CheckIn.zoneOrNull(id) ?: zone } } ?: zone
+                        ListedCheckIn(saved.id, saved.moment.atZone(madeIn), saved.day)
+                    }
+                    .byDay()
+                DaysOfAList(list, days)
+            }
         }
 }
+
+/** @param days every day of [list] that has a check-in, with those */
+class DaysOfAList(val list: TimeList, val days: Map<LocalDate, List<ListedCheckIn>>)
 
 /**
  * The total of [day], the check-ins of one day earliest first, as [TimeCalculator.totalTime]

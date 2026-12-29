@@ -13,6 +13,7 @@ import androidx.core.view.accessibility.AccessibilityNodeInfoCompat;
 import androidx.test.core.app.ActivityScenario;
 import androidx.test.core.app.ApplicationProvider;
 
+import com.harringa.mytime.repository.TimeList;
 import com.harringa.mytime.testing.Node;
 import com.harringa.mytime.testing.Screen;
 import com.harringa.mytime.ui.TestTags;
@@ -54,6 +55,7 @@ public class HelpActivityTest {
                             "Checking in and out",
                             "Another time",
                             "Changing a day",
+                            "Separate lists",
                             "A backup, or a new phone"),
                     headings);
         }
@@ -77,7 +79,8 @@ public class HelpActivityTest {
                     R.string.checkOutInsteadButton,
                     R.string.missingCheckInText, R.string.addATimeButton, R.string.addABreakButton,
                     R.string.saveButton, R.string.exportTitle,
-                    R.string.importTitle, R.string.totalsTitle, R.string.settingsTitle, R.string.leftHandedTitle}) {
+                    R.string.importTitle, R.string.totalsTitle, R.string.settingsTitle, R.string.leftHandedTitle,
+                    R.string.newListTitle, R.string.editListTitle}) {
                 final String text = resources.getString(label);
                 assertTrue(text + " in " + help, help.toString().contains(text));
             }
@@ -87,10 +90,19 @@ public class HelpActivityTest {
     // Not the 8 hours that it is at first
     @Test
     public void saysWhatTheDailyTargetIsNow() {
-        new Preferences(application).setDailyTarget(Duration.ofMinutes(7 * 60 + 30));
+        new Preferences(application).setTarget(TimeList.FIRST, Duration.ofMinutes(7 * 60 + 30));
         try (ActivityScenario<HelpActivity> scenario = ActivityScenario.launch(HelpActivity.class)) {
             assertTrue(screen.allTagged(TestTags.HELP_PARAGRAPH).get(1).text()
                     .contains("The target is 7 hours 30 minutes."));
+        }
+    }
+
+    @Test
+    public void saysThatTheOpenListHasNoTarget() {
+        // The first one has
+        new Preferences(application).setOpenList(2);
+        try (ActivityScenario<HelpActivity> scenario = ActivityScenario.launch(HelpActivity.class)) {
+            assertTrue(screen.allTagged(TestTags.HELP_PARAGRAPH).get(1).text().contains("There is none at the moment."));
         }
     }
 

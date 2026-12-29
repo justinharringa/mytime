@@ -113,6 +113,10 @@ class Screen : TestRule {
     /** Every text there is, on every screen and in every menu and message that is open. */
     fun texts(): List<Node> = all(isText)
 
+    /** Whether one of them is [text]. Looks once, for a test that waits for one while others go. */
+    fun shows(text: String): Boolean = compose.onAllNodes(hasText(text) and HasAPlace, useUnmergedTree = true)
+        .fetchSemanticsNodes(atLeastOneRootRequired = false).isNotEmpty()
+
     /** The button that saves a check-in, whichever of its words is on it. */
     fun checkInButton(): Node = tagged(TestTags.CHECK_IN_BUTTON)
 
@@ -227,8 +231,11 @@ class Screen : TestRule {
     /** Opens the main screen's menu and returns its items, first to last. */
     fun openMenu(): List<Node> {
         icon(MORE_OPTIONS).click()
-        return all(isMenuItem)
+        return menuItems()
     }
+
+    /** The items of the menu that is open, first to last. */
+    fun menuItems(): List<Node> = all(isMenuItem)
 
     /** Opens the main screen's menu and taps the item called [title]. */
     fun chooseFromMenu(title: String) {

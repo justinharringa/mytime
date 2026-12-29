@@ -29,6 +29,7 @@ private val A_DAY: Duration = Duration.ofHours(24)
  * @param day the day that it is to be saved for, or null if that follows from its time
  * @param withThese the rows before it that count for that day
  * @param other what this could be instead, to ask the user, or null
+ * @param list the list that it goes into, or null while that has not been read
  */
 class NextCheckIn private constructor(
     val pick: CheckInTime,
@@ -41,6 +42,7 @@ class NextCheckIn private constructor(
     val day: LocalDate?,
     val withThese: List<Long>,
     val other: Other?,
+    val list: Long?,
 ) {
 
     enum class Action {
@@ -176,7 +178,7 @@ class NextCheckIn private constructor(
             if (checkIns == null) {
                 return NextCheckIn(
                     pick, moment, action = null, freeFrom = null, saved = null, changed = null, line = null, day = null,
-                    withThese = emptyList(), other = null,
+                    withThese = emptyList(), other = null, list = null,
                 )
             }
             val minute = now.truncatedTo(ChronoUnit.MINUTES)
@@ -205,6 +207,7 @@ class NextCheckIn private constructor(
                 with.toSave,
                 with.withThese,
                 other = if (isTaken) null else checkIns.other(moment, with, minute),
+                checkIns.list,
             )
         }
 

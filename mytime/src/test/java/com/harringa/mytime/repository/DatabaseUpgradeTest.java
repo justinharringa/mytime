@@ -35,6 +35,8 @@ import java.nio.file.Files;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -123,7 +125,7 @@ public class DatabaseUpgradeTest {
         assertEquals(73, provider.getAllSaved().size());
     }
 
-    // What is not known of the old ones stays empty, and #116 is to use the list
+    // What is not known of the old ones stays empty, and all are in the first list
     @Test
     public void theNewColumnsSayNothingOfTheOldOnes() {
         open().getAllSaved();
@@ -202,22 +204,46 @@ public class DatabaseUpgradeTest {
         assertEquals(75, open().getAllSaved().size());
     }
 
-    // As the version before this one has left it: it has the same table, and no day in it
+    // myTime-1.6.0.db was made by the code of the v1.6.0 tag. It has check-ins with and without a time zone, a flight, a shift
+    // through midnight, two at one moment, a day that is missing a time, and rows that were deleted.
     @Test
-    public void aDatabaseOfVersion2OnlyGetsItsNumber() {
+    public void theDatabaseOfVersion160GetsOneListWithAllThereIs() throws IOException {
+        Files.write(database.toPath(), resource("myTime-1.6.0.db"));
+        assertEquals(2, versionOfTheFile());
+        final String table = tableOfTheFile();
+
         final CheckInContentProvider provider = open();
-        assertTrue(CheckIns.save(provider, LocalDate.now().atTime(9, 0)));
+
+        assertEquals(List.of(new TimeList(TimeList.FIRST, null)), provider.getLists());
+        final List<SavedCheckIn> after = new ArrayList<>(provider.getAllSaved());
+        after.sort(Comparator.comparing(SavedCheckIn::getId));
+        assertEquals(rowsOf("myTime-1.6.0.csv"), after);
+        assertEquals(26, provider.countIn(TimeList.FIRST));
+        restart();
+        assertEquals(DatabaseHelper.VERSION, versionOfTheFile());
+        // No check-in was touched
+        assertEquals(table, tableOfTheFile());
+    }
+
+    // As the versions between have left it, with a shift through midnight in it
+    @Test
+    public void aDatabaseOfVersion3GetsTheLists() {
+        final CheckInContentProvider provider = open();
+        final LocalDate day = LocalDate.now().minusDays(1);
+        assertNotNull(provider.saveNew(TimeList.FIRST, day.plusDays(1).atTime(2, 0).atZone(ZoneId.systemDefault()), ZonedDateTime.now(), day));
         final List<SavedCheckIn> before = provider.getAllSaved();
         restart();
         final String table = tableOfTheFile();
         try (SQLiteDatabase opened = SQLiteDatabase.openDatabase(database.getPath(), null, SQLiteDatabase.OPEN_READWRITE)) {
-            opened.setVersion(2);
+            opened.execSQL("DROP TABLE TimeList");
+            opened.setVersion(3);
         }
 
         assertEquals(before, open().getAllSaved());
 
+        assertEquals(List.of(new TimeList(TimeList.FIRST, null)), open().getLists());
         restart();
-        assertEquals(3, versionOfTheFile());
+        assertEquals(4, versionOfTheFile());
         assertEquals(table, tableOfTheFile());
     }
 
@@ -260,10 +286,15 @@ public class DatabaseUpgradeTest {
     }
 
     private static List<SavedCheckIn> rowsOfVersion150() throws IOException {
+        return rowsOf("myTime-1.5.0.csv");
+    }
+
+    private static List<SavedCheckIn> rowsOf(String file) throws IOException {
         final List<SavedCheckIn> rows = new ArrayList<>();
-        for (String line : new String(resource("myTime-1.5.0.csv"), StandardCharsets.UTF_8).split("\n")) {
+        for (String line : new String(resource(file), StandardCharsets.UTF_8).split("\n")) {
             final String[] row = line.split(",");
-            rows.add(new SavedCheckIn(Long.parseLong(row[0]), Instant.ofEpochMilli(Long.parseLong(row[1])), null));
+            rows.add(new SavedCheckIn(
+                    Long.parseLong(row[0]), Instant.ofEpochMilli(Long.parseLong(row[1])), row.length > 2 ? row[2] : null));
         }
         return rows;
     }
