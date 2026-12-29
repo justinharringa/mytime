@@ -27,9 +27,6 @@ class JustSaved @JvmOverloads constructor(
     val list: Long = TimeList.FIRST,
 ) {
 
-    /** Whether the screen has gone back to now since, which it does once for each. */
-    var isPickDropped = false
-
     /**
      * What to pick when it is undone at [now], for the user to put it right: what they had picked, or
      * the moment that it was, where that is another one by now. "Now" goes on with the clock, and a time

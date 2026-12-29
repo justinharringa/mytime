@@ -263,9 +263,8 @@ object CheckInCsv {
                     CsvProblem.NotACheckIn(line.number, text, withZone = format == Format.V2, withDay = !values?.getOrNull(2).isNullOrEmpty())
                 }
             if (checkIn.list == null && !values.getOrNull(3).isNullOrEmpty()) {
-                // In the middle of a letter that takes several bytes
-                val isHalfAName = line.isCut && values.getOrNull(3)?.last() == TimeList.DAMAGED
-                return if (isHalfAName) CsvProblem.CutShort(lineBefore) else CsvProblem.NotAListName(line.number)
+                // With the rest of it, this may have been a name
+                return if (line.isCut) CsvProblem.CutShort(lineBefore) else CsvProblem.NotAListName(line.number)
             }
             if (checkIns.size == MAX_CHECK_INS) {
                 return CsvProblem.TooManyCheckIns

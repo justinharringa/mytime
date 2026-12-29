@@ -14,6 +14,7 @@ import static org.robolectric.Shadows.shadowOf;
 import android.app.Application;
 import android.content.Intent;
 import android.os.SystemClock;
+import android.view.View;
 import androidx.lifecycle.Lifecycle;
 import androidx.test.core.app.ActivityScenario;
 import androidx.test.core.app.ApplicationProvider;
@@ -22,6 +23,7 @@ import com.harringa.mytime.repository.SavedCheckIn;
 import com.harringa.mytime.repository.TimeList;
 import com.harringa.mytime.testing.Databases;
 import com.harringa.mytime.testing.Message;
+import com.harringa.mytime.testing.Node;
 import com.harringa.mytime.testing.ResetCheckInContentProviderRule;
 import com.harringa.mytime.testing.Screen;
 import com.harringa.mytime.testing.TimePickerDialog;
@@ -31,6 +33,8 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.stream.Collectors;
 import org.junit.Before;
 import org.junit.Rule;
 import org.junit.Test;
@@ -303,7 +307,7 @@ public class ListActivityTest {
 
     // The number has become another at the first tap, under the finger
     @Test
-    public void aDoubleTapDoesNotDeleteMoreThanTheUserWasTold() {
+    public void aDoubleTapDoesNotDeleteMoreThanTheUserWasTold() throws Exception {
         final long guitar = provider.addList("Guitar", "Work");
         save(guitar, 18, 19);
         try (ActivityScenario<ListActivity> scenario = launch(guitar)) {
@@ -318,9 +322,66 @@ public class ListActivityTest {
             // Nor does a second Enter
             question.button("Delete 3 check-ins").accessibilityClick();
             screen.settle();
-            waitUntil("nothing", () -> true);
+            final AtomicBoolean isDone = new AtomicBoolean();
+            Databases.nextOnTheDatabaseThread(() -> isDone.set(true));
+            waitUntil("whatever they asked for", isDone::get);
             assertEquals(2, provider.getLists().size());
             assertTrue(question.isShowing());
+        }
+    }
+
+    // From another copy of the main screen. There is nothing left to save or to delete here.
+    @Test
+    public void aListThatIsGoneByThenClosesTheScreen() {
+        long guitar = provider.addList("Guitar", "Work");
+        try (ActivityScenario<ListActivity> scenario = launch(guitar)) {
+            screen.tagged(TestTags.LIST_NAME).type("Violin");
+            assertTrue(provider.deleteList(guitar, 0));
+            save();
+            waitUntilClosed(scenario);
+        }
+        assertEquals(List.of("Work"), provider.getLists().stream().map(TimeList::getName).collect(Collectors.toList()));
+
+        guitar = provider.addList("Guitar", null);
+        save(guitar, 18, 19);
+        try (ActivityScenario<ListActivity> scenario = launch(guitar)) {
+            final Message question = askToDelete();
+            assertTrue(provider.deleteList(guitar, 2));
+            letADoubleTapPass();
+            question.button("Delete 2 check-ins").click();
+            waitUntilClosed(scenario);
+        }
+        assertEquals(1, provider.getLists().size());
+    }
+
+    @Test
+    public void theOnlyListLeftIsNotDeletedAndThatIsSaid() {
+        final long guitar = provider.addList("Guitar", "Work");
+        save(guitar, 18, 19);
+        try (ActivityScenario<ListActivity> scenario = launch(guitar)) {
+            final Message question = askToDelete();
+            assertTrue(provider.deleteList(WORK, 0));
+            letADoubleTapPass();
+            question.button("Delete 2 check-ins").click();
+            waitUntil("the message", () -> shows("The list could not be deleted. It is as it was."));
+            assertEquals(2, provider.countIn(guitar));
+        }
+    }
+
+    // It hears of a change only from what was there before
+    @Test
+    public void talkBackIsToldWhyAListIsNotSaved() {
+        provider.addList("Guitar", "Work");
+        try (ActivityScenario<ListActivity> scenario = launch(null)) {
+            screen.tagged(TestTags.LIST_NAME).type("Guitar");
+            final Node problem = screen.tagged(TestTags.LIST_PROBLEM);
+            assertEquals("", problem.text());
+            assertEquals(View.ACCESSIBILITY_LIVE_REGION_POLITE, problem.forTalkBack().getLiveRegion());
+            save();
+            waitUntil("the message", () -> shows("Another list has this name"));
+            final Node now = screen.tagged(TestTags.LIST_PROBLEM);
+            assertEquals("Another list has this name", now.text());
+            assertEquals(problem.id(), now.id());
         }
     }
 

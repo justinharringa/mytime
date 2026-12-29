@@ -164,6 +164,9 @@ class ListActivity : ComponentActivity() {
             if (provider.renameList(list, name)) {
                 preferences.setTarget(list, target)
                 Result.Done
+            } else if (provider.getLists().none { it.id == list }) {
+                // Deleted since, from another copy of the main screen
+                Result.Done
             } else {
                 Result.Failed(ListProblem.NAME_TAKEN)
             }
@@ -180,6 +183,11 @@ class ListActivity : ComponentActivity() {
                 preferences.openList = lists.filter { it.id != list }[maxOf(0, at - 1)].id
                 preferences.forget(list)
                 Result.Done
+            } else if (lists.none { it.id == list }) {
+                Result.Done
+            } else if (lists.size == 1) {
+                // The others are gone since, and one there always is
+                Result.Failed(ListProblem.NOT_DELETED)
             } else {
                 // An import has ended since the user was told how many
                 Result.ToDelete(provider.countIn(list))

@@ -410,8 +410,11 @@ fun MainScreen(
     Scaffold(
         topBar = {
             val height = with(LocalDensity.current) { LocalWindowInfo.current.containerSize.height.toDp() }
+            val bars = with(LocalDensity.current) {
+                ScaffoldDefaults.contentWindowInsets.run { getTop(this@with) + getBottom(this@with) }.toDp()
+            }
             // Every row is one that the days lose there, and the week is in the menu as well
-            val isLow = height < LowScreen * LocalDensity.current.fontScale
+            val isLow = height < maxOf(LowScreen * LocalDensity.current.fontScale, LowWithTabs + bars)
             Column {
                 TopAppBar(
                     title = {
@@ -722,6 +725,10 @@ private fun ZoneHeading(zone: String, modifier: Modifier, maxLines: Int = Int.MA
 }
 
 private val HeadingPadding = PaddingValues(top = 12.dp, bottom = 4.dp)
+
+// Between the bars of the system. What the top bar, the tabs and the bar with the button take of it, of which the last
+// hardly grows with the text, and one day.
+private val LowWithTabs = 430.dp
 
 /** The heading that stays at the top of the list while days under it are there, [offset] from there. */
 private data class HeadingOnTop(val zone: String, val offset: Int)

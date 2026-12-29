@@ -186,15 +186,18 @@ fun ListScreen(
                     side.then(firstField.modifier).testTag(TestTags.FIRST_LIST_NAME),
                 )
             }
-            Spacer(Modifier.height(24.dp))
-            if (problem != null) {
-                Text(
-                    stringResource(problem.text, TimeList.MOST),
-                    side.padding(bottom = 12.dp).semantics { liveRegion = LiveRegionMode.Polite },
-                    color = MaterialTheme.colorScheme.error,
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-            }
+            Spacer(Modifier.height(12.dp))
+            // There without a problem too, with next to no room: TalkBack hears of a change only from what was there before it
+            Text(
+                problem?.let { stringResource(it.text, TimeList.MOST) }.orEmpty(),
+                side.fillMaxWidth()
+                    .then(if (problem == null) Modifier.height(1.dp) else Modifier)
+                    .testTag(TestTags.LIST_PROBLEM)
+                    .semantics { liveRegion = LiveRegionMode.Polite },
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            Spacer(Modifier.height(12.dp))
             Button(
                 onClick = {
                     isAsked = true

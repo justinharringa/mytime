@@ -489,6 +489,55 @@ public class MyTimeMainActivityListsTest {
         }
     }
 
+    // Half of a split screen, where the bar with the button takes most of it: the tabs are not under that, and days show
+    @Test
+    @Config(sdk = 36, qualifiers = "w320dp-h350dp-port-mdpi")
+    public void inHalfOfASplitScreenTheTabsAndADayAreInView() {
+        provider.addList("Guitar", "Work");
+        save(WORK, 1, "09:00", "17:30");
+        try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
+            final int bar = screen.tagged(TestTags.CHECK_IN_BAR).top();
+            assertTrue(tab("Work").bottom() <= bar);
+            final Node date = screen.allTagged(TestTags.DAY_DATE).get(0);
+            assertTrue(date.bottom() > date.top());
+            assertTrue(date.bottom() <= bar);
+        }
+    }
+
+    // As of the app opened from Google Play and then from its icon: the one behind has a pick of its own
+    @Test
+    @Config(sdk = 36)
+    public void aSecondCopyOfTheScreenGoesBackToNowByItself() {
+        save(WORK, 2, "09:00", "17:30");
+        try (ActivityScenario<MyTimeMainActivity> behind = launch()) {
+            behind.moveToState(Lifecycle.State.CREATED);
+            try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
+                pickDay(screen, today.minusDays(1));
+                pickTimeOfTheDay();
+                assertTrue(screen.checkInWhen().endsWith(", 9:00 AM"));
+                screen.checkInButton().click();
+                waitUntil("the check-in", () -> of(WORK).size() == 3);
+                waitUntil("the button", () -> screen.checkInWhen().equals("Today, 5:22 PM"));
+                assertNotNull(screen.saidOfTheCheckIn());
+            }
+        }
+    }
+
+    // The offer to undo a check-in is still there, but this screen has not just changed under anyone's finger
+    @Test
+    @Config(sdk = 36)
+    public void aNewCopyOfTheScreenTakesATapAtOnce() {
+        provider.addList("Guitar", "Work");
+        try (ActivityScenario<MyTimeMainActivity> behind = launch()) {
+            checkInAndWait();
+            behind.moveToState(Lifecycle.State.CREATED);
+            try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
+                tab("Guitar").click();
+                assertTrue(tab("Guitar").isSelected());
+            }
+        }
+    }
+
     // A long name leaves the day and the time on the button
     @Test
     public void aLongNameIsShortenedOnTheButton() {

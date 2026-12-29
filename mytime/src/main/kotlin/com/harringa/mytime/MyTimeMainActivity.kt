@@ -15,12 +15,14 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.ViewModel
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.harringa.mytime.repository.CheckInContentProvider
@@ -121,6 +123,16 @@ private class OpenImportDocument : ActivityResultContracts.OpenDocument() {
 }
 
 class MyTimeMainActivity : ComponentActivity() {
+
+    /**
+     * The check-in since which the next one is for now again. Of this screen alone, also after a rotation: there can be a
+     * second copy of it, behind it, with a pick of its own.
+     */
+    internal class BackToNow : ViewModel() {
+        var since: JustSaved? = null
+    }
+
+    private val backToNow by viewModels<BackToNow>()
 
     private lateinit var checkInContentProvider: CheckInContentProvider
 
@@ -340,6 +352,10 @@ class MyTimeMainActivity : ComponentActivity() {
             }
         }
 
+        if (savedInstanceState == null) {
+            // From before this screen, which nothing has changed on yet
+            backToNow.since = lastSaved.justSaved.value
+        }
         // Also one of a save that an earlier activity began
         lifecycleScope.launch {
             lastSaved.justSaved.collect { saved ->
@@ -764,8 +780,8 @@ class MyTimeMainActivity : ComponentActivity() {
     // has picked something else since. The time picker can be open by now, on this pick, and must
     // still find that it is used: so not with pick().
     private fun goBackToNow(saved: JustSaved) {
-        if (!saved.isPickDropped) {
-            saved.isPickDropped = true
+        if (backToNow.since != saved) {
+            backToNow.since = saved
             changedAt = SystemClock.uptimeMillis()
             if (checkInTime == saved.pick) {
                 checkInTime = CheckInTime.NOW
