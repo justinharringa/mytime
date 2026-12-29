@@ -155,7 +155,7 @@ class CheckInList @JvmOverloads constructor(
         val counts = near.dayOfOneMore(moment)
         val itsDay = day ?: counts.day
         val others = near[itsDay].orEmpty()
-        // As the others of its day have it: all of them say which one that is, or none
+        // As the others of its day have it. One that is later, on that very date, can stay without: it counts for it.
         val toSave = itsDay.takeIf { day != null || it != date || others.any { other -> other.day != null } }
         val one = one(moment, toSave)
         val checkIns = (near.values.flatten() + one).byDay().getValue(itsDay)

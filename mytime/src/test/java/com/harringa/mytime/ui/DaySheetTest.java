@@ -618,6 +618,66 @@ public class DaySheetTest {
         assertRows("In 10:00", "Out 00:00 next was 23:50");
     }
 
+    // The picker opens in the afternoon, and the first try is 12 hours off
+    @Test
+    public void aSlipBetweenAmAndPmIsPutRightInTheSheet() {
+        save(DAY, "17:00");
+        add("20:00");
+        change("20:00", "08:00");
+        assertRows("In 08:00 new", "Out 17:00");
+
+        // Also with the same hours on the day after
+        for (boolean isEachDay : new boolean[] {false, true}) {
+            saved.clear();
+            sheet = new DaySheet(DAY);
+            save(DAY, "09:00", "17:00");
+            if (isEachDay) {
+                save(DAY.plusDays(1), "09:00", "17:00");
+            }
+            change("09:00", "21:00");
+            assertRows("In 17:00", "Out 21:00 was 09:00");
+            change("21:00", "09:00");
+            assertRows("In 09:00", "Out 17:00");
+        }
+
+        // It was saved so, and is put right in one go
+        saved.clear();
+        sheet = new DaySheet(DAY);
+        save(DAY, "17:00", "20:00");
+        change("20:00", "08:00");
+        assertRows("In 08:00 was 20:00", "Out 17:00");
+    }
+
+    @Test
+    public void aSlipBetweenAmAndPmIsPutRightInANightToo() {
+        for (int night = -1; night <= 1; night++) {
+            saveFor(DAY.plusDays(night), at(DAY.plusDays(night), "22:00"), at(DAY.plusDays(night + 1), "06:00"));
+        }
+        change("06:00", "18:00");
+        change("18:00", "06:00");
+        assertNull(sheet.getRefused());
+        assertRows("In 22:00", "Out 06:00 next");
+        assertTrue(sheet.getCanClose());
+    }
+
+    // On the date that the user has picked, whatever the time is set to after that
+    @Test
+    public void theDateThatIsPickedStays() {
+        save(DAY, "17:00");
+        add("08:00");
+        switchDate("08:00");
+        change("08:00", "08:10");
+        assertRows("In 17:00", "Out 08:10 next new");
+    }
+
+    @Test
+    public void theFirstTimeAfterMidnightCanMoveToBeforeIt() {
+        saveFor(DAY, at(DAY.plusDays(1), "00:05"), at(DAY.plusDays(1), "08:00"));
+        save(DAY.plusDays(1), "20:00", "23:00");
+        change("00:05", "23:50");
+        assertRows("In 23:50 was 00:05", "Out 08:00 next");
+    }
+
     @Test
     public void sevenToSevenIsTheSameInTheNightThatTheClocksGoBack() {
         final LocalDate night = LocalDate.of(2026, 10, 31);
