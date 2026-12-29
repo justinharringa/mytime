@@ -44,6 +44,7 @@ import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Collectors;
 import org.junit.Before;
 import org.junit.Rule;
@@ -307,7 +308,7 @@ public class MyTimeMainActivityListsTest {
 
     // The one behind reads the check-ins again as well when something is saved
     @Test
-    public void norIsItLostWhenTheOtherCopySaves() {
+    public void norIsItLostWhenTheOtherCopySaves() throws Exception {
         final long guitar = provider.addList("Guitar", "Work");
         save(WORK, 1, "09:00", "12:00");
         save(guitar, 1, "19:00");
@@ -318,8 +319,11 @@ public class MyTimeMainActivityListsTest {
             preferences.setOpenList(guitar);
             // As the other copy does it
             TransferOutcomes.of(application).add(new TransferOutcome.Imported(1, 0));
-            waitUntil("nothing", () -> true);
-            waitUntil("nothing", () -> true);
+            waitUntil("it to ask for the check-ins", () -> true);
+            final AtomicBoolean areRead = new AtomicBoolean();
+            Databases.nextOnTheDatabaseThread(() -> areRead.set(true));
+            waitUntil("the check-ins to be read", areRead::get);
+            waitUntil("them to be there", () -> true);
             scenario.moveToState(Lifecycle.State.RESUMED);
             screen.settle();
             assertTrue(sheet.isShowing());
