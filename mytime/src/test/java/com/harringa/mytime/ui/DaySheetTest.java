@@ -737,6 +737,22 @@ public class DaySheetTest {
         }
     }
 
+    // An early shift and a night one on the same day. The second ends at the minute that the first began.
+    @Test
+    public void theEndOfANightCanBeAtTheMinuteThatItsDayBegan() {
+        save(DAY, "07:00", "15:00", "23:00");
+        add("07:00");
+        assertNull(sheet.getRefused());
+        assertRows("In 07:00", "Out 15:00", "In 23:00", "Out 07:00 next new");
+
+        // Not with nothing to end
+        saved.clear();
+        sheet = new DaySheet(DAY);
+        save(DAY, "07:00", "15:00");
+        add("07:00");
+        assertRefused(Why.IS_SAVED, "07:00", "07:00");
+    }
+
     // 2:30 is not there on the Sunday that the clocks go forward, and is on the Monday that the shift ends on
     @Test
     public void aTimeThatTheSheetsDateSkipsIsThereOnTheNextOne() {
