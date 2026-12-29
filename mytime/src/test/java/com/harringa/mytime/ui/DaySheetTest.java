@@ -707,6 +707,39 @@ public class DaySheetTest {
         assertRows("In 18:00", "Out 23:20", "In 23:50 was 00:05");
     }
 
+    // The break was from half past twelve to one, in one of many nights, or in one that goes on
+    @Test
+    public void aBreakCanMoveOverMidnightOneEndAtATime() {
+        final LocalDate next = DAY.plusDays(1);
+        saveFor(DAY.minusDays(1), at(DAY.minusDays(1), "22:00"), at(DAY, "06:00"));
+        saveFor(DAY, at(DAY, "22:00"), at(DAY, "23:00"), at(DAY, "23:30"), at(next, "06:00"));
+        change("23:00", "00:30");
+        change("23:30", "01:00");
+        assertRows("In 22:00", "Out 00:30 next was 23:00", "In 01:00 next was 23:30", "Out 06:00 next");
+
+        saved.clear();
+        sheet = new DaySheet(DAY);
+        now = at(next, "02:00");
+        save(DAY, "18:00", "21:30", "22:00");
+        change("21:30", "00:30");
+        change("22:00", "01:00");
+        assertRows("In 18:00", "Out 00:30 next was 21:30", "In 01:00 next was 22:00");
+    }
+
+    // The next time that is added is not the one whose date they picked
+    @Test
+    public void aDateThatIsPickedIsForgottenOnceItIsSaved() {
+        save(DAY, "17:00");
+        add("08:00");
+        switchDate("08:00");
+        saveFor(DAY, at(DAY.plusDays(1), "08:00"));
+        sheet = sheet.with(sheet.getChanges().notYetIn(list()), null);
+        assertRows("In 17:00", "Out 08:00 next");
+        add("23:40");
+        change("23:40", "00:10");
+        assertRows("In 17:00", "Out 00:10 next new", "In 08:00 next");
+    }
+
     @Test
     public void theFirstTimeAfterMidnightCanMoveToBeforeIt() {
         saveFor(DAY, at(DAY.plusDays(1), "00:05"), at(DAY.plusDays(1), "08:00"));

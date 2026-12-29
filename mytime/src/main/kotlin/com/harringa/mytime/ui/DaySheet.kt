@@ -253,17 +253,17 @@ data class DaySheet(
             }
             val place = saved.placeAmongTheOthers()
             fun ZonedDateTime.isAsItWas() = placeAmongTheOthers().isOdd() == place.isOdd()
-            fun ZonedDateTime.isNear() =
-                Duration.between(saved, this).abs() <= A_FEW_HOURS && placeAmongTheOthers() == place
+            fun ZonedDateTime.isNear() = Duration.between(saved, this).abs() <= A_FEW_HOURS
             val length = Duration.between(others.last(), next)
             return when {
-                // From 11:55 PM to 12:05 AM, or back
+                // From 11:55 PM to 12:05 AM, or back. Also past another one, if that is the next they will change: both
+                // ends of a break, say.
                 next.isNear() && (wasNext || canBeNext && nextIsNearNow && !nextIsTaken) -> next
                 here.isNear() -> here
                 // If another day has begun by then, this is what they have said, and the line tells what comes of it
                 !canBeNext -> if (wasNext && here.isBefore(others.first()) && !(place == 0 && next.isAfter(others.first()))) next else here
                 // It can be yet to come, as on any day
-                !wasNext && (!nextIsNearNow || nextIsTaken || hereIsOfAnotherDay && !next.isAsItWas()) -> here
+                !wasNext && (!nextIsNearNow || nextIsTaken || hereIsOfAnotherDay && !next.isAsItWas() && !next.isBetweenTheOthers()) -> here
                 hereIsOfAnotherDay -> next
                 here.isBetweenTheOthers() -> here
                 next.isBetweenTheOthers() -> next

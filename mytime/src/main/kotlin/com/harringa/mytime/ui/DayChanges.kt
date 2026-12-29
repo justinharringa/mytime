@@ -130,7 +130,8 @@ class DayChanges private constructor(
             stillAdded,
             breaks.filter { (first, _) -> stillAdded.any { it.id == first } },
             outWhenSet,
-            onTheDate,
+            // The next one that is added gets the id of one that is saved now
+            onTheDate.filterTo(HashSet()) { id -> id in stillMoved || stillAdded.any { it.id == id } },
         )
     }
 
