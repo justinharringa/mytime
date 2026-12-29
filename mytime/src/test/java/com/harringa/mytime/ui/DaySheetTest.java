@@ -670,6 +670,43 @@ public class DaySheetTest {
         assertRows("In 17:00", "Out 08:10 next new");
     }
 
+    // Nobody has picked the date: it was a guess, while the shift was not too long for it
+    @Test
+    public void aSlipIsPutRightAlsoAfterAnotherChange() {
+        save(DAY, "13:45", "18:15");
+        change("18:15", "05:30");
+        change("13:45", "13:00");
+        change("05:30", "17:30");
+        assertRows("In 13:00 was 13:45", "Out 17:30 was 18:15");
+    }
+
+    // They came at five past, and are still at work, or have forgotten to check out
+    @Test
+    public void aTimeCanMoveABitOverMidnightInADayThatIsMissingOne() {
+        final LocalDate next = DAY.plusDays(1);
+        saveFor(DAY, at(DAY, "23:55"), at(next, "03:00"), at(next, "03:30"));
+        for (String time : List.of("23:55", "00:05")) {
+            final String to = time.equals("23:55") ? "00:05" : "23:55";
+            change(time, to);
+            assertRows(to.equals("23:55") ? "In 23:55" : "In 00:05 next was 23:55", "Out 03:00 next", "In 03:30 next");
+        }
+        delete("23:55");
+        add("00:10");
+        assertRows("23:55 deleted", "In 00:10 next new", "Out 03:00 next", "In 03:30 next");
+
+        // Back from a break
+        saved.clear();
+        sheet = new DaySheet(DAY);
+        saveFor(DAY, at(DAY, "18:00"), at(DAY, "23:20"), at(DAY, "23:50"));
+        change("23:50", "00:05");
+        assertRows("In 18:00", "Out 23:20", "In 00:05 next was 23:50");
+        saved.clear();
+        sheet = new DaySheet(DAY);
+        saveFor(DAY, at(DAY, "18:00"), at(DAY, "23:20"), at(next, "00:05"));
+        change("00:05", "23:50");
+        assertRows("In 18:00", "Out 23:20", "In 23:50 was 00:05");
+    }
+
     @Test
     public void theFirstTimeAfterMidnightCanMoveToBeforeIt() {
         saveFor(DAY, at(DAY.plusDays(1), "00:05"), at(DAY.plusDays(1), "08:00"));

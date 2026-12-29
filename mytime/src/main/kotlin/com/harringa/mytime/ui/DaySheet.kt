@@ -31,6 +31,9 @@ private const val DAYS_NEAR = 3L
 // By how much someone puts the end of a long shift later
 private val A_BIT: Duration = Duration.ofHours(1)
 
+// By how much someone corrects a time over midnight. A slip between AM and PM is twice as much.
+private val A_FEW_HOURS: Duration = Duration.ofHours(6)
+
 // What the end of a break is before the user has set it
 private val A_BREAK: Duration = Duration.ofMinutes(30)
 
@@ -225,7 +228,8 @@ data class DaySheet(
         fun added(): ZonedDateTime = when {
             !canBeNext || !nextIsNearNow -> here
             // With nothing left on the day itself, it is the start that is missing. That can be after midnight too.
-            others.size.isOdd() && others.first().toLocalDate() != day -> if (next.isBefore(others.first())) next else here
+            others.first().toLocalDate() != day && next.isBefore(others.first()) -> next
+            others.first().toLocalDate() != day && others.size.isOdd() -> here
             // At the end of the night before. Two nights in a row can be a bit longer than half a day.
             hereIsOfAnotherDay ->
                 if (next.isBetweenTheOthers() || isBackAfterABreak || others.size.isOdd() && isCloser(time, by = A_BIT.negated())) next else here
@@ -249,8 +253,13 @@ data class DaySheet(
             }
             val place = saved.placeAmongTheOthers()
             fun ZonedDateTime.isAsItWas() = placeAmongTheOthers().isOdd() == place.isOdd()
+            fun ZonedDateTime.isNear() =
+                Duration.between(saved, this).abs() <= A_FEW_HOURS && placeAmongTheOthers() == place
             val length = Duration.between(others.last(), next)
             return when {
+                // From 11:55 PM to 12:05 AM, or back
+                next.isNear() && (wasNext || canBeNext && nextIsNearNow && !nextIsTaken) -> next
+                here.isNear() -> here
                 // If another day has begun by then, this is what they have said, and the line tells what comes of it
                 !canBeNext -> if (wasNext && here.isBefore(others.first()) && !(place == 0 && next.isAfter(others.first()))) next else here
                 // It can be yet to come, as on any day
@@ -276,7 +285,7 @@ data class DaySheet(
             val canBeEither = isOneOfTheTwo && canBeNext &&
                 (isOnTheNextDate || nextIsNearNow || next.toLocalDate() <= now.toLocalDate()) &&
                 !next.isBetweenTheOthers() && when {
-                    here.isBefore(others.first()) -> others.size.isOdd() || isBackAfterABreak
+                    here.isBefore(others.first()) -> others.size.isOdd() || isBackAfterABreak || next.isBefore(others.first())
                     // Not for one after the last: that is where the end of a day is
                     here.isBefore(others.last()) -> others.size.isOdd() && Duration.between(others.last(), next) <= LONGEST_SHIFT
                     else -> false
@@ -315,7 +324,7 @@ data class DaySheet(
         if (refused != null) {
             return copy(refused = refused)
         }
-        val moved = changes.moving(checkIn, moment)
+        val moved = changes.moving(checkIn, moment).stayingOnTheDate(id)
         return with(moved.setIn(checkIns.with(moved, day), id))
     }
 
@@ -387,17 +396,12 @@ data class DaySheet(
                 val time = shown.with(picking.picker.time)
                 // From what is saved, not from what it was set to since: that can have been a slip, as 8 PM for 8 AM
                 val isNew = changes.added.any { it.id == picking.id }
-                fun guess(time: ZonedDateTime) = when {
+                val moment = when {
+                    time == shown || changes.staysOnTheDate(picking.id) -> time
                     isNew -> NightTime(then, picking.id, time, now).added()
                     time.toLocalTime() == saved.moment.toLocalTime().truncatedTo(ChronoUnit.MINUTES) ->
                         saved.moment.truncatedTo(ChronoUnit.MINUTES)
                     else -> NightTime(then, picking.id, time, now).insteadOf(saved.moment)
-                }
-                val moment = when {
-                    time == shown -> shown
-                    // The user has said which date it is, and it stays on that
-                    guess(shown).toLocalDate() != shown.toLocalDate() -> time
-                    else -> guess(time)
                 }
                 when {
                     moment.isInTheMinuteOf(shown) -> closed
