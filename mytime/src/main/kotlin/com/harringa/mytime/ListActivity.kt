@@ -33,6 +33,8 @@ private const val TAG = "ListActivity"
 
 private const val EXTRA_LIST = "list"
 private const val STATE_TO_DELETE = "toDelete"
+private const val STATE_LIST_IDS = "listIds"
+private const val STATE_LIST_NAMES = "listNames"
 
 /** The screen for a new list, or to change or delete one (com.harringa.mytime.ui.ListScreen). */
 class ListActivity : ComponentActivity() {
@@ -43,8 +45,9 @@ class ListActivity : ComponentActivity() {
         val result = MutableStateFlow<Result?>(null)
         var problem by mutableStateOf<ListProblem?>(null)
 
-        // All there were as the screen opened, or null until they have been read. Not read again after a rotation: an
-        // import may have made another since, and what the user has typed for the first list is still to be saved.
+        // All there were as the screen opened, or null until they have been read. Not read again after a rotation, nor
+        // once Android has stopped the app: an import may have made or named one since, and what is typed for the first
+        // list is for the one that the user was asked about.
         var lists by mutableStateOf<List<TimeList>?>(null)
     }
 
@@ -71,6 +74,9 @@ class ListActivity : ComponentActivity() {
         outcome = ViewModelProvider(this)[Outcome::class.java]
         provider = CheckInContentProvider.getInstance(this)
         preferences = Preferences(this)
+        if (outcome.lists == null) {
+            outcome.lists = savedInstanceState?.savedLists()
+        }
         val id = intent.getLongExtra(EXTRA_LIST, NEW)
         // For TalkBack, which reads it as the screen opens
         setTitle(if (id == NEW) R.string.newListTitle else R.string.editListTitle)
@@ -149,6 +155,15 @@ class ListActivity : ComponentActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putInt(STATE_TO_DELETE, toDelete ?: -1)
+        outcome.lists?.let { lists ->
+            outState.putLongArray(STATE_LIST_IDS, LongArray(lists.size) { lists[it].id })
+            outState.putStringArray(STATE_LIST_NAMES, Array(lists.size) { lists[it].name })
+        }
+    }
+
+    private fun Bundle.savedLists(): List<TimeList>? {
+        val names = getStringArray(STATE_LIST_NAMES) ?: return null
+        return getLongArray(STATE_LIST_IDS)?.mapIndexed { at, id -> TimeList(id, names[at]) }
     }
 
     private fun create(name: String, target: Duration?, nameOfTheFirst: String?) {

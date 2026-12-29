@@ -199,6 +199,44 @@ public class ListActivityTest {
         assertEquals(List.of(new TimeList(guitar, "Practice"), new TimeList(3, "Guitar")), provider.getLists());
     }
 
+    // With all that it had in memory. The import has ended before that.
+    @Test
+    public void theNameIsForTheListThatTheUserWasAskedAboutThoughAndroidHasStoppedTheApp() {
+        try (ActivityScenario<ListActivity> scenario = launch(null)) {
+            assertEquals("Work", screen.tagged(TestTags.FIRST_LIST_NAME).typed());
+            screen.tagged(TestTags.LIST_NAME).type("Piano");
+            // As an import does with an empty list
+            assertTrue(provider.renameList(WORK, "Office"));
+            comeBackToAStoppedApp(scenario);
+            save();
+            waitUntilClosed(scenario);
+        }
+        assertEquals(List.of("Office", "Piano"), names());
+
+        assertTrue(provider.deleteList(2, 0));
+        try (ActivityScenario<ListActivity> scenario = launch(null)) {
+            assertEquals("Office", screen.tagged(TestTags.FIRST_LIST_NAME).typed());
+            screen.tagged(TestTags.FIRST_LIST_NAME).type("Job");
+            screen.tagged(TestTags.LIST_NAME).type("Guitar");
+            provider.addList("Reading");
+            comeBackToAStoppedApp(scenario);
+            save();
+            waitUntilClosed(scenario);
+        }
+        assertEquals(List.of("Job", "Reading", "Guitar"), names());
+    }
+
+    private void comeBackToAStoppedApp(ActivityScenario<ListActivity> scenario) {
+        scenario.onActivity(activity -> activity.getViewModelStore().clear());
+        scenario.recreate();
+        waitUntil("the form", () -> !screen.allTagged(TestTags.SAVE_LIST).isEmpty());
+        letADoubleTapPass();
+    }
+
+    private List<String> names() {
+        return provider.getLists().stream().map(TimeList::getName).collect(Collectors.toList());
+    }
+
     // It is shown once the user is back on the main screen
     @Test
     public void whatAnImportHasToSayGoesByTheNewNames() {
