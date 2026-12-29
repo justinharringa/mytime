@@ -35,9 +35,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -168,6 +167,8 @@ internal fun ReminderSetting(reminder: Reminder, target: Duration, onSwitch: (Bo
 /** @param isNews whether the user has just tapped the switch for it, and is to see why that stays off */
 @Composable
 private fun NotAllowed(isNews: Boolean, onClick: () -> Unit, modifier: Modifier) {
+    val title = stringResource(R.string.notificationsNotAllowed)
+    val explanation = stringResource(R.string.notificationsNotAllowedExplanation)
     val place = remember { BringIntoViewRequester() }
     LaunchedEffect(isNews) {
         if (isNews) {
@@ -179,8 +180,9 @@ private fun NotAllowed(isNews: Boolean, onClick: () -> Unit, modifier: Modifier)
             .fillMaxWidth()
             .bringIntoViewRequester(place)
             .clickable(role = Role.Button, onClick = onClick)
-            // TalkBack is on the switch, which stays off
-            .semantics { liveRegion = LiveRegionMode.Polite }
+            // TalkBack is on the switch, which stays off. It reads the title of what appears, but not a live region that was
+            // not there before.
+            .semantics { paneTitle = "$title. $explanation" }
             .testTag(TestTags.NOT_ALLOWED)
             .padding(horizontal = dimensionResource(R.dimen.activity_horizontal_margin), vertical = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(16.dp),
@@ -188,12 +190,12 @@ private fun NotAllowed(isNews: Boolean, onClick: () -> Unit, modifier: Modifier)
         Icon(painterResource(R.drawable.ic_warning), contentDescription = null, tint = MaterialTheme.colorScheme.error)
         Column {
             Text(
-                stringResource(R.string.notificationsNotAllowed),
+                title,
                 color = MaterialTheme.colorScheme.error,
                 style = MaterialTheme.typography.bodyLarge,
             )
             Text(
-                stringResource(R.string.notificationsNotAllowedExplanation),
+                explanation,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodyMedium,
             )

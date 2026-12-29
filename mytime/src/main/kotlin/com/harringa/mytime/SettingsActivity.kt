@@ -19,6 +19,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 private const val TAG = "SettingsActivity"
+private const val IS_THE_ONLY_LIST = "isTheOnlyList"
 
 /**
  * The Settings screen (com.harringa.mytime.ui.SettingsScreen). What is set is saved at once, and
@@ -39,6 +40,10 @@ class SettingsActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         preferences = Preferences(this)
+        if (savedInstanceState?.getBoolean(IS_THE_ONLY_LIST) == true) {
+            // At once, or the screen would be too short for a moment to be where the user has scrolled it to
+            reminder = preferences.reminderOf(listItIsFor(preferences))
+        }
         var leftHanded by mutableStateOf(preferences.leftHanded)
         setContent {
             MyTimeTheme {
@@ -83,7 +88,13 @@ class SettingsActivity : ComponentActivity() {
             } catch (e: SQLiteException) {
                 // The main screen says so. What can be set here is not in the database.
                 Log.e(TAG, "Could not read the lists", e.withoutMessages())
+                reminder = preferences.reminderOf(list?.id ?: listItIsFor(preferences))
             }
         }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean(IS_THE_ONLY_LIST, reminder != null && !isOneOfSeveral)
     }
 }

@@ -161,6 +161,9 @@ public class ReminderSettingTest {
             assertFalse(preferences.reminderOf(WORK).isOn());
             assertTrue(screen.shows(NOT_ALLOWED));
             assertTrue(screen.tagged(TestTags.NOT_ALLOWED).isReadAsOne());
+            // TalkBack is on the switch, and reads this out as it appears
+            assertEquals(NOT_ALLOWED + ". Android does not let My Time show any, so no reminder comes. Tap here to allow them.",
+                    String.valueOf(screen.tagged(TestTags.NOT_ALLOWED).forTalkBack().getPaneTitle()));
 
             // Also once the phone is turned
             scenario.recreate();
@@ -380,6 +383,49 @@ public class ReminderSettingTest {
             assertEquals(List.of(), screen.allTagged(TestTags.REMINDER));
         } finally {
             release.countDown();
+        }
+    }
+
+    // With one list left it comes where Left-handed was, under the finger
+    @Test
+    @Config(sdk = 36)
+    public void aTapAsItAppearsDoesNotSwitchItOn() throws Exception {
+        final long guitar = provider.addList("Guitar", "Work");
+        try (ActivityScenario<SettingsActivity> scenario = settings()) {
+            waitUntil("the lists", () -> screen.shows("Each list has its own, or none, and its own reminder."));
+            scenario.moveToState(Lifecycle.State.CREATED);
+            assertTrue(provider.deleteList(guitar, 0));
+            final CountDownLatch release = Databases.occupyTheDatabaseThread();
+            try {
+                scenario.moveToState(Lifecycle.State.RESUMED);
+                readTheScreen();
+            } finally {
+                release.countDown();
+            }
+            waitUntil("the reminder", () -> !screen.allTagged(TestTags.REMINDER).isEmpty());
+            screen.tagged(TestTags.REMINDER).click();
+            assertNull(question(scenario));
+            readTheScreen();
+            tap(TestTags.REMINDER);
+            assertNotNull(question(scenario));
+        }
+    }
+
+    @Test
+    @Config(sdk = 36, qualifiers = PickerScreens.SMALL)
+    public void aRotationLeavesTheScreenWhereItWas() {
+        allow(true);
+        preferences.setReminder(WORK, new Reminder(true, Duration.ofMinutes(15)));
+        RuntimeEnvironment.setFontScale(2);
+        try (ActivityScenario<SettingsActivity> scenario = settings()) {
+            screen.tagged(TestTags.LEFT_HANDED).scrollIntoView();
+            readTheScreen();
+            final int scrolled = screen.tagged(TestTags.SETTINGS_CONTENT).scrolledBy();
+            assertTrue(scrolled > 0);
+            scenario.recreate();
+            phone.letTheAppFinish();
+            readTheScreen();
+            assertEquals(scrolled, screen.tagged(TestTags.SETTINGS_CONTENT).scrolledBy());
         }
     }
 

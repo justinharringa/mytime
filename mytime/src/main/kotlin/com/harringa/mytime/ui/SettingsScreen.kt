@@ -77,9 +77,10 @@ fun SettingsScreen(
         settingTheReminder = false
         inViewSince = SystemClock.uptimeMillis()
     }
-    // The reminder comes a moment after the rest, and moves what is under it
+    // The reminder comes a moment after the rest, or when only one list is left, and moves what is under it
+    val hasTheReminder = list == null && dailyTarget != null && reminder != null
     var inPlaceSince by remember { mutableLongStateOf(SystemClock.uptimeMillis()) }
-    LaunchedEffect(reminder == null) { inPlaceSince = SystemClock.uptimeMillis() }
+    LaunchedEffect(hasTheReminder) { inPlaceSince = SystemClock.uptimeMillis() }
     TextScreen(
         title = stringResource(R.string.settingsTitle),
         onUp = onUp,
@@ -101,7 +102,7 @@ fun SettingsScreen(
                 modifier = Modifier.testTag(TestTags.DAILY_TARGET),
             )
             Column(Modifier.ignoringTouchesThatBeginWhile { it - inPlaceSince < ViewConfiguration.getDoubleTapTimeout() }) {
-                if (list == null && dailyTarget != null && reminder != null) {
+                if (hasTheReminder) {
                     ReminderSetting(
                         reminder,
                         dailyTarget,
