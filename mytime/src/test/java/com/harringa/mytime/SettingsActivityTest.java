@@ -304,6 +304,8 @@ public class SettingsActivityTest {
         try (ActivityScenario<SettingsActivity> scenario = ActivityScenario.launch(SettingsActivity.class)) {
             setting().press("Tab");
             setting().press("Tab");
+            assertTrue(screen.tagged(TestTags.REMINDER).hasFocus());
+            setting().press("Tab");
             assertTrue(leftHanded().hasFocus());
             leftHanded().press("Enter");
             assertTrue(new Preferences(application).getLeftHanded());

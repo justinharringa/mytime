@@ -401,8 +401,30 @@
     <!-- Its value while there is more than one list: the name of the one that is open, and its target or noTarget -->
     <string name="targetOfList">%1$s: %2$s</string>
     <string name="noTarget">None</string>
-    <string name="targetOfListExplanation">Each list has its own, or none.</string>
+    <string name="targetOfListExplanation">Each list has its own, or none, and its own reminder.</string>
     <string name="dailyTargetExplanation">A day\'s total is green with a check mark once it gets there. A day that has ended below it is red.</string>
+    <!-- A switch under the daily target, off at first, here and where a list is changed. Also what Android's settings call
+         this kind of notification. -->
+    <string name="reminderTitle">Reminder before the target</string>
+    <string name="reminderExplanation">A notification while you are checked in, a while before the day\'s total gets there. It can come some minutes late.</string>
+    <!-- Under it while that is on. Also the title of the dialog that sets it. Its value is shown as durationHours,
+         durationMinutes or both. -->
+    <string name="reminderBeforeTitle">How long before</string>
+    <string name="reminderBeforeExplanation">Hours and minutes before the target</string>
+    <!-- In place of that, if it is no less than the target -->
+    <string name="reminderTooLongBefore">No reminder comes: that is as long as the target, or longer.</string>
+    <!-- Under the switch when Android does not let the app show it. A tap opens Android's settings. -->
+    <string name="notificationsNotAllowed">Notifications are not allowed</string>
+    <string name="notificationsNotAllowedExplanation">Android does not let My Time show any, so the reminder is off. Tap here to allow them, and it is on.</string>
+    <!-- The reminder. %1$s is the target: 8 hours. %2$s is a time: 5:12 PM. -->
+    <string name="targetWillBeReached">You reach %1$s at %2$s</string>
+    <string name="targetIsReached">You reached %1$s at %2$s</string>
+    <!-- The same with more than one list. %1$s is the name of the list. -->
+    <string name="targetOfListWillBeReached">%1$s: you reach %2$s at %3$s</string>
+    <string name="targetOfListIsReached">%1$s: you reached %2$s at %3$s</string>
+    <!-- Under those -->
+    <string name="targetWillBeReachedText">Your daily target, if you stay checked in.</string>
+    <string name="targetIsReachedText">Your daily target. You are still checked in.</string>
     <!-- A switch, off at first: they are on the right then, or as wide as the screen -->
     <string name="leftHandedTitle">Left-handed</string>
     <string name="leftHandedExplanation">Puts the minute buttons, Save and Undo closer to your left thumb.</string>
@@ -419,7 +441,7 @@
     <string name="helpCheckingInTitle">Checking in and out</string>
     <string name="helpCheckingIn">Tap Check In when you start, and Check Out when you stop, as often as you like in a day. My Time adds up the time between. While you are checked in, today\'s total goes up to now.</string>
     <!-- %1$s is one of the two below it -->
-    <string name="helpTotals">A day\'s total is green with a check mark once it reaches your daily target. A day that has ended below it is red. %1$s To change it, go to Settings in the menu. Left-handed, also there, puts the minute buttons, Save and Undo closer to your left thumb.</string>
+    <string name="helpTotals">A day\'s total is green with a check mark once it reaches your daily target. A day that has ended below it is red. %1$s To change it, or to get a reminder before you reach it, go to Settings in the menu. Left-handed, also there, puts the minute buttons, Save and Undo closer to your left thumb.</string>
     <!-- %1$s is the daily target: 8 hours -->
     <string name="helpTarget">The target is %1$s.</string>
     <string name="helpNoTarget">There is none at the moment.</string>
@@ -433,7 +455,7 @@
     <string name="helpInAndOut">In and out take turns, by the clock. So a time that you add before others changes what those are: a Check In after it becomes a Check Out. My Time says what would come of it, before you save.</string>
     <string name="helpMidnight">If you work past midnight, the whole shift counts for the day it began on. If you forgot to check out and are starting a new day, tap Check in instead. After 14 hours, the big button says Check In again, and Check out instead still ends the shift. If you travel, each time stays what the clock showed where you were, and a check-out after a flight counts for the day you checked in.</string>
     <string name="helpListsTitle">Separate lists</string>
-    <string name="helpLists">To keep other hours apart, such as those for guitar, tap New list in the menu. Each list has its own days, totals and daily target, or none. Tap its name at the top to open it. You can be checked in to more than one. Edit list in the menu changes its name or target, or deletes it. A file keeps them apart, and one from before you had them goes to the list that is open.</string>
+    <string name="helpLists">To keep other hours apart, such as those for guitar, tap New list in the menu. Each list has its own days, totals and daily target, or none. Tap its name at the top to open it. You can be checked in to more than one. Edit list in the menu changes its name, target or reminder, or deletes it. A file keeps them apart, and one from before you had them goes to the list that is open.</string>
     <string name="helpFilesTitle">A backup, or a new phone</string>
     <string name="helpFiles">In the menu, Export check-ins saves them all to a file, and Import check-ins adds the ones in a file to those you have. Importing never changes or deletes a check-in.</string>
 

@@ -28,6 +28,7 @@ class SettingsActivity : ComponentActivity() {
 
     private lateinit var preferences: Preferences
     private var dailyTarget by mutableStateOf<Duration?>(null)
+    private var reminder by mutableStateOf(Reminder.OFF)
 
     // The one that the main screen shows, once it has been read, and whether there are others
     private var list by mutableStateOf<TimeList?>(null)
@@ -47,6 +48,11 @@ class SettingsActivity : ComponentActivity() {
                         preferences.setTarget(list?.id ?: listItIsFor(preferences), it)
                         dailyTarget = it
                     },
+                    reminder = reminder,
+                    onReminder = {
+                        preferences.setReminder(list?.id ?: listItIsFor(preferences), it)
+                        reminder = it
+                    },
                     list = if (isOneOfSeveral) list?.name else null,
                     onEditList = { startActivity(ListActivity.intent(this, list?.id)) },
                     leftHanded = leftHanded,
@@ -64,7 +70,7 @@ class SettingsActivity : ComponentActivity() {
     // The user may be back from the screen of the list, with another name or target, or without the list
     override fun onResume() {
         super.onResume()
-        dailyTarget = preferences.targetOf(list?.id ?: listItIsFor(preferences))
+        read(list?.id ?: listItIsFor(preferences))
         val provider = CheckInContentProvider.getInstance(this)
         lifecycleScope.launch {
             try {
@@ -72,11 +78,16 @@ class SettingsActivity : ComponentActivity() {
                 val open = preferences.openListOf(lists, listItIsFor(preferences))
                 list = open
                 isOneOfSeveral = lists.size > 1
-                dailyTarget = preferences.targetOf(open.id)
+                read(open.id)
             } catch (e: SQLiteException) {
                 // The main screen says so. What can be set here is not in the database.
                 Log.e(TAG, "Could not read the lists", e.withoutMessages())
             }
         }
+    }
+
+    private fun read(list: Long) {
+        dailyTarget = preferences.targetOf(list)
+        reminder = preferences.reminderOf(list)
     }
 }

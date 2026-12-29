@@ -25,6 +25,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import com.harringa.mytime.reminder.Reminders
 import com.harringa.mytime.repository.CheckInContentProvider
 import com.harringa.mytime.repository.TimeList
 import com.harringa.mytime.transfer.CheckInTransfer
@@ -436,6 +437,9 @@ class MyTimeMainActivity : ComponentActivity() {
             }
             lastSaved.end()
         }
+        // The alarm of a reminder is gone if the user has stopped the app in Android's settings, and on a new phone
+        // there never was one
+        Reminders.lookSoon(this)
     }
 
     // The name the picker suggests, which the user can change: mytime-2026-01-05.csv
