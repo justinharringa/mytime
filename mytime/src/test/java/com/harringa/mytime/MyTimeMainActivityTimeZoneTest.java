@@ -9,8 +9,10 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
+import static org.robolectric.Shadows.shadowOf;
 
 import android.content.Intent;
+import android.os.Looper;
 
 import androidx.test.core.app.ActivityScenario;
 import androidx.test.core.app.ApplicationProvider;
@@ -300,20 +302,31 @@ public class MyTimeMainActivityTimeZoneTest {
         }
     }
 
-    // "Still checked in", on the day after one from before the app saved zones: the minute before
-    // midnight goes with that, and the first one of today is made here
+    // The check-in is from before the app saved zones. What is saved now is made here, whichever day it is of.
     @Test
-    public void ofTheTwoAroundMidnightOnlyTheOneOfTodayHasAZoneIfYesterdayHasNone() {
+    public void aCheckOutOfTheNightHasAZoneAlsoWhereItsCheckInHasNone() {
         clock.moveToWhereItIs(LocalTime.of(1, 0));
         final LocalDate today = LocalDate.now();
         provider.saveCheckIns(CheckIns.withoutZone(
                 List.of(today.minusDays(1).atTime(20, 0).atZone(ZoneId.systemDefault()).toInstant())));
         try (ActivityScenario<MyTimeMainActivity> scenario = launch(1)) {
-            screen.button("Still checked in").click();
-            waitUntil("both", () -> provider.getAll().size() == 3);
+            screen.button("Check in instead").click();
+            waitUntil("the check-in", () -> provider.getAll().size() == 2);
+            assertEquals(ZoneId.systemDefault().getId(), CheckIns.allOf(provider).get(0).getZone());
+            waitUntil("the message", () -> screen.isReadyForTheNext());
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1));
+            screen.settle();
+            screen.button("Undo").click();
+            waitUntil("the undo", () -> provider.getAll().size() == 1 && screen.isReadyForTheNext());
+            assertEquals("Check Out", screen.checkInAction());
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1));
+            screen.settle();
+            screen.checkInButton().click();
+            waitUntil("the check-out", () -> provider.getAll().size() == 2);
         }
         final List<CheckIn> saved = CheckIns.allOf(provider);
         assertEquals(ZoneId.systemDefault().getId(), saved.get(0).getZone());
+        assertEquals(today.minusDays(1), saved.get(0).getDay());
         assertNull(saved.get(1).getZone());
     }
 

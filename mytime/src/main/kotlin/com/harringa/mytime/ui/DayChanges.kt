@@ -19,6 +19,7 @@ private const val ADDED_AT = "addedAt"
 private const val BREAKS = "breaks"
 private const val SET = "set"
 private const val OUT_WHEN_SET = "outWhenSet"
+private const val ON_THE_DATE = "onTheDate"
 
 /**
  * What the user has changed about a day in its sheet, and has not saved yet. All of it is saved at
@@ -33,6 +34,7 @@ private const val OUT_WHEN_SET = "outWhenSet"
  * together, and taken back together.
  * @param outWhenSet whether each time that the user has set was out right then. Another change can turn it
  * around later.
+ * @param onTheDate those that the user has picked the date for as well, in a shift through midnight. They stay on it.
  */
 class DayChanges private constructor(
     val moved: Map<Long, ZonedDateTime>,
@@ -40,6 +42,7 @@ class DayChanges private constructor(
     val added: List<ListedCheckIn>,
     val breaks: List<Pair<Long, Long>>,
     private val outWhenSet: Map<Long, Boolean>,
+    private val onTheDate: Set<Long>,
 ) {
 
     /** Whether the two would do the same, also if one of them has been through a rotation. */
@@ -65,8 +68,13 @@ class DayChanges private constructor(
     /** Null if the user has not set that one. */
     fun wasOutWhenSet(id: Long): Boolean? = outWhenSet[id]
 
+    /** With the date of the one with this [id] as the user wants it. */
+    fun stayingOnTheDate(id: Long): DayChanges = copy(onTheDate = onTheDate + id)
+
+    fun staysOnTheDate(id: Long): Boolean = id in onTheDate
+
     /** Without the saved one in the row [id], whether or not it was to be another time. */
-    fun deleting(id: Long): DayChanges = copy(moved = moved - id, deleted = deleted + id)
+    fun deleting(id: Long): DayChanges = copy(moved = moved - id, deleted = deleted + id, onTheDate = onTheDate - id)
 
     fun adding(moment: ZonedDateTime): DayChanges =
         copy(added = added + ListedCheckIn(nextId(), moment))
@@ -87,6 +95,7 @@ class DayChanges private constructor(
             deleted = deleted - id,
             added = added.filterNot { it.id in gone },
             breaks = breaks.filterNot { it.first in gone },
+            onTheDate = onTheDate - gone.toSet(),
         )
     }
 
@@ -121,6 +130,8 @@ class DayChanges private constructor(
             stillAdded,
             breaks.filter { (first, _) -> stillAdded.any { it.id == first } },
             outWhenSet,
+            // The next one that is added gets the id of one that is saved now
+            onTheDate.filterTo(HashSet()) { id -> id in stillMoved || stillAdded.any { it.id == id } },
         )
     }
 
@@ -139,20 +150,28 @@ class DayChanges private constructor(
     /**
      * What to do in the database.
      *
-     * @param saved the check-ins as the user has seen them in the sheet of [day]. If those around it are
+     * @param list the check-ins as the user has seen them in the sheet of [day]. If those around it are
      * others by now, nothing is saved.
      */
-    fun toSave(saved: List<ListedCheckIn>, day: LocalDate): CheckInChanges {
-        // Those of the day in any zone, and what can be with it after a flight
+    fun toSave(list: CheckInList, day: LocalDate): CheckInChanges {
+        val saved = list.all().associateBy { it.id }
+        val then = list.with(this, day)
+        val setNow = then.all().associateBy { it.id }
+        val days = setNow.filter { (id, checkIn) -> id in saved && saved[id]?.day != checkIn.day }.mapValues { (_, checkIn) -> checkIn.day }
+        // Those of the day in any zone, and what can be with it after a flight or a night
         val span = day.minusDays(2).atStartOfDay(ZoneOffset.UTC).toInstant()..
             day.plusDays(3).atStartOfDay(ZoneOffset.UTC).toInstant()
-        val seen = saved.filter { it.id in moved || it.id in deleted || it.moment.toInstant() in span }
+        val seen = saved.filter { (id, checkIn) -> id in moved || id in deleted || id in days || checkIn.moment.toInstant() in span }
         return CheckInChanges(
-            seen.associate { it.id to it.moment.toInstant() },
+            seen.mapValues { (_, checkIn) -> checkIn.moment.toInstant() },
             moved = moved.mapValues { (_, to) -> to.toInstant() },
             deleted,
-            added = added.map { it.moment }.sorted(),
+            added = added.map { setNow.getValue(it.id) }.sortedBy { it.moment.toInstant() }.map { new ->
+                val withThese = new.day?.let { then.ofDay(it) }.orEmpty().map { it.id }.filter { it in saved }
+                CheckInChanges.Added(new.moment, new.day, withThese)
+            },
             span,
+            days,
         )
     }
 
@@ -162,7 +181,8 @@ class DayChanges private constructor(
         added: List<ListedCheckIn> = this.added,
         breaks: List<Pair<Long, Long>> = this.breaks,
         outWhenSet: Map<Long, Boolean> = this.outWhenSet,
-    ) = DayChanges(moved, deleted, added, breaks, outWhenSet)
+        onTheDate: Set<Long> = this.onTheDate,
+    ) = DayChanges(moved, deleted, added, breaks, outWhenSet, onTheDate)
 
     private fun nextId(): Long = (added.maxOfOrNull { it.id } ?: FIRST_ID) + 1
 
@@ -175,6 +195,7 @@ class DayChanges private constructor(
         putLongArray(BREAKS, breaks.flatMap { it.toList() }.toLongArray())
         putLongArray(SET, outWhenSet.keys.toLongArray())
         putBooleanArray(OUT_WHEN_SET, outWhenSet.values.toBooleanArray())
+        putLongArray(ON_THE_DATE, onTheDate.toLongArray())
     }
 
     companion object {
@@ -184,7 +205,7 @@ class DayChanges private constructor(
         private const val FIRST_ID = Long.MAX_VALUE / 2
 
         @JvmField
-        val NONE = DayChanges(emptyMap(), emptySet(), emptyList(), emptyList(), emptyMap())
+        val NONE = DayChanges(emptyMap(), emptySet(), emptyList(), emptyList(), emptyMap(), emptySet())
 
         fun fromSaved(saved: Bundle) = DayChanges(
             moved = saved.longs(MOVED).zip(saved.moments(MOVED_TO)).toMap(),
@@ -192,6 +213,7 @@ class DayChanges private constructor(
             added = saved.longs(ADDED).zip(saved.moments(ADDED_AT), ::ListedCheckIn),
             breaks = saved.longs(BREAKS).chunked(2) { (first, second) -> first to second },
             outWhenSet = saved.longs(SET).zip(checkNotNull(saved.getBooleanArray(OUT_WHEN_SET)).asList()).toMap(),
+            onTheDate = saved.longs(ON_THE_DATE).toSet(),
         )
 
         private fun Bundle.longs(key: String): List<Long> = checkNotNull(getLongArray(key)).asList()

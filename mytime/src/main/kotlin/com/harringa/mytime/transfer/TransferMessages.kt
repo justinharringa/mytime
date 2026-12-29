@@ -129,7 +129,7 @@ private fun CsvProblem.describe(resources: Resources): String = when (this) {
         resources.getString(R.string.importNotAnExport, line.toString(), CheckInCsv.HEADER)
     is CsvProblem.NewerFormat -> resources.getString(R.string.importNewerFormat, version)
     is CsvProblem.NotACheckIn ->
-        resources.getString(R.string.importNotACheckIn, line.toString(), quoted(text), exampleCheckIn(withZone))
+        resources.getString(R.string.importNotACheckIn, line.toString(), quoted(text), exampleCheckIn(withZone, withDay))
     is CsvProblem.NewerValue -> resources.getString(R.string.importNewerValue, line.toString())
     is CsvProblem.LineTooLong -> resources.getString(R.string.importLineTooLong, line.toString())
     CsvProblem.TooManyCheckIns -> resources.getQuantityString(
@@ -149,11 +149,11 @@ private fun CsvProblem.describe(resources: Resources): String = when (this) {
     is CsvProblem.AfterTheEnd -> resources.getString(R.string.importAfterTheEnd, line.toString())
 }
 
-private fun exampleCheckIn(withZone: Boolean): String {
+private fun exampleCheckIn(withZone: Boolean, withDay: Boolean): String {
     val zone = ZoneId.systemDefault()
     val moment = EXAMPLE_CHECK_IN.atZone(zone).toInstant()
     // Without the commas at its end, which need not be there and are hard to see before a full stop
-    return if (withZone) CheckInCsv.format(CheckIn(moment, zone.id), zone).trimEnd(',') else CheckInCsv.time(moment, zone)
+    return if (withZone) CheckInCsv.format(CheckIn(moment, zone.id, EXAMPLE_CHECK_IN.toLocalDate().takeIf { withDay }), zone).trimEnd(',') else CheckInCsv.time(moment, zone)
 }
 
 // The line may be anything at all: keep the message short and on one line

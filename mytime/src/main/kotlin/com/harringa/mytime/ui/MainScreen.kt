@@ -92,6 +92,8 @@ import com.harringa.mytime.transfer.describe
 import com.harringa.mytime.transfer.title
 import com.harringa.mytime.view.ListedCheckIn
 import com.harringa.mytime.view.byDay
+import com.harringa.mytime.view.dayByItsTime
+import com.harringa.mytime.view.dayOfOneMore
 import com.harringa.mytime.view.earliestFirst
 import com.harringa.mytime.view.isOnTheClockOf
 import com.harringa.mytime.view.toSpeak
@@ -134,33 +136,95 @@ class CheckInList @JvmOverloads constructor(
     /** The check-ins of [day], in the order of [days]: none if it has no row. */
     fun ofDay(day: LocalDate): List<ListedCheckIn> = shown[day].orEmpty()
 
+    /** The check-ins of [date] and of the days around it. One can count for a day that is not its date. */
+    fun near(date: LocalDate): List<ListedCheckIn> = daysNear(date).values.flatten()
+
+    private fun daysNear(date: LocalDate): Map<LocalDate, List<ListedCheckIn>> =
+        (-DAYS_AROUND..DAYS_AROUND).map { date.plusDays(it) }.filter { it in shown }.associateWith { ofDay(it) }
+
+    // The one that is not saved comes after any that is saved for the very same moment
+    private fun one(moment: ZonedDateTime, day: LocalDate?) = ListedCheckIn(Long.MAX_VALUE, moment, day)
+
     /**
      * The day that one more check-in at [moment] would count for, with it: that need not be its date
-     * (see [byDay]).
+     * (see [dayOfOneMore]). Or [day], if that is given.
      */
-    fun dayWith(moment: ZonedDateTime): DayWithOneMore {
-        // After any that is saved for the very same moment
-        val one = ListedCheckIn(Long.MAX_VALUE, moment)
-        // It can only be of the day before or after, and those have what decides that
-        val (day, checkIns) = ((-2L..2L).flatMap { ofDay(moment.toLocalDate().plusDays(it)) }.inMinutes() + one)
-            .byDay().entries.first { one in it.value }
-        return DayWithOneMore(day, checkIns.map { it.moment }, checkIns.indexOf(one)) {
+    fun dayWith(moment: ZonedDateTime, day: LocalDate? = null): DayWithOneMore {
+        val date = moment.toLocalDate()
+        val near = daysNear(date).mapValues { (_, checkIns) -> checkIns.inMinutes() }
+        val counts = near.dayOfOneMore(moment)
+        val itsDay = day ?: counts.day
+        val others = near[itsDay].orEmpty()
+        // As the others of its day have it. One that is later, on that very date, can stay without: it counts for it.
+        val toSave = itsDay.takeIf { day != null || it != date || others.any { other -> other.day != null } }
+        val one = one(moment, toSave)
+        val checkIns = (near.values.flatten() + one).byDay().getValue(itsDay)
+        return DayWithOneMore(
+            itsDay,
+            checkIns.map { it.moment },
+            // This can be a list that already has one that is not saved, for the very same moment
+            checkIns.lastIndexOf(one),
+            toSave,
+            // One after it that has no day saved can be of its own then, as the first one after a flight
+            others.filterNot { it.moment.isAfter(moment) }.map { it.id },
+            counts.instead.takeIf { day == null },
+        ) {
             // From one flight to the next, that can go on for any number of days, but never back
-            val (after, before) = shown.entries.partition { it.key >= moment.toLocalDate().minusDays(2) }
+            val (after, before) = shown.entries.partition { it.key >= date.minusDays(DAYS_AROUND) }
             CheckInList(before.associate { it.toPair() } + (after.flatMap { it.value }.inMinutes() + one).byDay())
         }
     }
 
-    /** What this would be with [changes], which the user has made in the sheet of [day]. */
+    /**
+     * What this would be with [changes], which the user has made in the sheet of [day]. Each time that they
+     * have set counts for that day, whatever its date: see [dayInTheSheet].
+     */
     fun with(changes: DayChanges, day: LocalDate): CheckInList {
         if (changes.isEmpty()) {
             return this
         }
         // As in dayWith(): not only that day can change, but no earlier one than a flight takes
-        val (after, before) = shown.entries.partition { it.key >= day.minusDays(2) }
-        val changed = after.flatMap { it.value }.filterNot { it.id in changes.deleted }
-            .map { checkIn -> changes.moved[checkIn.id]?.let { checkIn.copy(moment = it) } ?: checkIn }
-        return CheckInList((changed + changes.added).byDay() + before.associate { it.toPair() })
+        val (after, before) = shown.entries.partition { it.key >= day.minusDays(DAYS_AROUND) }
+        val (moved, others) = after.flatMap { it.value }.filterNot { it.id in changes.deleted }.partition { it.id in changes.moved }
+        val otherDays = CheckInList(others.byDay())
+        val hasADay = (moved + otherDays.ofDay(day)).any { it.day == day }
+        val set = (moved.map { it.copy(moment = changes.moved.getValue(it.id)) } + changes.added).map {
+            val itsDay = otherDays.dayInTheSheet(it.moment, day)
+            val isItsDate = itsDay == day && it.dateTime.toLocalDate() == day && !hasADay
+            // After a flight, that is still worked out
+            it.copy(day = if (isItsDate || itsDay == null) null else itsDay)
+        }
+        val ids = set.mapTo(HashSet()) { it.id }
+        val days = (others + set).byDay().mapValues { (itsDay, checkIns) ->
+            // A shift is of one day as a whole
+            if (checkIns.any { it.id in ids && it.day != null }) checkIns.map { it.copy(day = itsDay) } else checkIns
+        }
+        return CheckInList(days + before.associate { it.toPair() })
+    }
+
+    /**
+     * The day that a time counts for which the user sets in the sheet of [day]. That is [day], also with the next
+     * date. But one in the middle of a shift of another day is of that one, and after a flight it can be the
+     * check-out of the day before: null, as that follows from the times.
+     */
+    private fun dayInTheSheet(moment: ZonedDateTime, day: LocalDate): LocalDate? {
+        val near = daysNear(moment.toLocalDate())
+        val around = near.entries.firstOrNull { (other, checkIns) ->
+            other != day && checkIns.first().moment.isBefore(moment) && checkIns.last().moment.isAfter(moment)
+        }
+        return around?.key ?: day.takeIf { moment.toLocalDate() != day || near.dayByItsTime(moment) == day }
+    }
+
+    /** Whether a time at [moment] is in the middle of the shift of another day than [day], in the sheet of that. */
+    fun isOfAnotherDay(moment: ZonedDateTime, day: LocalDate): Boolean = dayInTheSheet(moment, day).let { it != null && it != day }
+
+    /**
+     * Whether a time at [moment] would be out, in the sheet of [day]. Whoever has forgotten to check out of the day
+     * before is not checked in on this one.
+     */
+    fun isCheckedInAt(moment: ZonedDateTime, day: LocalDate): Boolean {
+        val itsDay = dayInTheSheet(moment, day) ?: daysNear(moment.toLocalDate()).dayByItsTime(moment)
+        return dayWith(moment, itsDay).isCheckOut
     }
 
     /** The place of the one in the row [id] in its day, or null if there is none. In and out take turns. */
@@ -172,7 +236,10 @@ class CheckInList @JvmOverloads constructor(
     // Older versions of the app saved seconds as well, and a time is a whole minute
     private fun List<ListedCheckIn>.inMinutes() = map { it.copy(moment = it.moment.truncatedTo(ChronoUnit.MINUTES)) }
 
-    /** The day that the user is checked in on at [now], or null: today, or the one that they flew on. */
+    /**
+     * The day that the user is checked in on at [now], or null: today, or the one that a shift through midnight
+     * began on, or that they flew on.
+     */
     fun openDay(now: ZonedDateTime): LocalDate? = dayWith(now.truncatedTo(ChronoUnit.MINUTES)).takeIf { it.isCheckOut }?.day
 
     /**
@@ -185,8 +252,8 @@ class CheckInList @JvmOverloads constructor(
     fun zoneOf(day: LocalDate, phone: ZoneId): ZoneId? {
         fun ListedCheckIn.isOf(date: LocalDate) = dateTime.toLocalDate() == date
         val last = ofDay(day).lastOrNull { it.isOf(day) }
-            // One that checks out after a flight is with the day before
-            ?: (-2L..2L).flatMap { ofDay(day.plusDays(it)) }.filter { it.isOf(day) }.maxByOrNull { it.moment.toInstant() }
+            // One that checks out after a flight, or after midnight, is with the day before
+            ?: near(day).filter { it.isOf(day) }.maxByOrNull { it.moment.toInstant() }
         return (last?.moment ?: inAStay(day))?.takeUnless { it.isOnTheClockOf(phone) }?.zone
     }
 
@@ -198,8 +265,15 @@ class CheckInList @JvmOverloads constructor(
     }
 }
 
+// How far from its date the day of a check-in can be, in days: with a flight over the date line, or on a
+// phone that is elsewhere by now
+private const val DAYS_AROUND = 3L
+
 /**
  * @param at the place in [checkIns] of the one that is not saved
+ * @param toSave the day to save with it, or null if that follows from its time
+ * @param withThese the rows before it that count for [day]
+ * @param instead the other day that it could count for, if there is one to ask the user about
  * @param makeList makes the whole list as it would be, in no order. Later days can change as well: a
  * check-in that comes after this one may have been the check-out of a flight, and is then the first
  * of its own day.
@@ -208,6 +282,9 @@ class DayWithOneMore(
     val day: LocalDate,
     val checkIns: List<ZonedDateTime>,
     private val at: Int,
+    val toSave: LocalDate?,
+    val withThese: List<Long>,
+    val instead: LocalDate?,
     makeList: () -> CheckInList,
 ) {
     val list: CheckInList by lazy(LazyThreadSafetyMode.NONE, makeList)
@@ -243,7 +320,7 @@ class DayWithOneMore(
  * the list is behind on one.
  * @param onCheckIn called with what the button says when the user taps it: that is what is saved,
  * whatever the clock and the list are by then
- * @param onStillCheckedIn called when the user says that they were checked in all through midnight
+ * @param onInstead called when the user says that the check-in counts for the other day of the two that it can
  * @param justSaved the check-in to tell the user of as saved, and to offer to undo, or null
  * @param onUndo called when the user takes it back
  * @param justChanged the same for the changes to a day, or null
@@ -281,7 +358,7 @@ fun MainScreen(
     onOtherDayClosed: (OtherDay) -> Unit,
     checkInEnabled: Boolean,
     onCheckIn: (next: NextCheckIn, byTouch: Boolean) -> Unit,
-    onStillCheckedIn: (NextCheckIn.Line.OpenSinceYesterday) -> Unit,
+    onInstead: (next: NextCheckIn, other: NextCheckIn.Other) -> Unit,
     justSaved: JustSaved?,
     onUndo: (JustSaved) -> Unit,
     justChanged: JustChanged?,
@@ -325,7 +402,7 @@ fun MainScreen(
                 onDay = onOtherDay,
                 enabled = checkInEnabled,
                 onCheckIn = onCheckIn,
-                onStillCheckedIn = onStillCheckedIn,
+                onInstead = onInstead,
                 onUndo = onUndo,
                 onUndoChanges = onUndoChanges,
                 ignoresTouch = ignoresTouch,
@@ -447,7 +524,7 @@ private fun DayList(
 ) {
     val state = rememberLazyListState()
     val clock = phoneClock()
-    // The day that the user is checked in on, which need not be today: they may have flown since
+    // The day that the user is checked in on, which need not be today: midnight may have come since
     val openDay = remember(checkIns, now) { checkIns.openDay(now) }
     val today = now.toLocalDate()
     val headings = remember(checkIns, openDay, today, now.zone, clock) {
@@ -484,6 +561,7 @@ private fun DayList(
     // Each row's day as it shows it, worked out when the row comes into view
     fun dayOf(row: Int, resources: Resources) = Day.of(
         checkIns.days[row].map { it.moment }, dailyTarget, resources, clock, isOpen = checkIns.dates[row] == openDay,
+        date = checkIns.dates[row],
     )
     val listDescription = stringResource(R.string.checkInListDescription)
     val resources = LocalResources.current
@@ -529,8 +607,8 @@ private fun DayList(
             // is held on a row while the list changes is still on that day, or on none.
             itemsIndexed(checkIns.days, key = { row, _ -> checkIns.dates[row].toEpochDay() }) { row, checkInsOfTheDay ->
                 // Again when the list has been read again. And today's with every minute, as its total
-                // counts up to now, and all when midnight has passed: what was open yesterday is
-                // missing then.
+                // counts up to now. So does that of a day that is still open past midnight, and all
+                // when it is not any more: it is missing a time then.
                 val minute = now.takeIf { checkIns.dates[row].let { it == today || it == openDay } }
                 val day = remember(
                     checkIns, checkInsOfTheDay, dailyTarget, resources, clock, today, openDay, now.zone, minute,

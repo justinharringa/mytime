@@ -381,16 +381,64 @@ public class CheckInCsvTest {
         }
     }
 
+    // ---- The day of a shift through midnight ----
+
+    @Test
+    public void writesTheDayThatACheckInCountsForAndReadsIt() throws IOException {
+        final LocalDate day = LocalDate.of(2026, 1, 5);
+        final List<CheckIn> shift = List.of(
+                new CheckIn(Instant.parse("2026-01-06T03:00:00Z"), "America/New_York", day),
+                new CheckIn(Instant.parse("2026-01-06T11:00:00Z"), null, day),
+                new CheckIn(Instant.parse("2026-01-07T03:00:00Z"), "America/New_York"));
+
+        final String file = writtenWithZones(shift, NEW_YORK);
+
+        assertEquals(HEADER_V2
+                + "\r\n2026-01-05T22:00-05:00,America/New_York,2026-01-05,"
+                + "\r\n2026-01-06T06:00-05:00,,2026-01-05,"
+                + "\r\n2026-01-06T22:00-05:00,America/New_York,,"
+                + "\r\n" + END + "3,,,\r\n", file);
+        // Also where it is another date
+        for (ZoneId zone : List.of(NEW_YORK, ZoneId.of("Pacific/Kiritimati"), ZoneId.of("Pacific/Pago_Pago"))) {
+            assertEquals(new CsvContents.CheckIns(shift), read(file, zone));
+            assertEquals(new CsvContents.CheckIns(shift), read(writtenWithZones(shift, zone), NEW_YORK));
+        }
+    }
+
+    // Nobody works from one week to the next, and the list would have a day that nothing on it is of
+    @Test
+    public void aDayThatIsNoneOrFarFromTheTimeIsNotRead() throws IOException {
+        for (String day : List.of("1/5/2026", "2026-1-5", "2026-02-30", "2026-01-02", "2026-01-10", "2025-01-06", "Monday")) {
+            final String line = "2026-01-06T06:00-05:00,America/New_York," + day + ",";
+            assertEquals(day, new CsvProblem.NotACheckIn(3, line, true, true), read(v2("2026-01-05T09:00-05:00,,,", line)));
+        }
+    }
+
+    @Test
+    public void aFileThatIsCutInADayWasCutShort() throws IOException {
+        final String line = "2026-01-06T06:00-05:00,America/New_York,2026-01-05,";
+        for (int length = 1; length < line.length(); length++) {
+            assertEquals(line.substring(0, length), new CsvProblem.CutShort(1), read(HEADER_V2 + "\r\n" + line.substring(0, length)));
+        }
+    }
+
+    @Test
+    public void theMostOnOneDayGoesByTheDayThatTheyCountFor() throws IOException {
+        final List<CheckIn> checkIns = new ArrayList<>();
+        final LocalDate day = LocalDate.of(2026, 1, 5);
+        for (int i = 0; i <= CheckInCsv.MAX_CHECK_INS_ON_ONE_DAY; i++) {
+            // Half of them before midnight
+            checkIns.add(new CheckIn(Instant.parse("2026-01-06T05:00:00Z").plusSeconds(i - 2_500), "America/New_York", day));
+        }
+        assertEquals(new CsvProblem.TooManyOnOneDay(5_002, day), read(writtenWithZones(checkIns, NEW_YORK)));
+    }
+
     // ---- Files of a later version, in the same format ----
 
-    // A shift that went on through midnight, and a list of its own. This version has neither, and
-    // would add them up to something else.
+    // A list of its own. This version has none, and would add them up to something else.
     @Test
-    public void aDayOrAListIsForALaterVersionToRead() throws IOException {
+    public void aListIsForALaterVersionToRead() throws IOException {
         for (String line : List.of(
-                "2026-01-06T06:00-05:00,America/New_York,2026-01-05,",
-                "2026-01-06T06:00-05:00,,2026-01-05,",
-                "2026-01-06T06:00-05:00,,1/5/2026",
                 "2026-01-06T06:00-05:00,America/New_York,,Guitar",
                 "2026-01-06T06:00-05:00,America/New_York,2026-01-05,\"Guitar, \"\"slow\"\"\"")) {
             assertEquals(line, new CsvProblem.NewerValue(3), read(v2("2026-01-05T09:00-05:00,,,", line)));

@@ -79,7 +79,7 @@ class Totals(private val checkIns: CheckInList, private val now: ZonedDateTime, 
         var daysMissingATime = 0
         for (row in rows) {
             val date = checkIns.dates[row]
-            val total = dayTotal(checkIns.days[row].map { it.moment }, today, isOpen = date == openDay)
+            val total = dayTotal(checkIns.days[row].map { it.moment }, today, isOpen = date == openDay, date)
             if (total == null) {
                 daysMissingATime++
                 continue

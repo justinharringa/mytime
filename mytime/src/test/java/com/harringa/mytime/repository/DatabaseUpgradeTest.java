@@ -123,9 +123,9 @@ public class DatabaseUpgradeTest {
         assertEquals(73, provider.getAllSaved().size());
     }
 
-    // What #115 and #116 are to use is there, and says nothing yet
+    // What is not known of the old ones stays empty, and #116 is to use the list
     @Test
-    public void theColumnsForLaterAreEmpty() {
+    public void theNewColumnsSayNothingOfTheOldOnes() {
         open().getAllSaved();
         restart();
         try (SQLiteDatabase opened = SQLiteDatabase.openDatabase(database.getPath(), null, SQLiteDatabase.OPEN_READONLY);
@@ -200,6 +200,25 @@ public class DatabaseUpgradeTest {
 
         assertArrayEquals(before, Files.readAllBytes(database.toPath()));
         assertEquals(75, open().getAllSaved().size());
+    }
+
+    // As the version before this one has left it: it has the same table, and no day in it
+    @Test
+    public void aDatabaseOfVersion2OnlyGetsItsNumber() {
+        final CheckInContentProvider provider = open();
+        assertTrue(CheckIns.save(provider, LocalDate.now().atTime(9, 0)));
+        final List<SavedCheckIn> before = provider.getAllSaved();
+        restart();
+        final String table = tableOfTheFile();
+        try (SQLiteDatabase opened = SQLiteDatabase.openDatabase(database.getPath(), null, SQLiteDatabase.OPEN_READWRITE)) {
+            opened.setVersion(2);
+        }
+
+        assertEquals(before, open().getAllSaved());
+
+        restart();
+        assertEquals(3, versionOfTheFile());
+        assertEquals(table, tableOfTheFile());
     }
 
     // The same for a later version and this one, which would leave out what it does not know

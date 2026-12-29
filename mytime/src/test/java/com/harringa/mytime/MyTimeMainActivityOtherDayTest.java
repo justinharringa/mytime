@@ -439,6 +439,28 @@ public class MyTimeMainActivityOtherDayTest {
 
     // ---- The list ----
 
+    // The day that it counts for, and not its date, which the list need not have
+    @Test
+    public void theListGoesToTheDayOfAShiftThatHasGotItsEnd() {
+        final LocalDate night = today.minusDays(60);
+        for (int day = 5; day < 90; day++) {
+            if (day != 60 && day != 59) {
+                save(today.minusDays(day).atTime(9, 0));
+                save(today.minusDays(day).atTime(17, 0));
+            }
+        }
+        save(night.atTime(22, 0));
+        try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
+            waitUntil("the list", () -> screen.rowCount() > 1);
+            assertNull(screen.rowOrNull(listed(night)));
+            pickDay(screen, night.plusDays(1));
+            pickTime(screen, 6, 0);
+            checkIn(provider.getAll().size() + 1);
+            waitUntil("the night", () -> screen.shownDates().contains(listed(night)));
+            assertEquals("8h 00m", screen.row(listed(night)).tagged(TestTags.DAY_TOTAL).get(0).text());
+        }
+    }
+
     // A check-in of today shows at the top of the list, and one of a day further down does not
     @Test
     public void theListStaysAtTheDayThatGotTheCheckIn() {

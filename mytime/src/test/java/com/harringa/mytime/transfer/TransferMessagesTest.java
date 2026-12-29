@@ -285,7 +285,7 @@ public class TransferMessagesTest {
                 describe(new TransferOutcome.ImportRejected(
                         new CsvProblem.NotACheckIn(3, "2026-01-05T09:00-05:00,New York,,", true))));
         assertEquals(
-                "Line 7 has something in its last two columns, which this version of My Time cannot read yet."
+                "Line 7 has something in its last column, which this version of My Time cannot read yet."
                         + " Update My Time, then import the file again." + NOTHING_IMPORTED,
                 describe(new TransferOutcome.ImportRejected(new CsvProblem.NewerValue(7))));
         assertEquals(

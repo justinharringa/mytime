@@ -12,8 +12,14 @@ import java.time.format.FormatStyle
  * A check-in as the list shows it: the [moment] it is for, on the clock where it was made, or on the
  * phone's if that is not known, and the [id] of the row it is saved in. The row is what tells two
  * check-ins at the same time apart.
+ *
+ * @param day the day that it counts for, or null for the one that follows from its time: see [byDay]
  */
-data class ListedCheckIn(val id: Long, val moment: ZonedDateTime) {
+data class ListedCheckIn @JvmOverloads constructor(
+    val id: Long,
+    val moment: ZonedDateTime,
+    val day: LocalDate? = null,
+) {
 
     /** What the clock shows then. That can be the same for two moments: when it goes back. */
     val dateTime: LocalDateTime

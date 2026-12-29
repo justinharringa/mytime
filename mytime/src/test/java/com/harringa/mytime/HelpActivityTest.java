@@ -73,7 +73,8 @@ public class HelpActivityTest {
             for (int label : new int[] {
                     R.string.checkInButton, R.string.checkOutButton, R.string.dayButton, R.string.timeButton,
                     R.string.minuteBefore, R.string.minuteAfter, R.string.now, R.string.undoButton,
-                    R.string.stillCheckedInButton,
+                    R.string.checkInInsteadButton,
+                    R.string.checkOutInsteadButton,
                     R.string.missingCheckInText, R.string.addATimeButton, R.string.addABreakButton,
                     R.string.saveButton, R.string.exportTitle,
                     R.string.importTitle, R.string.totalsTitle, R.string.settingsTitle, R.string.leftHandedTitle}) {

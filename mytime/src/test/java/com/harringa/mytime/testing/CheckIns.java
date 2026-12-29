@@ -19,7 +19,7 @@ public final class CheckIns {
 
     /** As the big button does. Returns whether it was saved. */
     public static boolean save(CheckInContentProvider provider, LocalDateTime checkIn) {
-        return provider.saveAllNew(List.of(checkIn.atZone(ZoneId.systemDefault())), ZonedDateTime.now()) != null;
+        return provider.saveNew(checkIn.atZone(ZoneId.systemDefault()), ZonedDateTime.now()) != null;
     }
 
     /** Check-ins at these moments as older versions of the app saved them. */
@@ -35,7 +35,7 @@ public final class CheckIns {
     public static List<CheckIn> allOf(CheckInContentProvider provider) {
         final List<CheckIn> checkIns = new ArrayList<>();
         for (SavedCheckIn saved : provider.getAllSaved()) {
-            checkIns.add(new CheckIn(saved.getMoment(), saved.getZone()));
+            checkIns.add(new CheckIn(saved.getMoment(), saved.getZone(), saved.getDay()));
         }
         return checkIns;
     }

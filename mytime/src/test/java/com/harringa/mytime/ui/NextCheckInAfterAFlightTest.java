@@ -55,14 +55,16 @@ public class NextCheckInAfterAFlightTest {
         assertEquals(new Line.CheckedInSince(in), next.getLine());
     }
 
-    // It is another day there, on either side of the date line, and there is no midnight to ask about
+    // It is another day there, on either side of the date line, and they may have a new one there
     @Test
     public void whoFliesIntoAnotherDayIsStillCheckedIn() {
         final ZonedDateTime in = save("2026-01-06T11:00", LOS_ANGELES);
         final NextCheckIn east = now("2026-01-07T16:00", TOKYO);
         assertEquals(Action.CHECK_OUT, east.getAction());
         assertEquals(new Line.CheckedInSince(in), east.getLine());
-        assertNull(east.getStillOpen());
+        assertEquals(LocalDate.of(2026, 1, 6), east.getDay());
+        assertEquals(new NextCheckIn.Other(new Line.CheckedInSince(in), Action.CHECK_IN, LocalDate.of(2026, 1, 7), List.of()),
+                east.getOther());
         assertEquals(LocalDate.of(2026, 1, 6), list().openDay(at("2026-01-07T16:00", TOKYO)));
 
         final ZonedDateTime out = save("2026-01-07T16:00", TOKYO);
@@ -78,6 +80,7 @@ public class NextCheckInAfterAFlightTest {
         final NextCheckIn west = now("2026-01-05T18:00", LOS_ANGELES);
         assertEquals(Action.CHECK_OUT, west.getAction());
         assertEquals(new Line.CheckedInSince(late), west.getLine());
+        assertEquals(LocalDate.of(2026, 1, 5), west.getOther().getDay());
     }
 
     @Test
@@ -86,7 +89,8 @@ public class NextCheckInAfterAFlightTest {
         final ZonedDateTime tooLate = at("2026-01-07T09:01", NEW_YORK).withZoneSameInstant(TOKYO);
         final NextCheckIn next = NextCheckIn.of(NOW, tooLate, list(), null);
         assertEquals(Action.CHECK_IN, next.getAction());
-        assertEquals(Line.NotCheckedInToday.INSTANCE, next.getLine());
+        assertEquals(new Line.OpenSince(at("2026-01-06T17:00", NEW_YORK)), next.getLine());
+        assertEquals(LocalDate.of(2026, 1, 6), next.getOther().getDay());
     }
 
     @Test
@@ -209,7 +213,7 @@ public class NextCheckInAfterAFlightTest {
     }
 
     // What is said of a time must be what the list shows once it is saved. Any few days of someone who
-    // travels, or who does not.
+    // travels, or who does not. As an older version of the app has saved them, or as this one does.
     @Test
     public void whatIsSaidOfATimeIsWhatComesOfIt() {
         final Random random = new Random(113);
@@ -219,7 +223,13 @@ public class NextCheckInAfterAFlightTest {
             saved.clear();
             final ZonedDateTime start = at("2026-03-06T00:00", NEW_YORK);
             for (int checkIn = random.nextInt(8); checkIn >= 0; checkIn--) {
-                add(start.plusMinutes(random.nextInt(5 * 24 * 60)).withZoneSameInstant(zones.get(random.nextInt(zones.size()))));
+                final ZonedDateTime one = start.plusMinutes(random.nextInt(5 * 24 * 60)).withZoneSameInstant(zones.get(random.nextInt(zones.size())));
+                if (story % 3 == 0) {
+                    add(one);
+                } else {
+                    saveAsTheButtonDoes(NextCheckIn.of(
+                            new CheckInTime.Custom(one.toLocalDateTime(), false, true, one.getZone()), one, list(), null), random.nextBoolean());
+                }
             }
             final ZonedDateTime now = start.plusMinutes(5 * 24 * 60).withZoneSameInstant(zones.get(random.nextInt(zones.size())));
             final ZonedDateTime moment = start.plusMinutes(random.nextInt(5 * 24 * 60))
@@ -232,7 +242,7 @@ public class NextCheckInAfterAFlightTest {
             }
             final String told = saved + " and " + moment + " at " + now + ": " + line;
 
-            final ListedCheckIn added = add(next.getMoment());
+            final ListedCheckIn added = saveAsTheButtonDoes(next, false);
 
             final CheckInList after = list();
             final int row = IntStream.range(0, after.getDays().size()).filter(day -> after.getDays().get(day).contains(added)).findFirst().orElseThrow();
@@ -269,7 +279,7 @@ public class NextCheckInAfterAFlightTest {
                 assertEquals(told, open == null, line.getLeaves() instanceof Line.CheckedOutAt);
                 assertEquals(told, open != null, line.getLeaves() instanceof Line.CheckedInSince);
                 assertTrue(told, line.getNeedsALook());
-            } else if (NextCheckIn.of(NOW, now, before, null).getStillOpen() == null) {
+            } else {
                 assertNull(told, line.getLeaves());
             }
         }
@@ -355,6 +365,21 @@ public class NextCheckInAfterAFlightTest {
         final ZonedDateTime moment = at(dateTime, zone);
         add(moment);
         return moment;
+    }
+
+    private ListedCheckIn saveAsTheButtonDoes(NextCheckIn next, boolean instead) {
+        if (!next.getCanBeSaved()) {
+            return null;
+        }
+        final LocalDate day = instead && next.getOther() != null ? next.getOther().getDay() : next.getDay();
+        if (day != null) {
+            final List<Long> withThese = instead && next.getOther() != null ? next.getOther().getWithThese() : next.getWithThese();
+            saved.replaceAll(one -> withThese.contains(one.getId()) && one.getDay() == null
+                    ? new ListedCheckIn(one.getId(), one.getMoment(), day) : one);
+        }
+        final ListedCheckIn checkIn = new ListedCheckIn(saved.size() + 1, next.getMoment(), day);
+        saved.add(checkIn);
+        return checkIn;
     }
 
     private ListedCheckIn add(ZonedDateTime moment) {

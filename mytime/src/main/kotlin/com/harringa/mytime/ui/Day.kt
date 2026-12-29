@@ -69,6 +69,7 @@ class Day(
          * @param resources for the texts, in the language of their configuration
          * @param clock for the times
          * @param isOpen whether the user is still checked in on that day: see [dayTotal]
+         * @param date that day, which each of them need not have for its date
          */
         @JvmStatic
         @JvmOverloads
@@ -78,10 +79,10 @@ class Day(
             resources: Resources,
             clock: PhoneClock,
             isOpen: Boolean = false,
+            date: LocalDate = checkIns.first().toLocalDate(),
         ): Day {
-            val date = checkIns.first().toLocalDate()
             val today = LocalDate.now()
-            val totalTime = dayTotal(checkIns, today, isOpen)
+            val totalTime = dayTotal(checkIns, today, isOpen, date)
             val goesOn = date == today || isOpen
             val zone = ZoneOfDay.of(checkIns, goesOn, ZoneId.systemDefault(), clock)
             val namesZones = zone == ZoneOfDay.Several
@@ -95,7 +96,7 @@ class Day(
                 isOver = date.isBefore(today) && !isOpen,
                 spokenTotal = totalTime?.let { resources.getString(R.string.totalDescription, it.inWords(resources)) }
                     ?: resources.getString(R.string.missingCheckInText),
-                spoken = describe(checkIns, totalTime, goesOn, zone, resources, clock),
+                spoken = describe(date, checkIns, totalTime, goesOn, zone, resources, clock),
             )
         }
 
@@ -126,6 +127,7 @@ class Day(
 
         /** @param totalTime the day's total, or null when the day is missing a check-in */
         private fun describe(
+            day: LocalDate,
             checkIns: List<ZonedDateTime>,
             totalTime: Duration?,
             goesOn: Boolean,
@@ -133,7 +135,7 @@ class Day(
             resources: Resources,
             clock: PhoneClock,
         ): String {
-            val date = checkIns.first().toLocalDate().fullDate(resources)
+            val date = day.fullDate(resources)
             val times = checkIns.joinToString(", ") {
                 when {
                     checkIns.size > MOST_SPOKEN_TIMES -> it.format(BY_THE_MINUTE)

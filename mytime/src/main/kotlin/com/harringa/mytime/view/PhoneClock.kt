@@ -111,16 +111,18 @@ class PhoneClock(private val context: Context) {
     }
 
     /**
-     * From one time to another of the same day, with AM or PM once where it is the same:
-     * 8:58 AM – 12:04 PM and 1:15 – 4:48 PM. All of it stays on one line.
+     * From one time to another, with AM or PM once where it is the same:
+     * 8:58 AM – 12:04 PM and 1:15 – 4:48 PM. All of it stays on one line. Through midnight, both have it.
      */
     fun span(from: ZonedDateTime, to: ZonedDateTime): String {
         val start = time(from)
         val end = time(to)
         val plain = "$start – $end"
-        // The later one can show the earlier time, when the clocks go back. And the format has nothing
-        // between two that are the same.
-        val span = if (start == end || to.toLocalDateTime().isBefore(from.toLocalDateTime())) {
+        // The later one can show the earlier time, when the clocks go back. The format has nothing
+        // between two that are the same, and writes the dates of two that are not on the same one.
+        val span = if (start == end || from.toLocalDate() != to.toLocalDate() ||
+            to.toLocalDateTime().isBefore(from.toLocalDateTime())
+        ) {
             plain
         } else {
             spans.format(DateInterval(from.toLocalDateTime().inUtc(), to.toLocalDateTime().inUtc()))

@@ -776,6 +776,27 @@ public class CheckInTransferTest {
         assertEquals(file, text(DocumentsContentResolver.written));
     }
 
+    // A night shift is one on the new phone too, and a day from before the app had them stays two
+    @Test
+    public void theDaysOfShiftsComeBack() {
+        final LocalDate day = LocalDate.of(2026, 1, 5);
+        final List<CheckIn> checkIns = List.of(
+                new CheckIn(Instant.parse("2026-01-06T11:00:00Z"), "America/New_York", day),
+                new CheckIn(Instant.parse("2026-01-06T03:00:00Z"), null, day),
+                new CheckIn(Instant.parse("2026-01-03T11:00:00Z"), null),
+                new CheckIn(Instant.parse("2026-01-03T03:00:00Z"), null));
+        assertEquals(4, provider.saveCheckIns(checkIns));
+        final List<CheckIn> exported = CheckIns.allOf(provider);
+        assertEquals(checkIns, exported);
+        assertEquals(new TransferOutcome.Exported(4), exportTo(documentToWrite()));
+        final String file = text(DocumentsContentResolver.written);
+
+        startWithAnEmptyDatabase();
+
+        assertEquals(new TransferOutcome.Imported(4, 0), importing(file));
+        assertEquals(exported, CheckIns.allOf(provider));
+    }
+
     // ---- Import ----
 
     // An offset is not a zone: -05:00 is New York in winter, and Chicago in summer

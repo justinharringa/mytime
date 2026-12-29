@@ -6,12 +6,14 @@ import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Collectors;
 
 /** Which day a check-in counts for, for someone who travels. */
@@ -88,9 +90,9 @@ public class CheckInsByDayTest {
         assertDays(List.of(in, sixteenHoursLater.plusMinutes(1)), "2026-01-07 [15:01]", "2026-01-06 [17:00]");
     }
 
-    // A night shift. Each day of it is added up by itself, as the Help says
+    // A night shift from before the app saved the day of one. The user has seen its totals, and they stay
     @Test
-    public void aShiftThroughMidnightInOnePlaceIsTwoDays() {
+    public void aShiftThroughMidnightWithoutADayIsTwoDays() {
         assertDays(
                 List.of(at("2026-01-06T20:00", NEW_YORK), at("2026-01-07T04:00", NEW_YORK)),
                 "2026-01-07 [04:00]", "2026-01-06 [20:00]");
@@ -98,6 +100,33 @@ public class CheckInsByDayTest {
         assertDays(
                 List.of(at("2026-01-06T20:00", NEW_YORK), at("2026-01-07T04:00", "America/Toronto")),
                 "2026-01-07 [04:00]", "2026-01-06 [20:00]");
+    }
+
+    @Test
+    public void aCheckInIsOfTheDayThatIsSavedWithIt() {
+        final LocalDate day = LocalDate.of(2026, 1, 6);
+        final List<ListedCheckIn> shifts = List.of(
+                new ListedCheckIn(1, at("2026-01-06T22:00", NEW_YORK), day),
+                new ListedCheckIn(2, at("2026-01-07T02:00", NEW_YORK), day),
+                new ListedCheckIn(3, at("2026-01-07T02:30", NEW_YORK), day),
+                new ListedCheckIn(4, at("2026-01-07T06:00", NEW_YORK), day),
+                // The next one begins on the date that the last one has ended on
+                new ListedCheckIn(5, at("2026-01-07T22:00", NEW_YORK)));
+        final Map<LocalDate, List<ListedCheckIn>> days = CheckInsByDayKt.byDay(shifts);
+        assertEquals(List.of(day.plusDays(1), day), List.copyOf(days.keySet()));
+        assertEquals(shifts.subList(0, 4), days.get(day));
+    }
+
+    // Tokyo has another clock, and "Check in instead" has said that it is a new day there
+    @Test
+    public void theDayThatIsSavedCountsAlsoAfterAFlight() {
+        final LocalDate landed = LocalDate.of(2026, 1, 7);
+        final Map<LocalDate, List<ListedCheckIn>> days = CheckInsByDayKt.byDay(List.of(
+                new ListedCheckIn(1, at("2026-01-06T11:00", LOS_ANGELES)),
+                new ListedCheckIn(2, at("2026-01-07T16:00", TOKYO), landed),
+                new ListedCheckIn(3, at("2026-01-07T18:00", TOKYO))));
+        assertEquals(1, days.get(landed.minusDays(1)).size());
+        assertEquals(2, days.get(landed).size());
     }
 
     // The same place has another offset the next morning, and nobody has flown

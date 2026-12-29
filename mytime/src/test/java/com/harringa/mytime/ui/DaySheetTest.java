@@ -363,13 +363,13 @@ public class DaySheetTest {
         delete("12:00");
         add("10:00");
 
-        final CheckInChanges changes = sheet.getChanges().toSave(list().all(), DAY);
+        final CheckInChanges changes = sheet.getChanges().toSave(list(), DAY);
 
         assertEquals(Map.of(1L, at(DAY, "09:00").toInstant(), 2L, at(DAY, "12:00").toInstant(),
                 3L, at(DAY, "17:00").toInstant()), changes.getSeen());
         assertEquals(Map.of(3L, at(DAY, "17:30").toInstant()), changes.getMoved());
         assertEquals(List.of(2L), List.copyOf(changes.getDeleted()));
-        assertEquals(List.of(at(DAY, "10:00")), changes.getAdded());
+        assertEquals(List.of(new CheckInChanges.Added(at(DAY, "10:00"))), changes.getAdded());
     }
 
     // The check-in that comes after a flight counts for this day once this one has no check-out
@@ -399,13 +399,616 @@ public class DaySheetTest {
         save(TODAY, "08:00");
         addABreak("12:00", "12:30");
 
-        final CheckInChanges changes = sheet.getChanges().toSave(list().all(), DAY);
+        final CheckInChanges changes = sheet.getChanges().toSave(list(), DAY);
 
         assertEquals(Set.of(2L, 3L, 4L), changes.getSeen().keySet());
         for (LocalDate date : List.of(DAY.minusDays(1), DAY, DAY.plusDays(1))) {
             assertTrue(changes.getSpan().contains(at(date, "00:00").toInstant()));
             assertTrue(changes.getSpan().contains(at(date, "23:59").toInstant()));
         }
+    }
+
+    // ---- A shift through midnight ----
+
+    @Test
+    public void aCheckOutThatIsSetToTheMorningIsOfTheNextDate() {
+        save(DAY, "22:00");
+        add("06:00");
+
+        assertRows("In 22:00", "Out 06:00 next new");
+        assertWouldBe("8h0");
+        final CheckInChanges changes = sheet.getChanges().toSave(list(), DAY);
+        assertEquals(List.of(new CheckInChanges.Added(at(DAY.plusDays(1), "06:00"), DAY, List.of(1L))), changes.getAdded());
+        // The check-in too now says which day it is of
+        assertEquals(Map.of(1L, DAY), changes.getDays());
+    }
+
+    // 5 PM is a check-out that has no check-in, and 8 AM the shorter day of the two that it can make
+    @Test
+    public void whereATimeCanBeOfTwoDatesTheUserCanTakeTheOtherOne() {
+        save(DAY, "17:00");
+        add("08:00");
+        assertRows("In 08:00 new", "Out 17:00");
+        assertNull(sheet.getChanges().toSave(list(), DAY).getAdded().get(0).getDay());
+
+        switchDate("08:00");
+        assertRows("In 17:00", "Out 08:00 next new");
+        assertWouldBe("15h0");
+        // What they have said counts, whichever minute it is
+        change("08:00", "07:30");
+        assertRows("In 17:00", "Out 07:30 next new");
+
+        switchDate("07:30");
+        assertRows("In 07:30 new", "Out 17:00");
+        assertWouldBe("9h30");
+        assertEquals(Map.of(), sheet.getChanges().toSave(list(), DAY).getDays());
+    }
+
+    @Test
+    public void aTimeThatCanOnlyBeOfOneDateHasNoOther() {
+        save(DAY, "08:00", "17:00");
+        add("12:00");
+        change("17:00", "17:30");
+        assertTrue(allRows().stream().allMatch(row -> row.getOnTheOtherDate() == null));
+        // The next date has a shift of its own by then, or it is yet to come
+        save(DAY.plusDays(1), "04:00", "09:00");
+        sheet = new DaySheet(DAY.plusDays(1));
+        now = at(TODAY, "03:00");
+        add("03:30");
+        assertRows("In 03:30 new", "Out 04:00", "In 09:00");
+        assertNull(row("03:30", false).getOnTheOtherDate());
+    }
+
+    // From seven to seven, night after night. The first of the two is as far from seven in the evening as the other.
+    @Test
+    public void aNightOfTwelveHoursEndsInTheMorningAfterIt() {
+        save(DAY, "19:00");
+        add("07:00");
+        assertRows("In 19:00", "Out 07:00 next new");
+
+        // Also where the night before has ended at the same time, or later
+        saved.clear();
+        saveFor(DAY.minusDays(1), at(DAY.minusDays(1), "19:00"), at(DAY, "07:15"));
+        save(DAY, "19:00");
+        for (String end : List.of("07:15", "07:00")) {
+            sheet = new DaySheet(DAY);
+            add(end);
+            assertRows("In 19:00", "Out " + end + " next new");
+            assertEquals(2, list().with(sheet.getChanges(), DAY).ofDay(DAY.minusDays(1)).size());
+        }
+    }
+
+    // It is the evening that has no end, whatever else the day has
+    @Test
+    public void aTimeAfterMidnightEndsTheEveningOfADayWithAnotherShift() {
+        save(DAY, "09:00", "17:00", "20:00");
+        add("01:00");
+        assertRows("In 09:00", "Out 17:00", "In 20:00", "Out 01:00 next new");
+        assertWouldBe("13h0");
+        // And a morning that has no start
+        saved.clear();
+        save(DAY, "12:00", "13:00", "17:00");
+        sheet = new DaySheet(DAY);
+        add("08:00");
+        assertRows("In 08:00 new", "Out 12:00", "In 13:00", "Out 17:00");
+    }
+
+    // At 5:35 they know that they will leave at 5:45
+    @Test
+    public void aTimeOfTheMorningStaysOneWhenItIsSetForLater() {
+        now = at(DAY.plusDays(1), "05:35");
+        saveFor(DAY, at(DAY, "22:00"), at(DAY.plusDays(1), "05:30"));
+        change("05:30", "05:45");
+        assertRows("In 22:00", "Out 05:45 next was 05:30");
+        change("05:45", "07:00");
+        assertRows("In 22:00", "Out 07:00 next was 05:30");
+
+        saved.clear();
+        sheet = new DaySheet(DAY);
+        save(DAY, "22:00");
+        add("06:00");
+        assertRows("In 22:00", "Out 06:00 next new");
+        // Not for hours ahead
+        sheet = new DaySheet(DAY);
+        add("08:00");
+        assertRows("In 08:00 new", "Out 22:00");
+    }
+
+    // They have said so with "Check out instead"
+    @Test
+    public void theEndOfAVeryLongShiftStaysOnItsDate() {
+        saveFor(DAY, at(DAY, "13:00"), at(DAY.plusDays(1), "06:00"));
+        change("06:00", "06:10");
+        assertRows("In 13:00", "Out 06:10 next was 06:00");
+        change("06:10", "05:00");
+        assertRows("In 13:00", "Out 05:00 next was 06:00");
+    }
+
+    @Test
+    public void theDateThatWasTakenCanBeTakenBack() {
+        save(DAY, "14:00", "23:00");
+        add("00:30");
+        assertRows("In 14:00", "Out 23:00", "In 00:30 next new");
+        switchDate("00:30");
+        assertRows("In 00:30 new", "Out 14:00", "In 23:00");
+        switchDate("00:30");
+        assertRows("In 14:00", "Out 23:00", "In 00:30 next new");
+        // In the middle of a night there is nothing to ask
+        saved.clear();
+        sheet = new DaySheet(DAY);
+        saveFor(DAY, at(DAY, "22:00"), at(DAY.plusDays(1), "06:00"));
+        add("02:00");
+        assertRows("In 22:00", "Out 02:00 next new", "In 06:00 next");
+        assertTrue(allRows().stream().allMatch(row -> row.getOnTheOtherDate() == null));
+    }
+
+    // From 1.6, where nobody has tapped "Still checked in". Or they had forgotten to check in that night, and the button
+    // was a check-in when they left. It is there, on the next day.
+    @Test
+    public void aTimeThatTheNextDayHasIsSavedAlready() {
+        save(DAY, "22:00");
+        save(DAY.plusDays(1), "06:00");
+        add("06:00");
+        assertRefused(Why.IS_SAVED, "06:00", "06:00");
+        assertEquals(DAY.plusDays(1), sheet.getRefused().isOf());
+        // Also after a rotation
+        assertEquals(sheet.getRefused(), DaySheet.Companion.fromSaved(sheet.toSaved()).getRefused());
+    }
+
+    // Seven to seven by day, and the start of this one was forgotten. The next one began at the same time.
+    @Test
+    public void theStartOfALongDayIsNotTakenForThatOfTheNextOne() {
+        save(DAY, "19:00");
+        save(DAY.plusDays(1), "07:00", "19:00");
+        add("07:00");
+        assertRows("In 07:00 new", "Out 19:00");
+    }
+
+    // The clock shows the time of the break twice in the sheet of Tuesday: the first is of Monday's shift
+    @Test
+    public void aBreakInOneOfManyNightsIsOfThatNight() {
+        for (int night = -1; night <= 1; night++) {
+            saveFor(DAY.plusDays(night), at(DAY.plusDays(night), "17:00"), at(DAY.plusDays(night + 1), night == 0 ? "01:30" : "01:00"));
+        }
+        for (String[] pause : new String[][] {{"00:20", "00:50"}, {"00:30", "01:10"}, {"23:45", "00:15"}, {"17:30", "18:00"}}) {
+            sheet = new DaySheet(DAY);
+            addABreak(pause[0], pause[1]);
+            assertNull(sheet.getRefused());
+            final CheckInList then = list().with(sheet.getChanges(), DAY);
+            assertEquals(pause[0], 4, then.ofDay(DAY).size());
+            assertEquals(2, then.ofDay(DAY.minusDays(1)).size());
+            assertEquals(2, then.ofDay(DAY.plusDays(1)).size());
+        }
+    }
+
+    // They came in half an hour earlier, when the night before was not over for them yet
+    @Test
+    public void aStartThatIsMovedToTheEndOfTheNightBeforeDoesNotBecomeAnEnd() {
+        saveFor(DAY.minusDays(1), at(DAY.minusDays(1), "22:00"), at(DAY, "06:00"));
+        save(DAY, "06:30", "14:30");
+        change("06:30", "06:00");
+        assertRefused(Why.IS_SAVED, "06:00", "06:00");
+        assertRows("In 06:30", "Out 14:30");
+        // And one that was forgotten is of the day that it is closer to
+        saved.get(DAY).remove(0);
+        add("06:00");
+        assertRefused(Why.IS_SAVED, "06:00", "06:00");
+    }
+
+    // They go home at one every night, and one check-out was too early
+    @Test
+    public void anEndCanMoveToTheHourThatTheNightBeforeEndedAt() {
+        saveFor(DAY.minusDays(1), at(DAY.minusDays(1), "17:00"), at(DAY, "01:00"));
+        save(DAY, "17:00", "23:30");
+        change("23:30", "01:00");
+        assertNull(sheet.getRefused());
+        assertRows("In 17:00", "Out 01:00 next was 23:30");
+    }
+
+    // They tapped twice in the evening, as they had forgotten to check in. That is no shift through the night.
+    @Test
+    public void aCheckOutThatIsMovedToTheMorningIsWhenTheyCame() {
+        save(DAY, "17:30", "17:31");
+        change("17:31", "08:30");
+        assertRows("In 08:30 was 17:31", "Out 17:30");
+        // And from there to a time that is a bit later, past midnight, it is still when they went
+        saved.clear();
+        sheet = new DaySheet(DAY);
+        save(DAY, "10:00", "23:50");
+        change("23:50", "00:00");
+        assertRows("In 10:00", "Out 00:00 next was 23:50");
+    }
+
+    // The picker opens in the afternoon, and the first try is 12 hours off
+    @Test
+    public void aSlipBetweenAmAndPmIsPutRightInTheSheet() {
+        save(DAY, "17:00");
+        add("20:00");
+        change("20:00", "08:00");
+        assertRows("In 08:00 new", "Out 17:00");
+
+        // Also with the same hours on the day after
+        for (boolean isEachDay : new boolean[] {false, true}) {
+            saved.clear();
+            sheet = new DaySheet(DAY);
+            save(DAY, "09:00", "17:00");
+            if (isEachDay) {
+                save(DAY.plusDays(1), "09:00", "17:00");
+            }
+            change("09:00", "21:00");
+            assertRows("In 17:00", "Out 21:00 was 09:00");
+            change("21:00", "09:00");
+            assertRows("In 09:00", "Out 17:00");
+        }
+
+        // It was saved so, and is put right in one go
+        saved.clear();
+        sheet = new DaySheet(DAY);
+        save(DAY, "17:00", "20:00");
+        change("20:00", "08:00");
+        assertRows("In 08:00 was 20:00", "Out 17:00");
+    }
+
+    @Test
+    public void aSlipBetweenAmAndPmIsPutRightInANightToo() {
+        for (int night = -1; night <= 1; night++) {
+            saveFor(DAY.plusDays(night), at(DAY.plusDays(night), "22:00"), at(DAY.plusDays(night + 1), "06:00"));
+        }
+        change("06:00", "18:00");
+        change("18:00", "06:00");
+        assertNull(sheet.getRefused());
+        assertRows("In 22:00", "Out 06:00 next");
+        assertTrue(sheet.getCanClose());
+    }
+
+    // On the date that the user has picked, whatever the time is set to after that
+    @Test
+    public void theDateThatIsPickedStays() {
+        save(DAY, "17:00");
+        add("08:00");
+        switchDate("08:00");
+        change("08:00", "08:10");
+        assertRows("In 17:00", "Out 08:10 next new");
+    }
+
+    // Nobody has picked the date: it was a guess, while the shift was not too long for it
+    @Test
+    public void aSlipIsPutRightAlsoAfterAnotherChange() {
+        save(DAY, "13:45", "18:15");
+        change("18:15", "05:30");
+        change("13:45", "13:00");
+        change("05:30", "17:30");
+        assertRows("In 13:00 was 13:45", "Out 17:30 was 18:15");
+    }
+
+    // They came at five past, and are still at work, or have forgotten to check out
+    @Test
+    public void aTimeCanMoveABitOverMidnightInADayThatIsMissingOne() {
+        final LocalDate next = DAY.plusDays(1);
+        saveFor(DAY, at(DAY, "23:55"), at(next, "03:00"), at(next, "03:30"));
+        for (String time : List.of("23:55", "00:05")) {
+            final String to = time.equals("23:55") ? "00:05" : "23:55";
+            change(time, to);
+            assertRows(to.equals("23:55") ? "In 23:55" : "In 00:05 next was 23:55", "Out 03:00 next", "In 03:30 next");
+        }
+        delete("23:55");
+        add("00:10");
+        assertRows("23:55 deleted", "In 00:10 next new", "Out 03:00 next", "In 03:30 next");
+
+        // Back from a break
+        saved.clear();
+        sheet = new DaySheet(DAY);
+        saveFor(DAY, at(DAY, "18:00"), at(DAY, "23:20"), at(DAY, "23:50"));
+        change("23:50", "00:05");
+        assertRows("In 18:00", "Out 23:20", "In 00:05 next was 23:50");
+        saved.clear();
+        sheet = new DaySheet(DAY);
+        saveFor(DAY, at(DAY, "18:00"), at(DAY, "23:20"), at(next, "00:05"));
+        change("00:05", "23:50");
+        assertRows("In 18:00", "Out 23:20", "In 23:50 was 00:05");
+    }
+
+    // They began after midnight, and have forgotten to check out. The night before ended at the same time.
+    @Test
+    public void theEndOfANightThatBeganAfterMidnightIsOnTheNextDate() {
+        final LocalDate next = DAY.plusDays(1);
+        saveFor(DAY.minusDays(1), at(DAY.minusDays(1), "22:00"), at(DAY, "06:00"));
+        save(DAY, "22:00");
+        change("22:00", "00:30");
+        add("06:00");
+        assertRows("In 00:30 next was 22:00", "Out 06:00 next new");
+
+        // It was saved so before
+        for (String[] shift : new String[][] {{"00:30", "06:00"}, {"00:05", "08:00"}, {"01:00", "10:00"}}) {
+            saved.remove(DAY);
+            sheet = new DaySheet(DAY);
+            saveFor(DAY, at(next, shift[0]));
+            add(shift[1]);
+            assertRows("In " + shift[0] + " next", "Out " + shift[1] + " next new");
+        }
+        // And this one is the end, whose start they have forgotten
+        for (String[] shift : new String[][] {{"19:00", "07:00"}, {"18:15", "06:15"}, {"17:00", "01:00"}, {"16:00", "05:00"}}) {
+            saved.remove(DAY);
+            sheet = new DaySheet(DAY);
+            saveFor(DAY, at(next, shift[1]));
+            add(shift[0]);
+            assertRows("In " + shift[0] + " new", "Out " + shift[1] + " next");
+        }
+    }
+
+    // An early shift and a night one on the same day. The second ends at the minute that the first began.
+    @Test
+    public void theEndOfANightCanBeAtTheMinuteThatItsDayBegan() {
+        save(DAY, "07:00", "15:00", "23:00");
+        add("07:00");
+        assertNull(sheet.getRefused());
+        assertRows("In 07:00", "Out 15:00", "In 23:00", "Out 07:00 next new");
+
+        // Not with nothing to end
+        saved.clear();
+        sheet = new DaySheet(DAY);
+        save(DAY, "07:00", "15:00");
+        add("07:00");
+        assertRefused(Why.IS_SAVED, "07:00", "07:00");
+    }
+
+    // 2:30 is not there on the Sunday that the clocks go forward, and is on the Monday that the shift ends on
+    @Test
+    public void aTimeThatTheSheetsDateSkipsIsThereOnTheNextOne() {
+        final LocalDate sunday = LocalDate.of(2026, 3, 8);
+        now = at(sunday.plusDays(2), "12:00");
+        sheet = new DaySheet(sunday);
+        save(sunday, "18:00");
+        add("02:30");
+        assertRows("In 18:00", "Out 02:30 next new");
+
+        saved.clear();
+        sheet = new DaySheet(sunday);
+        save(sunday, "18:00", "23:50");
+        change("23:50", "02:20");
+        assertRows("In 18:00", "Out 02:20 next was 23:50");
+
+        saved.clear();
+        saveFor(sunday, at(sunday, "22:00"), at(sunday.plusDays(1), "06:00"));
+        for (String[] pause : new String[][] {{"02:15", "02:45"}, {"23:50", "02:10"}}) {
+            sheet = new DaySheet(sunday);
+            addABreak(pause[0], pause[1]);
+            assertNull(sheet.getRefused());
+            assertEquals(pause[1], shown(sheet.getChanges().getAdded().get(1).getMoment()));
+        }
+    }
+
+    // They came at five past, and are still at work. It is the shift of the day before all the same.
+    @Test
+    public void theStartOfANightCanMoveOverMidnightByItself() {
+        final LocalDate next = DAY.plusDays(1);
+        now = at(next, "02:00");
+        saveFor(DAY.minusDays(1), at(DAY.minusDays(1), "23:55"), at(DAY, "08:00"));
+        save(DAY, "23:55");
+        change("23:55", "00:05");
+        assertRows("In 00:05 next was 23:55");
+        assertEquals(1, list().with(sheet.getChanges(), DAY).ofDay(DAY).size());
+        assertWouldBe("1h55 instead of 2h5");
+        change("00:05", "23:50");
+        assertRows("In 23:50 was 23:55");
+
+        // It is saved so, and was right before
+        saved.clear();
+        sheet = new DaySheet(DAY);
+        saveFor(DAY, at(next, "00:05"));
+        assertRows("In 00:05 next");
+        change("00:05", "23:55");
+        assertRows("In 23:55 was 00:05");
+        change("23:55", "00:10");
+        assertRows("In 00:10 next was 00:05");
+
+        // Not over the start of the next day
+        saved.clear();
+        sheet = new DaySheet(DAY);
+        now = at(next, "17:00");
+        save(DAY, "22:00");
+        save(next, "00:30", "08:00");
+        change("22:00", "01:00");
+        assertRows("In 01:00 was 22:00");
+    }
+
+    // The break was from half past twelve to one, in one of many nights, or in one that goes on
+    @Test
+    public void aBreakCanMoveOverMidnightOneEndAtATime() {
+        final LocalDate next = DAY.plusDays(1);
+        saveFor(DAY.minusDays(1), at(DAY.minusDays(1), "22:00"), at(DAY, "06:00"));
+        saveFor(DAY, at(DAY, "22:00"), at(DAY, "23:00"), at(DAY, "23:30"), at(next, "06:00"));
+        change("23:00", "00:30");
+        change("23:30", "01:00");
+        assertRows("In 22:00", "Out 00:30 next was 23:00", "In 01:00 next was 23:30", "Out 06:00 next");
+
+        saved.clear();
+        sheet = new DaySheet(DAY);
+        now = at(next, "02:00");
+        save(DAY, "18:00", "21:30", "22:00");
+        change("21:30", "00:30");
+        change("22:00", "01:00");
+        assertRows("In 18:00", "Out 00:30 next was 21:30", "In 01:00 next was 22:00");
+    }
+
+    // The next time that is added is not the one whose date they picked
+    @Test
+    public void aDateThatIsPickedIsForgottenOnceItIsSaved() {
+        save(DAY, "17:00");
+        add("08:00");
+        switchDate("08:00");
+        saveFor(DAY, at(DAY.plusDays(1), "08:00"));
+        sheet = sheet.with(sheet.getChanges().notYetIn(list()), null);
+        assertRows("In 17:00", "Out 08:00 next");
+        add("23:40");
+        change("23:40", "00:10");
+        assertRows("In 17:00", "Out 00:10 next new", "In 08:00 next");
+    }
+
+    @Test
+    public void theFirstTimeAfterMidnightCanMoveToBeforeIt() {
+        saveFor(DAY, at(DAY.plusDays(1), "00:05"), at(DAY.plusDays(1), "08:00"));
+        save(DAY.plusDays(1), "20:00", "23:00");
+        change("00:05", "23:50");
+        assertRows("In 23:50 was 00:05", "Out 08:00 next");
+    }
+
+    @Test
+    public void sevenToSevenIsTheSameInTheNightThatTheClocksGoBack() {
+        final LocalDate night = LocalDate.of(2026, 10, 31);
+        sheet = new DaySheet(night);
+        save(night, "19:00");
+        add("07:00");
+        assertRows("In 19:00", "Out 07:00 next new");
+    }
+
+    // What is left is the end, so it is the start that is missing
+    @Test
+    public void theStartOfANightCanBeDeletedAndAddedAgain() {
+        saveFor(DAY, at(DAY, "19:00"), at(DAY.plusDays(1), "07:00"));
+        delete("19:00");
+        add("18:45");
+        assertRows("In 18:45 new", "19:00 deleted", "Out 07:00 next");
+    }
+
+    // The end that the picker opens with is ten minutes ahead, which is fine by day as well
+    @Test
+    public void aBreakCanEndInAFewMinutesPastMidnight() {
+        now = at(DAY.plusDays(1), "00:05");
+        save(DAY, "16:00");
+        openABreak();
+        pick("23:45");
+        assertEquals(LocalTime.of(0, 15), shownInThePicker());
+        pick("00:15");
+        assertNull(sheet.getRefused());
+        assertRows("In 16:00", "Out 23:45 new", "In 00:15 next new");
+    }
+
+    @Test
+    public void aBreakDoesNotOpenAtATimeThatIsThere() {
+        save(TODAY, "12:00");
+        sheet = new DaySheet(TODAY);
+        openABreak();
+        assertEquals(LocalTime.of(17, 22), shownInThePicker());
+    }
+
+    // Two in the morning instead of the afternoon. It is in the middle of the night before, and that would go on.
+    @Test
+    public void aNightThatWouldGoOnAgainIsAWarning() {
+        saveFor(DAY.minusDays(1), at(DAY.minusDays(1), "22:00"), at(DAY, "06:00"));
+        save(DAY, "13:00");
+        now = at(DAY, "14:30");
+        change("13:00", "02:00");
+        assertWouldBe("12h30, checked in since 06:00!");
+        assertEquals(DAY.minusDays(1), NextCheckIn.ofChanges(
+                DAY, sheet.getChanges(), now, list(), list().with(sheet.getChanges(), DAY)).getDay());
+    }
+
+    @Test
+    public void aDayOfMoreThanADayIsAWarning() {
+        saveFor(DAY, at(DAY, "22:00"), at(DAY.plusDays(1), "06:00"));
+        change("06:00", "14:00");
+        assertWouldBe("16h0 instead of 8h0");
+        change("22:00", "06:00");
+        assertWouldBe("32h0 instead of 8h0!");
+    }
+
+    @Test
+    public void aTimeInTheNextShiftIsNotOfThisOne() {
+        save(DAY, "22:00");
+        save(DAY.plusDays(1), "05:00", "13:00");
+        add("06:00");
+        assertRows("In 06:00 new", "Out 22:00");
+    }
+
+    @Test
+    public void theTimesOfAShiftChangeOnTheDatesThatTheyAreOn() {
+        saveFor(DAY, at(DAY, "22:00"), at(DAY.plusDays(1), "06:00"));
+        change("06:00", "05:30");
+        assertRows("In 22:00", "Out 05:30 next was 06:00");
+        assertWouldBe("7h30 instead of 8h0");
+        change("05:30", "23:30");
+        assertRows("In 22:00", "Out 23:30 was 06:00");
+        change("23:30", "05:45");
+        assertRows("In 22:00", "Out 05:45 next was 06:00");
+        change("22:00", "21:00");
+        assertRows("In 21:00 was 22:00", "Out 05:45 next was 06:00");
+        // The day stays with both, or the night would come apart
+        assertEquals(Map.of(), sheet.getChanges().toSave(list(), DAY).getDays());
+        change("21:00", "00:30");
+        assertRows("In 00:30 next was 22:00", "Out 05:45 next was 06:00");
+    }
+
+    @Test
+    public void aBreakCanBeOnEitherSideOfMidnightAndThroughIt() {
+        saveFor(DAY, at(DAY, "22:00"), at(DAY.plusDays(1), "06:00"));
+        openABreak();
+        assertEquals(LocalTime.of(2, 0), shownInThePicker());
+        pick("02:00");
+        pick("02:30");
+        assertRows("In 22:00", "Out 02:00 next new", "In 02:30 next new", "Out 06:00 next");
+        assertWouldBe("7h30 instead of 8h0");
+
+        addABreak("22:30", "22:45");
+        addABreak("23:45", "00:15");
+        assertRows("In 22:00", "Out 22:30 new", "In 22:45 new", "Out 23:45 new", "In 00:15 next new",
+                "Out 02:00 next new", "In 02:30 next new", "Out 06:00 next");
+        assertWouldBe("6h45 instead of 8h0");
+        final CheckInChanges changes = sheet.getChanges().toSave(list(), DAY);
+        assertEquals(6, changes.getAdded().size());
+        assertTrue(changes.getAdded().stream().allMatch(added -> DAY.equals(added.getDay())));
+
+        openABreak();
+        pick("07:00");
+        assertRefused(Why.NOT_CHECKED_IN, "07:00", "07:00");
+    }
+
+    // The day that they have seen stays, also once nothing of it is on its own date
+    @Test
+    public void whatIsLeftOfAShiftStaysOnItsDay() {
+        saveFor(DAY, at(DAY, "22:00"), at(DAY.plusDays(1), "02:00"), at(DAY.plusDays(1), "02:30"), at(DAY.plusDays(1), "06:00"));
+        delete("22:00");
+        delete("02:00");
+        assertRows("22:00 deleted", "02:00 next deleted", "In 02:30 next", "Out 06:00 next");
+        assertEquals(Map.of(), sheet.getChanges().toSave(list(), DAY).getDays());
+        takeBackDeleted("22:00");
+        assertRows("In 22:00", "02:00 next deleted", "Out 02:30 next", "In 06:00 next");
+    }
+
+    // From before the app knew the day of a shift, with "Still checked in". The totals that they have seen stay.
+    @Test
+    public void aDayWithACheckInAtMidnightKeepsWhatItHas() {
+        final LocalDate next = DAY.plusDays(1);
+        save(DAY, "22:00", "23:59");
+        save(next, "00:00", "06:00");
+        assertRows("In 22:00", "Out 23:59");
+        change("22:00", "21:00");
+        assertWouldBe("2h59 instead of 1h59");
+        assertEquals(Map.of(), sheet.getChanges().toSave(list(), DAY).getDays());
+        assertEquals(2, list().with(sheet.getChanges(), DAY).ofDay(next).size());
+        // The times of the next date are not of this sheet
+        add("03:00");
+        assertRows("In 03:00 new", "Out 21:00 was 22:00", "In 23:59");
+    }
+
+    @Test
+    public void theHoursOfAShiftAreThoseThatPassedInTheNightsThatTheClocksChange() {
+        now = at(LocalDate.of(2026, 12, 1), "12:00");
+        for (String day : List.of("2026-03-07 7h0", "2026-10-31 9h0")) {
+            saved.clear();
+            final LocalDate date = LocalDate.parse(day.substring(0, 10));
+            sheet = new DaySheet(date);
+            save(date, "22:00");
+            add("06:00");
+            assertRows("In 22:00", "Out 06:00 next new");
+            assertWouldBe(day.substring(11));
+        }
+        // 1:30 AM is there twice, and each is one of the shift
+        openABreak();
+        pick("01:15");
+        pick("01:45");
+        assertEquals(Duration.ofMinutes(30), Duration.between(
+                sheet.getChanges().getAdded().get(1).getMoment(), sheet.getChanges().getAdded().get(2).getMoment()));
     }
 
     // ---- What the day would be ----
@@ -620,6 +1223,12 @@ public class DaySheetTest {
         }
     }
 
+    private void saveFor(LocalDate day, ZonedDateTime... moments) {
+        for (ZonedDateTime moment : moments) {
+            saved.computeIfAbsent(day, it -> new ArrayList<>()).add(new ListedCheckIn(++lastId, moment, day));
+        }
+    }
+
     private CheckInList list() {
         return new CheckInList(saved);
     }
@@ -633,6 +1242,12 @@ public class DaySheetTest {
         final DaySheet.Row row = row(time, false);
         sheet = sheet.changing(row.getId(), row.getMoment(), now, true);
         pick(to);
+    }
+
+    private void switchDate(String time) {
+        final DaySheet.Row row = row(time, false);
+        assertNotEquals(null, row.getOnTheOtherDate());
+        sheet = sheet.onTheOtherDate(row.getId(), row.getOnTheOtherDate(), list());
     }
 
     private void delete(String time) {
@@ -682,7 +1297,7 @@ public class DaySheetTest {
     }
 
     private List<DaySheet.Row> allRows() {
-        return sheet.rows(list(), list().with(sheet.getChanges(), sheet.getDay()));
+        return sheet.rows(list(), list().with(sheet.getChanges(), sheet.getDay()), now);
     }
 
     private DaySheet.Row row(String time, boolean isDeleted) {
@@ -694,7 +1309,8 @@ public class DaySheetTest {
     private List<String> rows() {
         final List<String> rows = new ArrayList<>();
         for (DaySheet.Row row : allRows()) {
-            final String time = shown(row.getMoment());
+            final String time = shown(row.getMoment()) + (sheet.getDay().plusDays(1).equals(row.getDate())
+                    && isOnOneClock() ? " next" : "");
             if (row.isDeleted()) {
                 rows.add(time + " deleted");
             } else {
@@ -703,6 +1319,11 @@ public class DaySheetTest {
             }
         }
         return rows;
+    }
+
+    // Not in the tests of flights, which have other days than the sheet's as a matter of course
+    private boolean isOnOneClock() {
+        return allRows().stream().map(row -> row.getMoment().getZone()).distinct().count() <= 1;
     }
 
     private void assertRows(String... rows) {

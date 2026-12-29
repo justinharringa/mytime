@@ -97,7 +97,7 @@ combination:
 |---|---|
 | Each size, at 100% and 200% text | What has no room is cut off. 200% on `SMALL` is where it breaks first |
 | Left-handed | It mirrors the bar with the buttons, and nothing else shows a mistake in that |
-| Each state: no check-ins, checked in, just saved with Undo, a warning for the time that is set, "Still checked in", a day with several | They share one place, and on `LOW` one can push out another |
+| Each state: no check-ins, checked in, just saved with Undo, a warning for the time that is set, "Check in instead" and "Check out instead" after midnight, a day with several | They share one place, and on `LOW` one can push out another |
 | By night (`PHONE_BY_NIGHT`) | Each colour has a day and a night version |
 | API 26, and 28 for a dialog, which the test library cannot look at before that | The library's colours, not the system's from the wallpaper |
 

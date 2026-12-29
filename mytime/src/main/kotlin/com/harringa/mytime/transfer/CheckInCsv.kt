@@ -16,8 +16,10 @@ import java.time.format.DateTimeFormatter
 import java.time.format.DateTimeFormatterBuilder
 import java.time.format.ResolverStyle
 import java.time.temporal.ChronoField
+import java.time.temporal.ChronoUnit
 import java.util.Locale
 import java.util.regex.Pattern
+import kotlin.math.abs
 
 /**
  * The file an export writes and an import reads: UTF-8 text, four values per line.
@@ -40,14 +42,15 @@ import java.util.regex.Pattern
  *    is known, and where the export was made if not.
  * 2. The ID of the time zone it was made in, or nothing if that is not known. The offset does not
  *    say which one it was: several have the same.
- * 3. For shifts through midnight: the day it counts for, or nothing where that follows from
- *    its local time and its zone, as `byDay` has it. This version writes none.
+ * 3. For shifts through midnight: the day it counts for (`2026-01-05`), or nothing where that follows
+ *    from its local time and its zone, as `byDay` has it. A shift has it on each of its times. Versions
+ *    of the app that did not know such shifts refuse a file with one.
  * 4. For separate lists: the name of the list it is in, or nothing for the one that is open when
  *    the file is read. This version writes none.
  *
- * A file with a day or a list in it comes from a later version, which knows what to do with them.
+ * A file with a list in it comes from a later version, which knows what to do with it.
  * This one refuses it ([CsvProblem.NewerValue]) rather than read it as something else. So a later
- * version can start to use those columns, and files without them can still be read by this one. One that
+ * version can start to use that column, and files without it can still be read by this one. One that
  * adds columns or changes a value's meaning takes the next number (`mytime-check-ins-v3,note`).
  *
  * A line may leave the offset out (`2026-01-05T09:00`). It is then a local time in the zone on the
@@ -91,6 +94,12 @@ object CheckInCsv {
      */
     const val MAX_CHECK_INS_ON_ONE_DAY = 5_000
 
+    /**
+     * How far from its date the day of a check-in can be. A shift ends on the next date at the latest, a
+     * flight can go over the date line, and without a zone its date is the one where the file is read.
+     */
+    private const val MAX_DAYS_FROM_ITS_DATE = 3
+
     /** The longest line [read] takes in. A check-in that this version writes has fewer than 200. */
     const val MAX_LINE_LENGTH = 1_000
 
@@ -109,11 +118,13 @@ object CheckInCsv {
 
     private val END_LINE = Regex(Regex.escape(END) + "([0-9]{1,9})")
 
+    private const val WRITTEN_DATE = "[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])"
+
     // A check-in as an export writes it (OffsetDateTime.toString): what a cut can leave the
     // start of. A month, day and time that a clock shows; seconds, if any, with 3, 6 or 9
     // digits of their fraction; an offset of hours and minutes, and seconds if it has them.
     private const val WRITTEN_TIME =
-        "[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]" +
+        "${WRITTEN_DATE}T([01][0-9]|2[0-3]):[0-5][0-9]" +
             "(:[0-5][0-9](\\.[0-9]{3}|\\.[0-9]{6}|\\.[0-9]{9})?)?" +
             "(Z|[+-][0-9]{2}:[0-9]{2}(:[0-9]{2})?)"
 
@@ -122,7 +133,7 @@ object CheckInCsv {
     // could take one that makes the line too long to be read again after the next export.
     private const val ZONE_ID = "[A-Za-z+-][A-Za-z0-9~/._+:-]{0,99}"
 
-    private val WRITTEN_CHECK_IN: Pattern = Pattern.compile("$WRITTEN_TIME,($ZONE_ID)?,,")
+    private val WRITTEN_CHECK_IN: Pattern = Pattern.compile("$WRITTEN_TIME,($ZONE_ID)?,($WRITTEN_DATE)?,")
     private val WRITTEN_CHECK_IN_V1: Pattern = Pattern.compile(WRITTEN_TIME)
 
     private val ZONE_ID_ONLY = Regex(ZONE_ID)
@@ -163,7 +174,7 @@ object CheckInCsv {
     /** One check-in as a line of the file, see [write]. */
     @JvmStatic
     fun format(checkIn: CheckIn, zone: ZoneId): String =
-        time(checkIn.moment, checkIn.knownZone() ?: zone) + "," + checkIn.zone.orEmpty() + ",,"
+        time(checkIn.moment, checkIn.knownZone() ?: zone) + "," + checkIn.zone.orEmpty() + "," + (checkIn.day ?: "") + ","
 
     /** The first value of that line. Seconds that are zero are left out. */
     @JvmStatic
@@ -174,7 +185,7 @@ object CheckInCsv {
      * first thing that is wrong with it. Never some of a file. Does not close [input].
      *
      * A line with neither an offset nor a time zone is a local time in [zone], and the days of
-     * [MAX_CHECK_INS_ON_ONE_DAY] are the days there.
+     * [MAX_CHECK_INS_ON_ONE_DAY] are the days there, where a check-in does not say which one it counts for.
      *
      * An export ends every line it writes. A file that stops in a line after the first, with
      * no line end after it, is [CsvProblem.CutShort] (after the line before it) if that line
@@ -240,7 +251,7 @@ object CheckInCsv {
                 ?: return if (line.isCut && format.isStartOfWrittenLine(text, checkIns.size)) {
                     CsvProblem.CutShort(lineBefore)
                 } else {
-                    CsvProblem.NotACheckIn(line.number, text, withZone = format == Format.V2)
+                    CsvProblem.NotACheckIn(line.number, text, withZone = format == Format.V2, withDay = !values?.getOrNull(2).isNullOrEmpty())
                 }
             if (values.isFromALaterVersion()) {
                 return CsvProblem.NewerValue(line.number)
@@ -248,7 +259,7 @@ object CheckInCsv {
             if (checkIns.size == MAX_CHECK_INS) {
                 return CsvProblem.TooManyCheckIns
             }
-            val day = checkIn.moment.atZone(zone).toLocalDate()
+            val day = checkIn.day ?: checkIn.moment.atZone(zone).toLocalDate()
             if (onEachDay.merge(day, 1, Int::plus)!! > MAX_CHECK_INS_ON_ONE_DAY) {
                 return CsvProblem.TooManyOnOneDay(line.number, day)
             }
@@ -313,12 +324,17 @@ object CheckInCsv {
             return null
         }
         // Without an offset, a time in a zone that this phone does not know could be any moment
-        return parse(values.first(), if (zoneId.isEmpty()) zone else CheckIn.zoneOrNull(zoneId))
-            ?.let { CheckIn(it, zoneId.ifEmpty { null }) }
+        val moment = parse(values.first(), if (zoneId.isEmpty()) zone else CheckIn.zoneOrNull(zoneId)) ?: return null
+        val written = values.getOrElse(2) { "" }
+        val day = CheckIn.dayOrNull(written)?.takeIf { day ->
+            val date = moment.atZone(zoneId.ifEmpty { null }?.let(CheckIn::zoneOrNull) ?: zone).toLocalDate()
+            abs(ChronoUnit.DAYS.between(date, day)) <= MAX_DAYS_FROM_ITS_DATE
+        }
+        return if (day == null && written.isNotEmpty()) null else CheckIn(moment, zoneId.ifEmpty { null }, day)
     }
 
-    // A day, or a list
-    private fun List<String>.isFromALaterVersion() = drop(2).any(String::isNotEmpty)
+    // A list
+    private fun List<String>.isFromALaterVersion() = drop(3).any(String::isNotEmpty)
 
     private fun laterFormat(firstLine: String): CsvProblem.NewerFormat? {
         // A spreadsheet may have put the whole line in quotes
@@ -449,14 +465,17 @@ sealed interface CsvProblem : CsvContents {
      * [line] reads [text], which is not a check-in.
      *
      * @param withZone whether the lines of this file have more on them than a time
+     * @param withDay whether this one has something for its day, which can be what is wrong with it: Excel
+     * writes a date in its own way
      */
     data class NotACheckIn @JvmOverloads constructor(
         val line: Int,
         val text: String,
         val withZone: Boolean = false,
+        val withDay: Boolean = false,
     ) : CsvProblem
 
-    /** [line] has a day or a list on it, which this version of the app does not know what to do with. */
+    /** [line] has a list on it, which this version of the app does not know what to do with. */
     data class NewerValue(val line: Int) : CsvProblem
 
     /** [line] is longer than [CheckInCsv.MAX_LINE_LENGTH]. */

@@ -10,6 +10,7 @@ import static org.junit.Assert.assertTrue;
 
 import android.content.Context;
 import android.content.ContextWrapper;
+import android.database.sqlite.SQLiteDatabase;
 import android.database.sqlite.SQLiteException;
 
 import androidx.test.core.app.ApplicationProvider;
@@ -36,6 +37,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
+import java.util.stream.Collectors;
 
 @RunWith(RobolectricTestRunner.class)
 public class CheckInContentProviderTest {
@@ -72,32 +74,94 @@ public class CheckInContentProviderTest {
                 provider.getAll());
     }
 
-    // One of the two without the other would turn in into out for the rest of the day
+    // ---- A shift through midnight ----
+
+    // Each time of the shift says which day it is of, also the one that was saved without a day
     @Test
-    public void checkInsThatBelongTogetherAreAllSavedOrNone() {
-        final ZoneId zone = ZoneId.systemDefault();
-        final ZonedDateTime beforeMidnight = NINE_AM.toLocalDate().atTime(23, 59).atZone(zone);
-        final ZonedDateTime midnight = beforeMidnight.plusSeconds(60);
-        assertTrue(CheckIns.save(provider, midnight.plusSeconds(20).toLocalDateTime()));
+    public void aCheckOutAfterMidnightIsSavedForTheDayBeforeWithTheRestOfTheShift() {
+        final long in = saveAt(NINE_AM.withHour(22)).getCheckIn().getId();
+        final LocalDate day = NINE_AM.toLocalDate();
 
-        assertNull(provider.saveAllNew(List.of(beforeMidnight, midnight), ZonedDateTime.now()));
-        assertEquals(List.of(midnight.plusSeconds(20).toInstant()), provider.getAllInstants());
+        final NewCheckIn out = saveForDay(NINE_AM.plusDays(1).withHour(6), day, in);
 
-        assertTrue(provider.deleteCheckIn(provider.getAllSaved().get(0).getId()));
-        assertEquals(2, provider.saveAllNew(List.of(beforeMidnight, midnight), ZonedDateTime.now()).size());
-        assertEquals(List.of(midnight.toInstant(), beforeMidnight.toInstant()), provider.getAllInstants());
+        assertEquals(List.of(in), out.getGotADay());
+        assertEquals(List.of(day, day), days());
+        // It has one now, and gets no other
+        final NewCheckIn again = saveForDay(NINE_AM.plusDays(1).withHour(7), day.plusDays(1), in);
+        assertEquals(List.of(), again.getGotADay());
+        assertEquals(List.of(day.plusDays(1), day, day), days());
     }
 
     @Test
-    public void deletesTheCheckInsOfTheseRowsAndNoOther() {
-        assertTrue(CheckIns.save(provider, NINE_AM));
-        final List<SavedCheckIn> two = provider.saveAllNew(List.of(
-                NINE_AM.withHour(12).atZone(ZoneId.systemDefault()),
-                NINE_AM.withHour(13).atZone(ZoneId.systemDefault())), ZonedDateTime.now());
+    public void aDuplicateGivesNoneOfTheOthersADay() {
+        final long in = saveAt(NINE_AM.withHour(22)).getCheckIn().getId();
+        assertNull(saveForDay(NINE_AM.withHour(22).withSecond(30), NINE_AM.toLocalDate(), in));
+        assertEquals(Collections.singletonList(null), days());
+    }
 
-        provider.deleteCheckIns(List.of(two.get(0).getId(), two.get(1).getId()));
+    @Test
+    public void theOthersHaveNoDayAgainOnceTheCheckOutIsUndone() {
+        final long in = saveAt(NINE_AM.withHour(22)).getCheckIn().getId();
+        final NewCheckIn out = saveForDay(NINE_AM.plusDays(1).withHour(6), NINE_AM.toLocalDate(), in);
 
-        assertEquals(List.of(NINE_AM), provider.getAll());
+        assertTrue(provider.deleteCheckIn(out.getCheckIn().getId(), out.getGotADay()));
+        assertEquals(Collections.singletonList(null), days());
+
+        // Gone already: whatever has become of the others since is not for this undo
+        final NewCheckIn next = saveForDay(NINE_AM.plusDays(1).withHour(6), NINE_AM.toLocalDate(), in);
+        assertFalse(provider.deleteCheckIn(out.getCheckIn().getId(), next.getGotADay()));
+        assertEquals(List.of(NINE_AM.toLocalDate(), NINE_AM.toLocalDate()), days());
+    }
+
+    // The check-in is from before the app saved zones, and is shown wherever the phone is
+    @Test
+    public void oneThatIsAddedToAShiftWithoutAZoneHasNoneEither() {
+        assertEquals(1, provider.saveCheckIns(List.of(new CheckIn(moment(NINE_AM.withHour(22)), null))));
+        final long in = provider.getAllSaved().get(0).getId();
+
+        final NewCheckIn out = saveForDay(NINE_AM.plusDays(1).withHour(6), NINE_AM.toLocalDate(), in);
+
+        assertNull(out.getCheckIn().getZone());
+    }
+
+    // More on the day that they count for, not on their dates
+    @Test
+    public void theLimitOfADayGoesByTheDayThatACheckInCountsFor() {
+        final LocalDate day = NINE_AM.toLocalDate();
+        final List<CheckIn> shift = List.of(
+                new CheckIn(moment(NINE_AM.withHour(22)), null, day),
+                new CheckIn(moment(NINE_AM.plusDays(1).withHour(2)), null, day),
+                new CheckIn(moment(NINE_AM.plusDays(1).withHour(3)), null, day));
+        assertEquals(new SaveResult.TooManyOnOneDay(day), provider.saveCheckIns(shift, new CheckInLimits(9, 2)));
+        assertEquals(new SaveResult.Saved(3), provider.saveCheckIns(shift, new CheckInLimits(9, 3)));
+        assertEquals(new SaveResult.TooManyOnOneDay(day), provider.saveCheckIns(
+                List.of(new CheckIn(moment(NINE_AM), null)), new CheckInLimits(9, 3)));
+        assertEquals(new SaveResult.Saved(1), provider.saveCheckIns(
+                List.of(new CheckIn(moment(NINE_AM.plusDays(1)), null)), new CheckInLimits(9, 3)));
+    }
+
+    // Nothing but this app writes there, and no check-in is lost over it
+    @Test
+    public void aDayThatIsNoneIsNotRead() {
+        assertEquals(1, provider.saveCheckIns(List.of(new CheckIn(moment(NINE_AM), null))));
+        try (SQLiteDatabase database = new DatabaseHelper(context).getWritableDatabase()) {
+            database.execSQL("UPDATE CheckIn SET day = 'soon'");
+        }
+        assertEquals(Collections.singletonList(null), days());
+    }
+
+    private NewCheckIn saveAt(LocalDateTime time) {
+        return provider.saveNew(time.atZone(ZoneId.systemDefault()), ZonedDateTime.now());
+    }
+
+    private NewCheckIn saveForDay(LocalDateTime time, LocalDate day, long... withThese) {
+        return provider.saveNew(time.atZone(ZoneId.systemDefault()), ZonedDateTime.now(), day,
+                Arrays.stream(withThese).boxed().collect(Collectors.toList()));
+    }
+
+    // Newest first
+    private List<LocalDate> days() {
+        return provider.getAllSaved().stream().map(SavedCheckIn::getDay).collect(Collectors.toList());
     }
 
     @Test
@@ -721,7 +785,7 @@ public class CheckInContentProviderTest {
         final ZonedDateTime skipped = LocalDateTime.of(2025, 3, 30, 2, 30).atZone(amsterdam);
         for (ZonedDateTime moment : List.of(first, second, skipped)) {
             assertEquals("Europe/Amsterdam",
-                    provider.saveAllNew(List.of(moment), moment).get(0).getZone());
+                    provider.saveNew(moment, moment).getCheckIn().getZone());
         }
 
         assertEquals(
@@ -748,7 +812,7 @@ public class CheckInContentProviderTest {
     }
 
     private String zoneOfOneAdded(ZonedDateTime moment, ZonedDateTime now) {
-        final SavedCheckIn added = provider.saveAllNew(List.of(moment), now).get(0);
+        final SavedCheckIn added = provider.saveNew(moment, now).getCheckIn();
         assertTrue(provider.deleteCheckIn(added.getId()));
         return added.getZone();
     }

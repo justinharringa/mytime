@@ -70,6 +70,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -112,8 +113,10 @@ import com.harringa.mytime.view.inOnePiece
 import com.harringa.mytime.view.inShort
 import com.harringa.mytime.view.inWords
 import com.harringa.mytime.view.isOnTheClockOf
+import com.harringa.mytime.view.shortDate
 import com.harringa.mytime.view.toSpeak
 import java.time.Duration
+import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import kotlinx.coroutines.launch
@@ -125,6 +128,9 @@ interface DaySheetActions {
     fun change(id: Long, moment: ZonedDateTime)
 
     fun delete(id: Long)
+
+    /** Sets the one with this [id] to [moment]: the same time on the other date that it can have. */
+    fun switchDate(id: Long, moment: ZonedDateTime)
 
     /** Makes the one with this [id] what it was. A new one goes, and of a break the other one with it. */
     fun takeBack(id: Long)
@@ -329,7 +335,7 @@ private fun ColumnScope.SheetContent(
     // A strip of a split screen, or a phone on its side with very large text
     val isTiny = windowHeight < TinySheet * density.fontScale
     val then = remember(checkIns, sheet.changes, sheet.day) { checkIns.with(sheet.changes, sheet.day) }
-    val rows = remember(checkIns, then, sheet.changes, sheet.day) { sheet.rows(checkIns, then) }
+    val rows = remember(checkIns, then, sheet.changes, sheet.day, now) { sheet.rows(checkIns, then, now) }
     val clock = phoneClock()
     val zone = remember(rows, now, clock) {
         rows.takeIf { it.isNotEmpty() }?.let {
@@ -400,10 +406,18 @@ private fun ColumnScope.SheetContent(
                     TimeRow(
                         row,
                         { clock.time(it, zone) },
+                        now.toLocalDate(),
                         leftHanded,
                         titleFocus,
                         shownRow.focus.takeIf { shownRow.id == row.id },
                         onChange = ifEnabled { actions.change(row.id, row.moment) },
+                        onDate = {
+                            val other = row.onTheOtherDate
+                            if (works && other != null && !clicks.isSecondOn("date ${row.id}")) {
+                                clicks.becomesOther("date ${row.id}")
+                                actions.switchDate(row.id, other)
+                            }
+                        },
                         onButton = {
                             if (works && !clicks.isSecondOn(row.id)) {
                                 clicks.becomesOther(row.id)
@@ -759,7 +773,7 @@ private fun Title(
     val today = now.toLocalDate()
     val day = remember(checkIns, sheet.day, dailyTarget, resources, clock, now) {
         checkIns.ofDay(sheet.day).takeIf { it.isNotEmpty() }?.let { ofTheDay ->
-            Day.of(ofTheDay.map { it.moment }, dailyTarget, resources, clock, isOpen = checkIns.openDay(now) == sheet.day)
+            Day.of(ofTheDay.map { it.moment }, dailyTarget, resources, clock, isOpen = checkIns.openDay(now) == sheet.day, sheet.day)
         }
     }
     val inFull = sheet.day.fullDate(resources)
@@ -792,7 +806,8 @@ private fun Title(
 
 /**
  * One time of the day. A tap on it changes it. The button beside it deletes it, or takes back what is
- * changed about it.
+ * changed about it. With its date where that is the next one, and a tap on that makes it the other one of the two
+ * that it can be.
  *
  * @param focus what gets the focus of the button when the row goes with the click on it
  * @param ownFocus gives this row the focus, or null
@@ -801,10 +816,12 @@ private fun Title(
 private fun TimeRow(
     row: DaySheet.Row,
     write: (ZonedDateTime) -> String,
+    today: LocalDate,
     leftHanded: Boolean,
     focus: FocusRequester,
     ownFocus: FocusRequester?,
     onChange: () -> Unit,
+    onDate: () -> Unit,
     onButton: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -814,13 +831,21 @@ private fun TimeRow(
         true -> stringResource(R.string.outMark)
         false -> stringResource(R.string.inMark)
     }
+    val resources = LocalResources.current
+    // With its date only if that was another one
+    val was = row.was?.let { was ->
+        val date = was.toLocalDate().takeIf { it != row.moment.toLocalDate() }?.shortDate(resources, today)
+        listOfNotNull(write(was), date).joinToString(", ")
+    }
     val note = when {
         row.isDeleted -> stringResource(R.string.deletedNote)
         row.isNew -> stringResource(R.string.newNote)
-        row.was != null -> stringResource(R.string.wasNote, write(row.was))
+        was != null -> stringResource(R.string.wasNote, was)
         else -> null
     }
-    val spoken = listOfNotNull(direction, time, note).joinToString(", ").toSpeak()
+    val date = (row.date ?: row.moment.toLocalDate().takeIf { row.onTheOtherDate != null })
+        ?.shortDate(resources, today)
+    val spoken = listOfNotNull(direction, time, date, note).joinToString(", ").toSpeak()
     val margin = dimensionResource(R.dimen.activity_horizontal_margin)
     val button = @Composable {
         val passOn = remember { FocusToPassOn(focus) }
@@ -829,7 +854,7 @@ private fun TimeRow(
             row.breakOf != null ->
                 stringResource(R.string.doNotAddBreakDescription, write(row.breakOf.first), write(row.breakOf.second))
             row.isNew -> stringResource(R.string.doNotAddTimeDescription, time)
-            row.was != null -> stringResource(R.string.changeBackDescription, write(row.was))
+            was != null -> stringResource(R.string.changeBackDescription, was)
             else -> stringResource(R.string.deleteTimeDescription, time)
         }.toSpeak()
         IconButton(
@@ -880,18 +905,22 @@ private fun TimeRow(
         ) {
             Mark(direction, isIn = row.isCheckOut == false)
             Spacer(Modifier.width(16.dp))
-            FlowRow(
-                Modifier.weight(1f).clearAndSetSemantics { },
-                itemVerticalAlignment = Alignment.CenterVertically,
-            ) {
+            FlowRow(Modifier.weight(1f), itemVerticalAlignment = Alignment.CenterVertically) {
+                // The row says all of it
+                val unspoken = Modifier.clearAndSetSemantics { }
                 Text(
                     time,
-                    Modifier.padding(end = 12.dp),
+                    unspoken.padding(end = 12.dp),
                     textDecoration = if (row.isDeleted) TextDecoration.LineThrough else null,
                     style = MaterialTheme.typography.titleMedium,
                 )
+                if (date != null && row.onTheOtherDate != null) {
+                    DateButton(date, onDate)
+                } else if (date != null) {
+                    Text(date, unspoken.padding(end = 12.dp), color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                }
                 if (note != null) {
-                    Text(note, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+                    Text(note, unspoken, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
                 }
             }
         }
@@ -899,6 +928,32 @@ private fun TimeRow(
             button()
             Spacer(Modifier.width(4.dp))
         }
+    }
+}
+
+// The date of a time that can be of either of two
+@Composable
+private fun DateButton(date: String, onClick: () -> Unit) {
+    val description = stringResource(R.string.dayButtonDescription, date)
+    val action = stringResource(R.string.changeDayAction)
+    Box(
+        Modifier
+            .testTag(TestTags.SHEET_TIME_DATE)
+            .clip(RoundedCornerShape(8.dp))
+            .clickable(onClickLabel = action, role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = description }
+            .heightIn(min = 48.dp)
+            .padding(end = 12.dp),
+        Alignment.CenterStart,
+    ) {
+        Text(
+            date,
+            Modifier
+                .clearAndSetSemantics { }
+                .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(8.dp))
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            style = MaterialTheme.typography.labelLarge,
+        )
     }
 }
 
@@ -953,7 +1008,7 @@ private fun SheetStatus(
     val wouldBe = remember(sheet.day, sheet.changes, now, checkIns, then) {
         if (sheet.changes.isEmpty()) null else NextCheckIn.ofChanges(sheet.day, sheet.changes, now, checkIns, then)
     }
-    val refused = sheet.refused?.text(write)
+    val refused = sheet.refused?.text(today, write)
     val texts = listOfNotNull(refused, wouldBe?.text(today) { it.inShort().inOnePiece() })
     val spoken = listOfNotNull(refused, wouldBe?.text(today) { it.inWords(resources) })
     val saved = justChanged?.text(today)
@@ -1001,8 +1056,10 @@ private fun SheetStatus(
 }
 
 @Composable
-private fun DaySheet.Refused.text(write: (ZonedDateTime) -> String): String = when (why) {
-    DaySheet.Why.IS_SAVED -> stringResource(R.string.alreadySavedNotice, write(from))
+private fun DaySheet.Refused.text(today: LocalDate, write: (ZonedDateTime) -> String): String = when (why) {
+    DaySheet.Why.IS_SAVED ->
+        if (isOf == null) stringResource(R.string.alreadySavedNotice, write(from))
+        else stringResource(R.string.alreadySavedForNotice, write(from), isOf.shortDate(LocalResources.current, today))
     DaySheet.Why.IS_THERE -> stringResource(R.string.alreadyThereNotice, write(from))
     DaySheet.Why.NOT_CHECKED_IN -> stringResource(R.string.notCheckedInNotice, write(from))
     DaySheet.Why.NOT_A_BREAK -> stringResource(R.string.notABreakNotice, write(from), write(to))

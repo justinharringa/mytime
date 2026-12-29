@@ -162,6 +162,8 @@ public class TotalsActivityTest {
             sheet.tap("Save");
             waitUntil("the changes", () -> week().equals("This week 2h 30m"));
 
+            // Or it may be the second tap on Save, where the database took longer than that
+            letADoubleTapPass();
             daySheet(screen).tap("Undo");
             waitUntil("the undo", () -> week().equals("This week 2h 00m"));
         }

@@ -34,6 +34,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -115,7 +116,7 @@ internal fun CheckInBar(
     onDay: () -> Unit,
     enabled: Boolean,
     onCheckIn: (next: NextCheckIn, byTouch: Boolean) -> Unit,
-    onStillCheckedIn: (NextCheckIn.Line.OpenSinceYesterday) -> Unit,
+    onInstead: (next: NextCheckIn, other: NextCheckIn.Other) -> Unit,
     onUndo: (JustSaved) -> Unit,
     onUndoChanges: (JustChanged) -> Unit,
     ignoresTouch: (wentDownAt: Long) -> Boolean,
@@ -148,7 +149,7 @@ internal fun CheckInBar(
             verticalArrangement = Arrangement.spacedBy(if (isTight) 4.dp else Gap),
         ) {
             if (isTiny) {
-                CheckInButton(next, today, enabled, onCheckIn, buttonFocus, isTight = true)
+                CheckInButton(next, today, enabled, onCheckIn, buttonFocus, isTight = true, isAlone = true)
                 return@Column
             }
             val most = if (isTight) {
@@ -174,7 +175,7 @@ internal fun CheckInBar(
                     isTight -> RoomForTheLine.IF_IT_IS_NEW
                     else -> RoomForTheLine.ALWAYS
                 }
-                StatusLines(next, today, leftHanded, room, most, enabled, onStillCheckedIn, onUndo, onUndoChanges, buttonFocus)
+                StatusLines(next, today, leftHanded, room, most, enabled, onInstead, onUndo, onUndoChanges, buttonFocus)
             }
             val controls = controls(next, today, onNow, onMoveBy, onTime, onDay)
             val button = @Composable { CheckInButton(next, today, enabled, onCheckIn, buttonFocus, isTight) }
@@ -206,17 +207,35 @@ private val PhoneOnItsSide = 480.dp
 private val Gap = 8.dp
 private val SegmentGap = 2.dp
 
+// Tells when a finger goes down on it, and when it has lifted
+private fun Modifier.whileTouched(isTouched: (Boolean) -> Unit): Modifier = pointerInput(Unit) {
+    awaitEachGesture {
+        awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        isTouched(true)
+        try {
+            // The click comes in between: with the finger's lifting, before its last pass
+            do {
+                val event = awaitPointerEvent(PointerEventPass.Final)
+            } while (event.changes.any { it.pressed })
+        } finally {
+            isTouched(false)
+        }
+    }
+}
+
 // ---- The line ----
 
 private val NextCheckIn.isJustSaved: Boolean get() = saved != null || changed != null
 
 // It has a button of its own, or is one to look at before the next tap
 private val NextCheckIn.lineMatters: Boolean
-    get() = isJustSaved || stillOpen != null || when (line) {
+    get() = isJustSaved || other != null || when (line) {
         is NextCheckIn.Line.WouldBe -> line.needsALook
         is NextCheckIn.Line.LaterToday -> true
-        is NextCheckIn.Line.CheckedInSince, is NextCheckIn.Line.CheckedOutAt, is NextCheckIn.Line.AlreadySaved,
-        is NextCheckIn.Line.OpenSinceYesterday, NextCheckIn.Line.NotCheckedInToday, null,
+        // The button does not say that it is for the day before
+        is NextCheckIn.Line.CheckedOutAt -> line.goesOnWith != null
+        is NextCheckIn.Line.CheckedInSince, is NextCheckIn.Line.AlreadySaved,
+        is NextCheckIn.Line.OpenSince, NextCheckIn.Line.NotCheckedInToday, null,
         -> false
     }
 
@@ -242,7 +261,7 @@ private fun StatusLines(
     room: RoomForTheLine,
     most: Dp,
     enabled: Boolean,
-    onStillCheckedIn: (NextCheckIn.Line.OpenSinceYesterday) -> Unit,
+    onInstead: (next: NextCheckIn, other: NextCheckIn.Other) -> Unit,
     onUndo: (JustSaved) -> Unit,
     onUndoChanges: (JustChanged) -> Unit,
     buttonFocus: FocusRequester,
@@ -252,18 +271,21 @@ private fun StatusLines(
     val isSaved = next.isJustSaved
     val line = next.line
     val isTight = room != RoomForTheLine.ALWAYS
-    val stillCheckedIn: @Composable () -> Unit = {
-        next.stillOpen?.let { open ->
-            StillCheckedInButton(buttonFocus, isEnabled = { enabled }) { onStillCheckedIn(open) }
+    val instead: @Composable () -> Unit = {
+        next.other?.let { other ->
+            // Another button when it does something else: a finger that is on this one lets go of none then
+            key(other.action, other.day) {
+                InsteadButton(next, other, buttonFocus, isEnabled = { enabled }, onInstead)
+            }
         }
     }
     val asWell = @Composable {
         if (isSaved && line is NextCheckIn.Line.LaterToday) {
             Status(line.text(today), line.text(today).toSpeak(), Look.WARNING, leftHanded, most, news = null)
         }
-        // Also with a time of today that is set: most likely the one at which they left
-        next.stillOpen?.takeIf { isSaved || line != it }?.let {
-            Status(it.text(today), it.text(today).toSpeak(), Look.PLAIN, leftHanded, most, news = null, action = stillCheckedIn)
+        // Also with a time that is set: most likely the one at which they left
+        next.other?.takeIf { isSaved || line != it.line }?.let {
+            Status(it.line.text(today), it.line.text(today).toSpeak(), Look.PLAIN, leftHanded, most, news = null, action = instead)
         }
     }
     // With little room, what has a button is what has to be in view, and first of all Undo
@@ -299,7 +321,7 @@ private fun StatusLines(
         most,
         // The total of a day that is still open goes up every minute, and nobody wants to hear that
         news = if (!isSaved && line is NextCheckIn.Line.WouldBe) {
-            Triple(line.moment.toLocalDateTime(), line.needsALook, next.stillOpen != null)
+            line.moment.toLocalDateTime() to line.needsALook
         } else {
             text
         },
@@ -310,7 +332,7 @@ private fun StatusLines(
             changed != null -> {
                 { UndoButton(buttonFocus) { onUndoChanges(changed) } }
             }
-            line is NextCheckIn.Line.OpenSinceYesterday -> stillCheckedIn
+            line != null && line == next.other?.line -> instead
             else -> null
         },
     )
@@ -331,18 +353,34 @@ internal class FocusToPassOn(private val to: FocusRequester) {
 }
 
 @Composable
-private fun StillCheckedInButton(buttonFocus: FocusRequester, isEnabled: () -> Boolean, onClick: () -> Unit) {
+private fun InsteadButton(
+    next: NextCheckIn,
+    other: NextCheckIn.Other,
+    buttonFocus: FocusRequester,
+    isEnabled: () -> Boolean,
+    onInstead: (next: NextCheckIn, other: NextCheckIn.Other) -> Unit,
+) {
     val focus = remember { FocusToPassOn(buttonFocus) }
+    val shown by rememberUpdatedState(next to other)
+    // The minute may turn before the finger lifts
+    var shownAtTouch by remember { mutableStateOf<Pair<NextCheckIn, NextCheckIn.Other>?>(null) }
     FilledTonalButton(
         onClick = {
             if (isEnabled()) {
                 focus.pass()
-                onClick()
+                val (then, instead) = shownAtTouch ?: shown
+                onInstead(then, instead)
             }
         },
-        Modifier.onFocusChanged { focus.isHere = it.isFocused },
+        Modifier
+            .onFocusChanged { focus.isHere = it.isFocused }
+            .whileTouched { shownAtTouch = if (it) shown else null },
     ) {
-        Text(stringResource(R.string.stillCheckedInButton))
+        Text(
+            stringResource(
+                if (other.action == NextCheckIn.Action.CHECK_IN) R.string.checkInInsteadButton else R.string.checkOutInsteadButton,
+            ),
+        )
     }
 }
 
@@ -398,7 +436,11 @@ internal fun Status(
     ) {
         Layout(
             content = {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    // Clear of the edge of its background, where it takes several lines
+                    Modifier.padding(vertical = if (isSaved && most == Dp.Infinity) 8.dp else 0.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     if (isSaved || look == Look.WARNING) {
                         Icon(
                             painterResource(if (isSaved) R.drawable.ic_check else R.drawable.ic_warning),
@@ -464,12 +506,12 @@ private const val NEWS_MILLIS = 1_000L
 
 @Composable
 private fun NextCheckIn.Saved.text(today: LocalDate): String {
-    val day = moment.toLocalDate()
+    val day = justSaved.checkIn.day ?: moment.toLocalDate()
     return when {
         what == NextCheckIn.Action.CHECK_IN -> stringResource(R.string.checkedInAt, moment.timeInOnePiece())
         what == NextCheckIn.Action.CHECK_OUT -> stringResource(R.string.checkedOutAt, moment.timeInOnePiece())
         day == today -> stringResource(R.string.savedAt, moment.timeInOnePiece())
-        else -> stringResource(R.string.savedAtOnDay, moment.timeInOnePiece(), moment.day(today))
+        else -> stringResource(R.string.savedAtOnDay, moment.timeInOnePiece(), day.asText(today))
     }
 }
 
@@ -478,23 +520,23 @@ internal fun JustChanged.text(today: LocalDate): String = stringResource(R.strin
 
 @Composable
 private fun NextCheckIn.Line.text(today: LocalDate): String = when (this) {
-    is NextCheckIn.Line.CheckedInSince -> stringResource(
-        R.string.checkedInSince,
-        // Not today after a flight through the night
-        if (moment.toLocalDate() == today) {
-            moment.timeInOnePiece()
-        } else {
-            stringResource(R.string.dayAndTime, moment.day(today), moment.timeInOnePiece())
-        },
-    )
-    is NextCheckIn.Line.CheckedOutAt -> stringResource(R.string.checkedOutAt, moment.timeInOnePiece())
+    is NextCheckIn.Line.CheckedInSince -> stringResource(R.string.checkedInSince, moment.timeAndDay(today))
+    is NextCheckIn.Line.CheckedOutAt -> if (goesOnWith == null) {
+        stringResource(R.string.checkedOutAt, moment.timeInOnePiece())
+    } else {
+        stringResource(R.string.checkedOutAtGoesOn, moment.timeAndDay(today), goesOnWith.asText(today))
+    }
     is NextCheckIn.Line.AlreadySaved -> if (moment.toLocalDate() == today) {
         stringResource(R.string.duplicateCheckInMessage, moment.timeInOnePiece())
     } else {
         stringResource(R.string.duplicateCheckInOnDayMessage, moment.timeInOnePiece(), moment.day(today))
     }
-    is NextCheckIn.Line.LaterToday -> stringResource(R.string.laterToday, moment.timeInOnePiece())
-    is NextCheckIn.Line.OpenSinceYesterday -> stringResource(R.string.openSinceYesterday, moment.timeInOnePiece())
+    is NextCheckIn.Line.LaterToday -> if (moment.toLocalDate() == today) {
+        stringResource(R.string.laterToday, moment.timeInOnePiece())
+    } else {
+        stringResource(R.string.laterThanToday, moment.timeAndDay(today))
+    }
+    is NextCheckIn.Line.OpenSince -> stringResource(R.string.openSince, moment.timeAndDay(today))
     NextCheckIn.Line.NotCheckedInToday -> stringResource(R.string.notCheckedInToday)
     is NextCheckIn.Line.WouldBe -> text(today) { it.inShort().inOnePiece() }
 }
@@ -510,9 +552,9 @@ internal fun NextCheckIn.Line.WouldBe.text(today: LocalDate, write: (Duration) -
     return when {
         hasNoTimes -> stringResource(R.string.notSavedYetNoTimes, day)
         leaves is NextCheckIn.Line.CheckedInSince ->
-            stringResource(R.string.notSavedYetCheckedIn, leaves.moment.timeInOnePiece(), day, totalOfTheDay)
+            stringResource(R.string.notSavedYetCheckedIn, leaves.moment.timeAndDay(today), day, totalOfTheDay)
         leaves is NextCheckIn.Line.CheckedOutAt ->
-            stringResource(R.string.notSavedYetCheckedOut, leaves.moment.timeInOnePiece(), day, totalOfTheDay)
+            stringResource(R.string.notSavedYetCheckedOut, leaves.moment.timeAndDay(today), day, totalOfTheDay)
         isMissingATime && totalNow != null -> stringResource(R.string.notSavedYetChangesMissing, day, write(totalNow))
         isMissingATime -> stringResource(R.string.notSavedYetMissing, day)
         totalNow != null ->
@@ -530,6 +572,19 @@ private fun ZonedDateTime.time(): String = phoneClock().timeThere(this)
 internal fun ZonedDateTime.timeInOnePiece(): String {
     val clock = phoneClock()
     return if (isOnTheClockOf(ZoneId.systemDefault())) clock.time(this).inOnePiece() else clock.timeAndZone(this)
+}
+
+/** Without the day if that is [today]: 5:22 PM, 10:00 PM yesterday, or Tue, Jan 6, 11:00 AM PT after a flight. */
+@Composable
+private fun ZonedDateTime.timeAndDay(today: LocalDate): String {
+    val time = timeInOnePiece()
+    val date = toLocalDate()
+    return when {
+        date == today -> time
+        // Yesterday here need not be yesterday there
+        date == today.minusDays(1) && isOnTheClockOf(ZoneId.systemDefault()) -> stringResource(R.string.timeYesterday, time)
+        else -> stringResource(R.string.dayAndTime, day(today), time)
+    }
 }
 
 @Composable
@@ -975,6 +1030,7 @@ private fun CheckInButton(
     onCheckIn: (next: NextCheckIn, byTouch: Boolean) -> Unit,
     focus: FocusRequester,
     isTight: Boolean,
+    isAlone: Boolean = false,
 ) {
     val colors = MaterialTheme.colorScheme
     val isSaved = next.action == NextCheckIn.Action.NONE_AS_IT_IS_SAVED
@@ -989,6 +1045,13 @@ private fun CheckInButton(
             stringResource(if (next.freeFrom != null) R.string.savedButton else R.string.alreadySavedButton)
         null -> null
     }
+    // A check-in after a break in the night is for the day before. The line says so if it is there, whole, and about that.
+    // Of a check-out, it always says since when it is.
+    val goesOnWith = next.day?.takeIf {
+        val isCheckIn = next.action == NextCheckIn.Action.CHECK_IN
+        it != next.moment.toLocalDate() && next.canBeSaved &&
+            (isAlone || isCheckIn && (next.isJustSaved || isTight || next.line is NextCheckIn.Line.LaterToday))
+    }
     Surface(
         onClick = {
             if (worksNow) {
@@ -1001,20 +1064,7 @@ private fun CheckInButton(
             .testTag(TestTags.CHECK_IN_BUTTON)
             .heightIn(min = if (isTight) 48.dp else 64.dp)
             .ignoringTouchesThatBeginWhile { !worksNow }
-            .pointerInput(Unit) {
-                awaitEachGesture {
-                    awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                    shownAtTouch = shown
-                    try {
-                        // The click comes in between: with the finger's lifting, before its last pass
-                        do {
-                            val event = awaitPointerEvent(PointerEventPass.Final)
-                        } while (event.changes.any { it.pressed })
-                    } finally {
-                        shownAtTouch = null
-                    }
-                }
-            }
+            .whileTouched { shownAtTouch = if (it) shown else null }
             .semantics {
                 role = Role.Button
                 if (!works) {
@@ -1052,6 +1102,7 @@ private fun CheckInButton(
             }
             Text(
                 next.freeFrom?.let { stringResource(R.string.freeFrom, it.timeInOnePiece()) }
+                    ?: goesOnWith?.let { stringResource(R.string.timeForDay, next.moment.timeInOnePiece(), it.asText(today)) }
                     ?: stringResource(R.string.dayAndTime, next.moment.day(today), next.moment.timeInOnePiece()),
                 Modifier.testTag(TestTags.CHECK_IN_WHEN),
                 textAlign = TextAlign.Center,
