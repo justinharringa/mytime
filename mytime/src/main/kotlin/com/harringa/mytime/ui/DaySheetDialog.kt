@@ -831,14 +831,20 @@ private fun TimeRow(
         true -> stringResource(R.string.outMark)
         false -> stringResource(R.string.inMark)
     }
+    val resources = LocalResources.current
+    // With its date only if that was another one
+    val was = row.was?.let { was ->
+        val date = was.toLocalDate().takeIf { it != row.moment.toLocalDate() }?.shortDate(resources, today)
+        listOfNotNull(write(was), date).joinToString(", ")
+    }
     val note = when {
         row.isDeleted -> stringResource(R.string.deletedNote)
         row.isNew -> stringResource(R.string.newNote)
-        row.was != null -> stringResource(R.string.wasNote, write(row.was))
+        was != null -> stringResource(R.string.wasNote, was)
         else -> null
     }
     val date = (row.date ?: row.moment.toLocalDate().takeIf { row.onTheOtherDate != null })
-        ?.shortDate(LocalResources.current, today)
+        ?.shortDate(resources, today)
     val spoken = listOfNotNull(direction, time, date, note).joinToString(", ").toSpeak()
     val margin = dimensionResource(R.dimen.activity_horizontal_margin)
     val button = @Composable {
@@ -848,7 +854,7 @@ private fun TimeRow(
             row.breakOf != null ->
                 stringResource(R.string.doNotAddBreakDescription, write(row.breakOf.first), write(row.breakOf.second))
             row.isNew -> stringResource(R.string.doNotAddTimeDescription, time)
-            row.was != null -> stringResource(R.string.changeBackDescription, write(row.was))
+            was != null -> stringResource(R.string.changeBackDescription, was)
             else -> stringResource(R.string.deleteTimeDescription, time)
         }.toSpeak()
         IconButton(

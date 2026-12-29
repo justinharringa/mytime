@@ -179,6 +179,35 @@ public class NextCheckInTest {
         }
     }
 
+    // The same minute is picked and now: what they set is not there twice
+    @Test
+    public void aTimeThatIsSetIsStillGoodOnceItComes() {
+        save(YESTERDAY, "14:00", "23:50");
+        for (String now : List.of("02:20", "02:21", "02:22")) {
+            assertSet(now, TODAY, "02:21", Action.CHECK_IN, now.equals("02:22") ? "WouldBe 9h 51m" : "WouldBe 9h 50m");
+        }
+    }
+
+    // It is the end of last night. Since then they have come back.
+    @Test
+    public void whatIsSavedForAnEarlierShiftIsNotHowThingsAre() {
+        save(YESTERDAY, "22:00");
+        save(TODAY, "08:00");
+        final ListedCheckIn out = saveFor(YESTERDAY, TODAY, "02:00");
+        assertEquals("null 02:00", said(NOW, "10:00", out));
+        saved.remove(TODAY);
+        assertEquals("CHECK_OUT 02:00", said(NOW, "04:00", out));
+    }
+
+    // They are in since the morning, and set a time for the night before
+    @Test
+    public void nobodyIsCheckedInSinceAnEveningOnceTheyHaveComeBack() {
+        save(YESTERDAY, "22:00");
+        save(TODAY, "08:00");
+        assertEquals("OpenSince 22:00", say(set(TODAY, "10:00", "02:00").getOther().getLine()));
+        assertEquals("CheckedInSince 22:00", say(set(TODAY, "07:00", "02:00").getOther().getLine()));
+    }
+
     // Set a while before midnight
     @Test
     public void aTimeOfTomorrowThatIsSavedAlreadyIsNotOneOfToday() {

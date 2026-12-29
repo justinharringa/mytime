@@ -209,9 +209,11 @@ data class DaySheet(
         // It is in the middle of the shift of another day, most likely the one of the night before
         private val hereIsOfAnotherDay = otherDays.any { it.first() <= here && here <= it.last() || here.isInTheMinuteOf(it.last()) }
 
-        // Not if another day has begun by then. If that has a time in the very same minute, the user is told.
+        // Not if another day has begun by then. If that has a time in the very same minute, see nextIsTaken.
         private val canBeNext = others.isNotEmpty() && isOnOneClock &&
             otherDays.none { day -> day.any { it.isAfter(others.first()) && it.isBefore(next) && !it.isInTheMinuteOf(next) } }
+
+        private val nextIsTaken = otherDays.any { day -> day.any { it.isInTheMinuteOf(next) } }
 
         // As on the main screen: a time that comes within the hour is meant for then
         private val nextIsNearNow get() = !next.isAfter(now.plusHours(1))
@@ -222,7 +224,11 @@ data class DaySheet(
          */
         fun added(): ZonedDateTime = when {
             !canBeNext || !nextIsNearNow -> here
-            hereIsOfAnotherDay -> next
+            // At the end of the night before. Two nights in a row can be a bit longer than half a day.
+            hereIsOfAnotherDay ->
+                if (next.isBetweenTheOthers() || isBackAfterABreak || others.size.isOdd() && isCloser(time, by = A_BIT.negated())) next else here
+            // That is most likely when the next day began, at the same time as this one
+            nextIsTaken -> here
             here.isBetweenTheOthers() -> here
             next.isBetweenTheOthers() -> next
             others.size.isOdd() -> theCloser(time)
@@ -245,7 +251,7 @@ data class DaySheet(
                 // If another day has begun by then, this is what they have said, and the line tells what comes of it
                 !canBeNext -> if (wasNext && here.isBefore(others.first())) next else here
                 // It can be yet to come, as on any day
-                !wasNext && !nextIsNearNow -> here
+                !wasNext && (!nextIsNearNow || hereIsOfAnotherDay && !next.isAsItWas()) -> here
                 hereIsOfAnotherDay -> next
                 here.isBetweenTheOthers() -> here
                 next.isBetweenTheOthers() -> next
@@ -261,7 +267,7 @@ data class DaySheet(
         fun other(): ZonedDateTime? {
             val isOneOfTheTwo = isOnTheNextDate || time.toLocalDate() == day
             // One of today is not for tomorrow
-            val canBeEither = isOneOfTheTwo && canBeNext && !hereIsOfAnotherDay &&
+            val canBeEither = isOneOfTheTwo && canBeNext &&
                 (isOnTheNextDate || nextIsNearNow || next.toLocalDate() <= now.toLocalDate()) &&
                 !next.isBetweenTheOthers() && when {
                     here.isBefore(others.first()) -> others.size.isOdd() || isBackAfterABreak
@@ -281,11 +287,13 @@ data class DaySheet(
 
         // To the last of the others on the next date, or to the first of them on this one. As far from both, it is the end
         // of a night: that is what a day is missing more often than its start.
-        private fun theCloser(time: ZonedDateTime): ZonedDateTime {
+        private fun theCloser(time: ZonedDateTime): ZonedDateTime = time.onDate(if (isCloser(time)) day.plusDays(1) else day)
+
+        // Whether that is the next date, by at least so much
+        private fun isCloser(time: ZonedDateTime, by: Duration = Duration.ZERO): Boolean {
             val here = time.onDate(day)
-            val next = time.onDate(day.plusDays(1))
-            val isNext = here.isBefore(others.first()) && Duration.between(others.last(), next) <= Duration.between(here, others.first())
-            return if (isNext) next else here
+            return here.isBefore(others.first()) &&
+                Duration.between(others.last(), time.onDate(day.plusDays(1))) + by <= Duration.between(here, others.first())
         }
 
         private fun Int.isOdd() = this % 2 == 1
@@ -383,6 +391,8 @@ data class DaySheet(
                 // Where the clock shows it twice, the user may have been checked in at only one of the two. And in a shift
                 // through midnight, on only one of the two dates.
                 val both = listOfNotNull(set, set.onDate(day.plusDays(1)).takeIf { then.goesOnTo(it, now) })
+                    // The night before can have been at work at that time as well, and has a sheet of its own
+                    .sortedBy { then.isOfAnotherDay(it, day) }
                 val all = both.flatMap { listOf(it, it.withEarlierOffsetAtOverlap(), it.withLaterOffsetAtOverlap()) }
                 val from = all.firstOrNull { whyNot(it) == null }
                     ?: return refusedAs(both.map { checkNotNull(whyNot(it)) }.let { why -> why.firstOrNull { it.why != Why.NOT_CHECKED_IN } ?: why.first() })

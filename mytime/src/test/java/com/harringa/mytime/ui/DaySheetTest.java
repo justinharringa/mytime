@@ -548,8 +548,69 @@ public class DaySheetTest {
         save(DAY, "22:00");
         save(DAY.plusDays(1), "06:00");
         add("06:00");
+        assertRows("In 06:00 new", "Out 22:00");
+        switchDate("06:00");
         assertRefused(Why.IS_SAVED, "06:00", "06:00");
         assertEquals(DAY.plusDays(1), sheet.getRefused().getFrom().toLocalDate());
+    }
+
+    // Seven to seven by day, and the start of this one was forgotten. The next one began at the same time.
+    @Test
+    public void theStartOfALongDayIsNotTakenForThatOfTheNextOne() {
+        save(DAY, "19:00");
+        save(DAY.plusDays(1), "07:00", "19:00");
+        add("07:00");
+        assertRows("In 07:00 new", "Out 19:00");
+    }
+
+    // The clock shows the time of the break twice in the sheet of Tuesday: the first is of Monday's shift
+    @Test
+    public void aBreakInOneOfManyNightsIsOfThatNight() {
+        for (int night = -1; night <= 1; night++) {
+            saveFor(DAY.plusDays(night), at(DAY.plusDays(night), "17:00"), at(DAY.plusDays(night + 1), night == 0 ? "01:30" : "01:00"));
+        }
+        for (String[] pause : new String[][] {{"00:20", "00:50"}, {"00:30", "01:10"}, {"23:45", "00:15"}, {"17:30", "18:00"}}) {
+            sheet = new DaySheet(DAY);
+            addABreak(pause[0], pause[1]);
+            assertNull(sheet.getRefused());
+            final CheckInList then = list().with(sheet.getChanges(), DAY);
+            assertEquals(pause[0], 4, then.ofDay(DAY).size());
+            assertEquals(2, then.ofDay(DAY.minusDays(1)).size());
+            assertEquals(2, then.ofDay(DAY.plusDays(1)).size());
+        }
+    }
+
+    // They came in half an hour earlier, when the night before was not over for them yet
+    @Test
+    public void aStartThatIsMovedToTheEndOfTheNightBeforeDoesNotBecomeAnEnd() {
+        saveFor(DAY.minusDays(1), at(DAY.minusDays(1), "22:00"), at(DAY, "06:00"));
+        save(DAY, "06:30", "14:30");
+        change("06:30", "06:00");
+        assertRefused(Why.IS_SAVED, "06:00", "06:00");
+        assertRows("In 06:30", "Out 14:30");
+        // And one that was forgotten is of the day that it is closer to
+        saved.get(DAY).remove(0);
+        add("06:00");
+        assertRefused(Why.IS_SAVED, "06:00", "06:00");
+    }
+
+    // They go home at one every night, and one check-out was too early
+    @Test
+    public void anEndCanMoveToTheHourThatTheNightBeforeEndedAt() {
+        saveFor(DAY.minusDays(1), at(DAY.minusDays(1), "17:00"), at(DAY, "01:00"));
+        save(DAY, "17:00", "23:30");
+        change("23:30", "01:00");
+        assertNull(sheet.getRefused());
+        assertRows("In 17:00", "Out 01:00 next was 23:30");
+    }
+
+    @Test
+    public void aDayOfMoreThanADayIsAWarning() {
+        saveFor(DAY, at(DAY, "22:00"), at(DAY.plusDays(1), "06:00"));
+        change("06:00", "14:00");
+        assertWouldBe("16h0 instead of 8h0");
+        change("22:00", "06:00");
+        assertWouldBe("32h0 instead of 8h0!");
     }
 
     @Test

@@ -693,6 +693,20 @@ public class MyTimeMainActivityUndoTest {
         }
     }
 
+    // The line is about that one, and the button says what a tap does
+    @Test
+    public void theButtonSaysWhichDayACheckInIsOfWhileTheLineHasALaterTime() {
+        clock.moveToWhereItIs(LocalTime.of(2, 20));
+        final LocalDate today = LocalDate.now();
+        assertTrue(CheckIns.save(provider, today.minusDays(1).atTime(14, 0)));
+        assertTrue(CheckIns.save(provider, today.minusDays(1).atTime(23, 50)));
+        assertTrue(CheckIns.save(provider, today.atTime(9, 0)));
+        try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
+            assertEquals("Already saved for later today: 9:00 AM", screen.status());
+            assertEquals("2:20 AM, for " + inShort(today.minusDays(1)), screen.checkInWhen());
+        }
+    }
+
     @Test
     public void theOtherChoiceIsThereOnALowScreenToo() {
         clock.moveToWhereItIs(LocalTime.of(6, 0));

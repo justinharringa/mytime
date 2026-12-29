@@ -318,6 +318,27 @@ public class MyTimeMainActivityDaySheetTest {
         }
     }
 
+    // "8:00 AM, was 8:00 AM" would say nothing
+    @Test
+    public void whatATimeWasHasItsDateIfThatWasAnotherOne() {
+        final LocalDate before = LocalDate.now().minusDays(3);
+        final String next = inShort(before.plusDays(1));
+        provider.saveCheckIns(List.of(
+                new CheckIn(at(before.atTime(17, 0)), ZoneId.systemDefault().getId(), before),
+                new CheckIn(at(before.plusDays(1).atTime(8, 0)), ZoneId.systemDefault().getId(), before)));
+        try (ActivityScenario<MyTimeMainActivity> scenario = launch(2)) {
+            final DaySheetOnScreen sheet = open(before);
+            sheet.tapTime("Out, 8:00 AM, " + next);
+            sheet.pick(7, 30);
+            assertEquals("Out, 7:30 AM, " + next + ", was 8:00 AM", sheet.times().get(1));
+            dateOfTheTime().click();
+            waitForADoubleTap();
+            settle();
+            assertEquals("In, 7:30 AM, " + inShort(before) + ", was 8:00 AM, " + next, sheet.times().get(0));
+            assertEquals("Change back to 8:00 AM, " + next, sheet.icons().get(0));
+        }
+    }
+
     @Test
     public void aSecondEnterOnTheDateDoesNotSwitchItBack() {
         final LocalDate before = LocalDate.now().minusDays(2);

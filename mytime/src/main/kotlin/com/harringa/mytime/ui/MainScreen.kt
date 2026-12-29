@@ -162,7 +162,8 @@ class CheckInList @JvmOverloads constructor(
         return DayWithOneMore(
             itsDay,
             checkIns.map { it.moment },
-            checkIns.indexOf(one),
+            // This can be a list that already has one that is not saved, for the very same moment
+            checkIns.lastIndexOf(one),
             toSave,
             // One after it that has no day saved can be of its own then, as the first one after a flight
             others.filterNot { it.moment.isAfter(moment) }.map { it.id },
@@ -213,6 +214,9 @@ class CheckInList @JvmOverloads constructor(
         }
         return around?.key ?: day.takeIf { moment.toLocalDate() != day || near.dayByItsTime(moment) == day }
     }
+
+    /** Whether a time at [moment] is in the middle of the shift of another day than [day], in the sheet of that. */
+    fun isOfAnotherDay(moment: ZonedDateTime, day: LocalDate): Boolean = dayInTheSheet(moment, day).let { it != null && it != day }
 
     /**
      * Whether a time at [moment] would be out, in the sheet of [day]. Whoever has forgotten to check out of the day
@@ -603,8 +607,8 @@ private fun DayList(
             // is held on a row while the list changes is still on that day, or on none.
             itemsIndexed(checkIns.days, key = { row, _ -> checkIns.dates[row].toEpochDay() }) { row, checkInsOfTheDay ->
                 // Again when the list has been read again. And today's with every minute, as its total
-                // counts up to now, and all when midnight has passed: what was open yesterday is
-                // missing then.
+                // counts up to now. So does that of a day that is still open past midnight, and all
+                // when it is not any more: it is missing a time then.
                 val minute = now.takeIf { checkIns.dates[row].let { it == today || it == openDay } }
                 val day = remember(
                     checkIns, checkInsOfTheDay, dailyTarget, resources, clock, today, openDay, now.zone, minute,

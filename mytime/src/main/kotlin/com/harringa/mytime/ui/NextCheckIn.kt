@@ -10,6 +10,8 @@ import java.time.LocalDate
 import java.time.ZonedDateTime
 import java.time.temporal.ChronoUnit
 
+private val A_DAY: Duration = Duration.ofHours(24)
+
 /**
  * What the bar under the list says, and what its button saves. All of it from one look at the list,
  * the clock and what is picked, so that no part of it says something else than another.
@@ -123,6 +125,8 @@ class NextCheckIn private constructor(
              */
             val needsALook: Boolean
                 get() = isAnotherDay || takesFromAnotherDay || hasNoTimes || countsABreak || leaves != null && !isOver ||
+                    // Nobody works for longer than a day
+                    total != null && total > A_DAY ||
                     totalNow != null && (isMissingATime || !isLessOnPurpose && (total ?: Duration.ZERO) < totalNow)
         }
 
@@ -200,19 +204,24 @@ class NextCheckIn private constructor(
                 line,
                 with.toSave,
                 with.withThese,
-                other = if (isTaken) null else checkIns.other(moment, with),
+                other = if (isTaken) null else checkIns.other(moment, with, minute),
             )
         }
 
         private val DayWithOneMore.action: Action get() = if (isCheckOut) Action.CHECK_OUT else Action.CHECK_IN
 
         // The last check-in before [moment] is the one that all of this is about
-        private fun CheckInList.other(moment: ZonedDateTime, with: DayWithOneMore): Other? {
+        private fun CheckInList.other(moment: ZonedDateTime, with: DayWithOneMore, minute: ZonedDateTime): Other? {
             val instead = dayWith(moment, with.instead ?: return null)
+            if (instead.isCheckOut == with.isCheckOut) {
+                // They are checked in on both, after a flight. Nobody could tell the two buttons apart.
+                return null
+            }
             val open = if (with.isCheckOut) with else instead
             val since = open.checkIns.last { it.isBefore(moment) }
             return Other(
-                if (with.isCheckOut) Line.CheckedInSince(since) else Line.OpenSince(since),
+                // With a time that is set for a night long ago, they have checked in and out since
+                if (with.isCheckOut && latestAt(minute)?.isAfter(since) != true) Line.CheckedInSince(since) else Line.OpenSince(since),
                 instead.action,
                 instead.day,
                 instead.withThese,
@@ -255,6 +264,8 @@ class NextCheckIn private constructor(
                 dates[row] == openDay(minute)
             return when {
                 !isOfToday || place != day.lastIndex ||
+                    // The end of last night, say, set by who has come back since
+                    latestCheckInAt(minute).let { it != null && it.id != id && it.moment.isAfter(day[place].moment) } ||
                     // Nobody has checked in at a time that is still to come
                     moment.isAfter(minute.plusMinutes(1)) -> Saved(justSaved, moment, what = null)
                 else -> Saved(justSaved, moment, if (place.isEven()) Action.CHECK_IN else Action.CHECK_OUT)
@@ -271,7 +282,7 @@ class NextCheckIn private constructor(
                 untilNow.isNotEmpty() && now.isCheckOut -> Line.CheckedInSince(untilNow.last())
                 untilNow.isNotEmpty() -> Line.CheckedOutAt(untilNow.last(), goesOnWith = now.day.takeIf { it != minute.toLocalDate() })
                 today.isNotEmpty() -> Line.LaterToday(today.first())
-                else -> checkedOutElsewhereToday(minute) ?: other(minute, now)?.line ?: Line.NotCheckedInToday
+                else -> checkedOutElsewhereToday(minute) ?: other(minute, now, minute)?.line ?: Line.NotCheckedInToday
             }
         }
 

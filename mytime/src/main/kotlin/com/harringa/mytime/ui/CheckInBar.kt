@@ -1044,7 +1044,11 @@ private fun CheckInButton(
             stringResource(if (next.freeFrom != null) R.string.savedButton else R.string.alreadySavedButton)
         null -> null
     }
-    val goesOnWith = (next.line as? NextCheckIn.Line.CheckedOutAt)?.goesOnWith?.takeIf { next.isJustSaved || isTight }
+    // A check-in after a break in the night is for the day before. The line says so if it is there, whole, and about that.
+    val goesOnWith = next.day?.takeIf {
+        next.action == NextCheckIn.Action.CHECK_IN && it != next.moment.toLocalDate() &&
+            (next.isJustSaved || isTight || next.line is NextCheckIn.Line.LaterToday)
+    }
     Surface(
         onClick = {
             if (worksNow) {
@@ -1095,7 +1099,6 @@ private fun CheckInButton(
             }
             Text(
                 next.freeFrom?.let { stringResource(R.string.freeFrom, it.timeInOnePiece()) }
-                    // While the line says something else than that, or may be cut off
                     ?: goesOnWith?.let { stringResource(R.string.timeForDay, next.moment.timeInOnePiece(), it.asText(today)) }
                     ?: stringResource(R.string.dayAndTime, next.moment.day(today), next.moment.timeInOnePiece()),
                 Modifier.testTag(TestTags.CHECK_IN_WHEN),
