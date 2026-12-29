@@ -707,6 +707,38 @@ public class DaySheetTest {
         assertRows("In 18:00", "Out 23:20", "In 23:50 was 00:05");
     }
 
+    // They came at five past, and are still at work. It is the shift of the day before all the same.
+    @Test
+    public void theStartOfANightCanMoveOverMidnightByItself() {
+        final LocalDate next = DAY.plusDays(1);
+        now = at(next, "02:00");
+        saveFor(DAY.minusDays(1), at(DAY.minusDays(1), "23:55"), at(DAY, "08:00"));
+        save(DAY, "23:55");
+        change("23:55", "00:05");
+        assertRows("In 00:05 next was 23:55");
+        assertEquals(1, list().with(sheet.getChanges(), DAY).ofDay(DAY).size());
+        assertWouldBe("1h55 instead of 2h5");
+        change("00:05", "23:50");
+        assertRows("In 23:50 was 23:55");
+
+        // It is saved so, and was right before
+        saved.clear();
+        sheet = new DaySheet(DAY);
+        saveFor(DAY, at(next, "00:05"));
+        assertRows("In 00:05 next");
+        change("00:05", "23:55");
+        assertRows("In 23:55 was 00:05");
+
+        // Not over the start of the next day
+        saved.clear();
+        sheet = new DaySheet(DAY);
+        now = at(next, "17:00");
+        save(DAY, "22:00");
+        save(next, "00:30", "08:00");
+        change("22:00", "01:00");
+        assertRows("In 01:00 was 22:00");
+    }
+
     // The break was from half past twelve to one, in one of many nights, or in one that goes on
     @Test
     public void aBreakCanMoveOverMidnightOneEndAtATime() {

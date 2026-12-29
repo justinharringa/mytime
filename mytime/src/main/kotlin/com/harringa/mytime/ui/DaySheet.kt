@@ -248,12 +248,17 @@ data class DaySheet(
          */
         fun insteadOf(saved: ZonedDateTime): ZonedDateTime {
             val wasNext = saved.toLocalDate() == day.plusDays(1)
-            if (!wasNext && saved.toLocalDate() != day || others.isEmpty() || !isOnOneClock) {
+            if (!wasNext && saved.toLocalDate() != day || !isOnOneClock) {
                 return time
+            }
+            fun ZonedDateTime.isNear() = Duration.between(saved, this).abs() <= A_FEW_HOURS
+            if (others.isEmpty()) {
+                // The start of a night that they are still at work in
+                val isFree = otherDays.none { day -> day.any { it.isAfter(saved) && (it.isBefore(next) || it.isInTheMinuteOf(next)) } }
+                return if (wasNext) if (here.isNear()) here else time else if (next.isNear() && nextIsNearNow && isFree) next else here
             }
             val place = saved.placeAmongTheOthers()
             fun ZonedDateTime.isAsItWas() = placeAmongTheOthers().isOdd() == place.isOdd()
-            fun ZonedDateTime.isNear() = Duration.between(saved, this).abs() <= A_FEW_HOURS
             val length = Duration.between(others.last(), next)
             return when {
                 // From 11:55 PM to 12:05 AM, or back. Also past another one, if that is the next they will change: both
@@ -281,6 +286,9 @@ data class DaySheet(
         /** The one of the two that [time] is not, if there is one to ask the user about. */
         fun other(): ZonedDateTime? {
             val isOneOfTheTwo = isOnTheNextDate || time.toLocalDate() == day
+            if (others.isEmpty()) {
+                return here.takeIf { isOnTheNextDate && !hereIsOfAnotherDay }
+            }
             // One of today is not for tomorrow
             val canBeEither = isOneOfTheTwo && canBeNext &&
                 (isOnTheNextDate || nextIsNearNow || next.toLocalDate() <= now.toLocalDate()) &&
