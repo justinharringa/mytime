@@ -176,6 +176,9 @@ public class Phone extends ExternalResource {
         shadowOf(Looper.getMainLooper()).idle();
         final ScheduledAlarm next = alarm();
         if (next != null && next != alarm) {
+            // The kind that goes off while the phone sleeps, and as late as it may be here
+            assertEquals(AlarmManager.RTC_WAKEUP, next.getType());
+            assertTrue(next.isAllowWhileIdle());
             goesOff = Instant.ofEpochMilli(next.getTriggerAtMs());
             assertTrue("an alarm for the past", goesOff.isAfter(now.toInstant()));
             if (isLate) {
@@ -186,7 +189,8 @@ public class Phone extends ExternalResource {
         alarm = next;
     }
 
-    private static String plain(CharSequence text) {
+    /** With plain spaces. */
+    public static String plain(CharSequence text) {
         return text.toString().replace('\u202f', ' ').replace('\u00a0', ' ').replace("\u2060", "");
     }
 }

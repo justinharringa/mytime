@@ -415,16 +415,16 @@
     <string name="reminderTooLongBefore">No reminder comes: that is as long as the target, or longer.</string>
     <!-- Under the switch when Android does not let the app show it. A tap opens Android's settings. -->
     <string name="notificationsNotAllowed">Notifications are not allowed</string>
-    <string name="notificationsNotAllowedExplanation">Android does not let My Time show any, so the reminder is off. Tap here to allow them, and it is on.</string>
+    <string name="notificationsNotAllowedExplanation">Android does not let My Time show any, so no reminder comes. Tap here to allow them.</string>
     <!-- The reminder. %1$s is the target: 8 hours. %2$s is a time: 5:12 PM. -->
     <string name="targetWillBeReached">You reach %1$s at %2$s</string>
     <string name="targetIsReached">You reached %1$s at %2$s</string>
     <!-- The same with more than one list. %1$s is the name of the list. -->
     <string name="targetOfListWillBeReached">%1$s: you reach %2$s at %3$s</string>
     <string name="targetOfListIsReached">%1$s: you reached %2$s at %3$s</string>
-    <!-- Under those -->
-    <string name="targetWillBeReachedText">Your daily target, if you stay checked in.</string>
-    <string name="targetIsReachedText">Your daily target. You are still checked in.</string>
+    <!-- Under those. The time once more, and first: what is above may be cut off before it. -->
+    <string name="targetWillBeReachedText">At %1$s, if you stay checked in. This is your daily target.</string>
+    <string name="targetIsReachedText">At %1$s. This is your daily target, and you are still checked in.</string>
     <!-- A switch, off at first: they are on the right then, or as wide as the screen -->
     <string name="leftHandedTitle">Left-handed</string>
     <string name="leftHandedExplanation">Puts the minute buttons, Save and Undo closer to your left thumb.</string>

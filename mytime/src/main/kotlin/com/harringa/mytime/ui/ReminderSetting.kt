@@ -26,6 +26,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
@@ -52,9 +55,9 @@ private const val TAG = "ReminderSetting"
 /**
  * The switch for the reminder before a daily target, and under it how long before that it comes.
  *
- * The switch is only on if Android lets the app show a notification. It asks the user as they switch it on, from Android 13
- * on, and never at another moment. If they say no, or have said so in Android's settings, a line under the switch says why it
- * is off, and leads there.
+ * It can only be switched on if Android lets the app show a notification. Android asks the user as they do, from Android 13
+ * on, and never at another moment. If they say no, or have said so in its settings, the switch stays off, and a line under it
+ * says why, and leads there. If they say so later, it stays on with that line, for them to switch off or to allow it again.
  *
  * @param target what the reminder comes before
  * @param onSwitch called when the user has switched it on, and Android lets it, or off
@@ -67,6 +70,9 @@ internal fun ReminderSetting(reminder: Reminder, target: Duration, onSwitch: (Bo
     var areAllowed by remember { mutableStateOf(notifications.areAllowed()) }
     // Whether they have wanted one here, and Android did not let it
     var wasRefused by rememberSaveable { mutableStateOf(false) }
+    // The line goes with it, and the focus of a keyboard is to go somewhere
+    val switch = remember { FocusRequester() }
+    var isOnTheLine by remember { mutableStateOf(false) }
     // Whether they are in Android's settings to allow it, also if Android stops the app in the meantime
     var isInTheSettings by rememberSaveable { mutableStateOf(false) }
 
@@ -86,7 +92,11 @@ internal fun ReminderSetting(reminder: Reminder, target: Duration, onSwitch: (Bo
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         if (isInTheSettings) {
             isInTheSettings = false
+            val wasOnTheLine = isOnTheLine
             switchOn()
+            if (areAllowed && wasOnTheLine) {
+                switch.requestFocus()
+            }
         } else {
             areAllowed = notifications.areAllowed()
         }
@@ -94,28 +104,33 @@ internal fun ReminderSetting(reminder: Reminder, target: Duration, onSwitch: (Bo
         Reminders.lookSoon(context)
     }
     val openTheSettings: () -> Unit = {
-        if (notifications.areAllowedForTheApp()) {
-            Reminders.createChannel(context)
-        }
-        try {
-            context.startActivity(notifications.settings())
-            isInTheSettings = true
-        } catch (e: ActivityNotFoundException) {
-            // A device without that screen. The line says what there is to do.
-            Log.w(TAG, "No settings for notifications", e.withoutMessages())
+        // Not once more for a second tap
+        if (!isInTheSettings) {
+            if (notifications.areAllowedForTheApp()) {
+                Reminders.createChannel(context)
+            }
+            try {
+                context.startActivity(notifications.settings())
+                isInTheSettings = true
+            } catch (e: ActivityNotFoundException) {
+                // A device without that screen. The line says what there is to do.
+                Log.w(TAG, "No settings for notifications", e.withoutMessages())
+            }
         }
     }
-    val isOn = reminder.isOn && areAllowed
     val isNotAllowed = !areAllowed && (reminder.isOn || wasRefused)
 
     SwitchedSetting(
         title = stringResource(R.string.reminderTitle),
         explanation = stringResource(R.string.reminderExplanation),
-        on = isOn,
+        on = reminder.isOn,
         onSwitch = { on ->
             when {
-                !on -> onSwitch(false)
-                // It has asked already, and Android may not ask a third time
+                !on -> {
+                    wasRefused = false
+                    onSwitch(false)
+                }
+                // They have just been asked, and Android may not do so a third time
                 isNotAllowed -> openTheSettings()
                 Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
                     context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED ->
@@ -123,9 +138,12 @@ internal fun ReminderSetting(reminder: Reminder, target: Duration, onSwitch: (Bo
                 else -> switchOn()
             }
         },
-        modifier = Modifier.testTag(TestTags.REMINDER),
+        modifier = Modifier.focusRequester(switch).testTag(TestTags.REMINDER),
     )
-    if (isOn) {
+    if (isNotAllowed) {
+        NotAllowed(isNews = wasRefused, onClick = openTheSettings, Modifier.onFocusChanged { isOnTheLine = it.isFocused })
+    }
+    if (reminder.isOn) {
         Setting(
             title = stringResource(R.string.reminderBeforeTitle),
             value = reminder.before.inWords(LocalResources.current),
@@ -136,14 +154,11 @@ internal fun ReminderSetting(reminder: Reminder, target: Duration, onSwitch: (Bo
             modifier = Modifier.testTag(TestTags.REMINDER_BEFORE),
         )
     }
-    if (isNotAllowed) {
-        NotAllowed(isNews = wasRefused, onClick = openTheSettings)
-    }
 }
 
 /** @param isNews whether the user has just tapped the switch for it, and is to see why that stays off */
 @Composable
-private fun NotAllowed(isNews: Boolean, onClick: () -> Unit) {
+private fun NotAllowed(isNews: Boolean, onClick: () -> Unit, modifier: Modifier) {
     val place = remember { BringIntoViewRequester() }
     LaunchedEffect(isNews) {
         if (isNews) {
@@ -151,7 +166,7 @@ private fun NotAllowed(isNews: Boolean, onClick: () -> Unit) {
         }
     }
     Row(
-        Modifier
+        modifier
             .fillMaxWidth()
             .bringIntoViewRequester(place)
             .clickable(role = Role.Button, onClick = onClick)

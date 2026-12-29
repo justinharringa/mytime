@@ -6,6 +6,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.os.SystemClock
 import android.provider.Settings
 import android.service.notification.StatusBarNotification
 import com.harringa.mytime.R
@@ -18,6 +19,9 @@ private const val CHANNEL = "reminder"
 
 // Together with the number of the list as its tag
 private const val REMINDER = 1
+
+private const val WAIT_MS = 10L
+private const val LONGEST_WAIT_MS = 500L
 
 /** What Android shows for the reminders: one notification for each list. */
 internal class ReminderNotifications(private val context: Context) {
@@ -75,7 +79,8 @@ internal class ReminderNotifications(private val context: Context) {
             name == null -> context.getString(if (isReached) R.string.targetIsReached else R.string.targetWillBeReached, hours, time)
             else -> context.getString(if (isReached) R.string.targetOfListIsReached else R.string.targetOfListWillBeReached, name, hours, time)
         }
-        val text = context.getString(if (isReached) R.string.targetIsReachedText else R.string.targetWillBeReachedText)
+        // With the time as well, and first: the title has one line until the user opens it, and that may end before the time
+        val text = context.getString(if (isReached) R.string.targetIsReachedText else R.string.targetWillBeReachedText, time)
         val before = shown().firstOrNull { it.tag == list.toString() }?.notification
         manager.notify(
             list.toString(),
@@ -95,10 +100,24 @@ internal class ReminderNotifications(private val context: Context) {
                 .setTimeoutAfter(Duration.between(now, until).toMillis())
                 .build(),
         )
+        waitUntilShown(list)
     }
 
-    // As the launcher does: to the app as the user left it, if it is still open
+    // Android does it on a thread of its own. The next look, which can be right after this one, is not to take it that the
+    // user has swiped it away.
+    private fun waitUntilShown(list: Long) {
+        val giveUp = SystemClock.elapsedRealtime() + LONGEST_WAIT_MS
+        while (!isShown(list) && SystemClock.elapsedRealtime() < giveUp) {
+            SystemClock.sleep(WAIT_MS)
+        }
+    }
+
+    // As the launcher does: to the app as the user left it, if it is still open. With the package in it, as this one comes,
+    // Android 10 and older take it for another intent than the launcher's, and open a second main screen.
     private fun openTheApp(): PendingIntent = PendingIntent.getActivity(
-        context, 0, checkNotNull(context.packageManager.getLaunchIntentForPackage(context.packageName)), PendingIntent.FLAG_IMMUTABLE,
+        context,
+        0,
+        checkNotNull(context.packageManager.getLaunchIntentForPackage(context.packageName)).setPackage(null),
+        PendingIntent.FLAG_IMMUTABLE,
     )
 }

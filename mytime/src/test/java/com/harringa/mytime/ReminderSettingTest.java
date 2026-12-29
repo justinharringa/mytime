@@ -223,7 +223,6 @@ public class ReminderSettingTest {
         channel.setImportance(NotificationManager.IMPORTANCE_NONE);
         phone.notificationManager().createNotificationChannel(channel);
         try (ActivityScenario<SettingsActivity> scenario = settings()) {
-            assertFalse(isOn());
             assertTrue(screen.shows(NOT_ALLOWED));
             tap(TestTags.NOT_ALLOWED);
             final Intent opened = assertSettingsOpened(scenario, Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS);
@@ -232,21 +231,65 @@ public class ReminderSettingTest {
     }
 
     @Test
-    public void whatIsOnIsOffForAsLongAsAndroidDoesNotAllowIt() {
+    public void whatIsOnSaysSoWhenAndroidNoLongerAllowsIt() {
         allow(true);
         preferences.setReminder(WORK, new Reminder(true, Duration.ofMinutes(15)));
         try (ActivityScenario<SettingsActivity> scenario = settings()) {
             assertTrue(isOn());
             allow(false);
             comeBack(scenario);
-            assertFalse(isOn());
             assertTrue(screen.shows(NOT_ALLOWED));
             assertFalse(phone.isListening());
             // Without a tap here
             allow(true);
             comeBack(scenario);
             assertTrue(isOn());
+            assertFalse(screen.shows(NOT_ALLOWED));
             assertTrue(phone.isListening());
+
+            // Or the user can be rid of it
+            allow(false);
+            comeBack(scenario);
+            tap(TestTags.REMINDER);
+            assertFalse(isOn());
+            assertFalse(screen.shows(NOT_ALLOWED));
+            assertFalse(preferences.getHasReminders());
+        }
+    }
+
+    // Android can stop the app meanwhile, and turning the phone does much the same
+    @Test
+    public void whatIsAllowedAfterARotationIsOnAsWell() {
+        allow(false);
+        try (ActivityScenario<SettingsActivity> scenario = settings()) {
+            tap(TestTags.REMINDER);
+            if (isAsked()) {
+                answer(scenario, false);
+            }
+            tap(TestTags.NOT_ALLOWED);
+            // A second tap opens nothing more
+            screen.tagged(TestTags.NOT_ALLOWED).click();
+            assertSettingsOpened(scenario, Settings.ACTION_APP_NOTIFICATION_SETTINGS);
+            scenario.onActivity(activity -> assertNull(shadowOf(activity).getNextStartedActivity()));
+            allow(true);
+            scenario.recreate();
+            waitUntil("the switch", this::isOn);
+            assertTrue(preferences.reminderOf(WORK).isOn());
+        }
+    }
+
+    @Test
+    public void aKeyboardIsOnTheSwitchOnceTheLineIsGone() {
+        screen.isUsedWithAKeyboard();
+        allow(false);
+        preferences.setReminder(WORK, new Reminder(true, Duration.ofMinutes(15)));
+        try (ActivityScenario<SettingsActivity> scenario = settings()) {
+            screen.tagged(TestTags.NOT_ALLOWED).focus();
+            screen.tagged(TestTags.NOT_ALLOWED).press("Enter");
+            allow(true);
+            comeBack(scenario);
+            assertFalse(screen.shows(NOT_ALLOWED));
+            assertTrue(screen.tagged(TestTags.REMINDER).hasFocus());
         }
     }
 

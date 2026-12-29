@@ -15,6 +15,8 @@ import android.content.Intent;
 
 import androidx.test.core.app.ApplicationProvider;
 
+import com.harringa.mytime.CheckInDaysKt;
+import com.harringa.mytime.MyTimeMainActivity;
 import com.harringa.mytime.Preferences;
 import com.harringa.mytime.Reminder;
 import com.harringa.mytime.repository.ChangedCheckIns;
@@ -28,6 +30,8 @@ import com.harringa.mytime.testing.Databases;
 import com.harringa.mytime.testing.Phone;
 import com.harringa.mytime.testing.ResetCheckInContentProviderRule;
 import com.harringa.mytime.testing.TimeZoneRule;
+import com.harringa.mytime.ui.CheckInList;
+import com.harringa.mytime.ui.DayWithOneMore;
 
 import org.junit.Before;
 import org.junit.Rule;
@@ -40,17 +44,21 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.time.LocalTime;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
-import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Random;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
+
+import kotlin.Unit;
+import kotlin.jvm.functions.Function0;
 
 /** When the reminder comes, what it says, and when there is none. */
 @RunWith(RobolectricTestRunner.class)
@@ -72,6 +80,8 @@ public class RemindersTest {
     private final Application application = ApplicationProvider.getApplicationContext();
     private final Preferences preferences = new Preferences(application);
     private CheckInContentProvider provider;
+    private Notification shownNow;
+    private long shownAt;
 
     @Before
     public void openTheDatabase() {
@@ -92,8 +102,8 @@ public class RemindersTest {
         phone.waitUntil("2026-01-05T16:45");
         assertShown(AT_FIVE);
         final Notification reminder = phone.notification();
-        assertEquals("Your daily target, if you stay checked in.",
-                reminder.extras.getCharSequence(Notification.EXTRA_TEXT).toString());
+        assertEquals("At 5:00 PM, if you stay checked in. This is your daily target.",
+                text(reminder));
         assertEquals(phone.now().toInstant().toEpochMilli(), reminder.when);
 
         phone.waitUntil("2026-01-05T16:59");
@@ -101,8 +111,8 @@ public class RemindersTest {
         phone.waitUntil("2026-01-05T17:00");
         assertShown("You reached 8 hours at 5:00 PM");
         final Notification reached = phone.notification();
-        assertEquals("Your daily target. You are still checked in.",
-                reached.extras.getCharSequence(Notification.EXTRA_TEXT).toString());
+        assertEquals("At 5:00 PM. This is your daily target, and you are still checked in.",
+                text(reached));
         // The same one, without another sound
         assertEquals(reminder.when, reached.when);
         assertTrue((reached.flags & Notification.FLAG_ONLY_ALERT_ONCE) != 0);
@@ -224,6 +234,39 @@ public class RemindersTest {
 
     // ---- Every change that moves it ----
 
+    // It was planned, and they are looking at the total when they bring it back
+    @Test
+    public void aChangeAndBackBringsNoLateOne() {
+        remind(WORK, 15);
+        tapAt("2026-01-05T09:00");
+        phone.waitUntil("2026-01-05T14:00");
+        preferences.setTarget(WORK, Duration.ofHours(5));
+        phone.waitUntil("2026-01-05T19:30");
+        preferences.setTarget(WORK, Duration.ofHours(8));
+        phone.waitUntil("2026-01-05T20:00");
+        assertShown();
+
+        // Nor with a check-out that is deleted later
+        tapAt("2026-01-05T21:00");
+        tapAt("2026-01-06T09:00");
+        final NewCheckIn out = tapAt("2026-01-06T16:00");
+        phone.waitUntil("2026-01-06T19:30");
+        assertTrue(provider.deleteCheckIn(out.getCheckIn().getId(), out.getGotADay()));
+        phone.waitUntil("2026-01-06T20:00");
+        assertShown();
+    }
+
+    @Test
+    public void switchedOffAndOnAgainBringsNoLateOne() {
+        remind(WORK, 15);
+        tapAt("2026-01-05T09:00");
+        phone.waitUntil("2026-01-05T12:00");
+        remind(WORK, Reminder.OFF);
+        phone.waitUntil("2026-01-05T16:50");
+        remind(WORK, 15);
+        assertShown();
+    }
+
     @Test
     public void neverWhileCheckedOut() {
         remind(WORK, 15);
@@ -248,12 +291,11 @@ public class RemindersTest {
     public void theUndoOfACheckOutPutsItBackUnlessItHasBeen() {
         remind(WORK, 15);
         tapAt("2026-01-05T09:00");
-        NewCheckIn out = tapAt("2026-01-05T16:44");
+        NewCheckIn out = tapAt("2026-01-05T16:40");
         assertNull(phone.alarm());
-        phone.setClock("2026-01-05T16:46");
+        phone.waitUntil("2026-01-05T16:42");
         assertTrue(provider.deleteCheckIn(out.getCheckIn().getId(), out.getGotADay()));
-        phone.letTheAppFinish();
-        // Its time has come in between
+        phone.waitUntil("2026-01-05T16:45");
         assertShown(AT_FIVE);
 
         out = tapAt("2026-01-05T16:50");
@@ -363,6 +405,39 @@ public class RemindersTest {
         assertShown(AT_FIVE);
     }
 
+    @Test
+    public void aCheckInForLaterWithLessToGoBringsNone() {
+        preferences.setTarget(WORK, Duration.ofMinutes(20));
+        remind(WORK, 30);
+        assertNotNull(provider.saveNew(WORK, zoned("2026-01-05T09:00"), phone.now()));
+        phone.waitUntil("2026-01-05T10:00");
+        assertShown();
+    }
+
+    // Also one for tomorrow, whatever today has
+    @Test
+    public void checkInsForLaterEachHaveTheirOwn() {
+        phone.isAsLateAsItMayBe();
+        remind(WORK, 15);
+        tapAt("2026-01-05T09:00");
+        phone.waitUntil("2026-01-05T17:30");
+        // Forgotten to check out
+        assertNotNull(provider.saveNew(WORK, zoned("2026-01-06T09:00"), phone.now()));
+        phone.waitUntil("2026-01-06T16:44");
+        assertShown();
+        phone.waitUntil("2026-01-06T16:59");
+        assertShown(AT_FIVE);
+
+        tapAt("2026-01-06T18:00");
+        tapAt("2026-01-07T08:00");
+        tapAt("2026-01-07T10:00");
+        assertNotNull(provider.saveNew(WORK, zoned("2026-01-08T09:00"), phone.now()));
+        phone.waitUntil("2026-01-07T11:00");
+        assertNotNull(provider.saveNew(WORK, zoned("2026-01-07T12:00"), phone.now()));
+        phone.waitUntil("2026-01-07T17:59");
+        assertShown("You reach 8 hours at 6:00 PM");
+    }
+
     // ---- Midnight, clocks and time zones ----
 
     @Test
@@ -377,6 +452,35 @@ public class RemindersTest {
         tapAt("2026-01-06T12:00");
         phone.waitUntil("2026-01-06T19:45");
         assertShown("You reach 8 hours at 8:00 PM");
+    }
+
+    // The day before has no check-out then, and is not what they are checked in on
+    @Test
+    public void checkInInsteadTakesAwayThatOfTheDayBefore() {
+        remind(WORK, 15);
+        tapAt("2026-01-05T22:00");
+        phone.waitUntil("2026-01-06T05:50");
+        assertShown("You reach 8 hours at 6:00 AM");
+        checkInInstead();
+        assertShown();
+        phone.waitUntil("2026-01-06T13:35");
+        assertShown("You reach 8 hours at 1:50 PM");
+        // Also once that says that it is reached
+        phone.waitUntil("2026-01-07T01:00");
+        assertShown("You reached 8 hours at 1:50 PM");
+        checkInInstead();
+        assertShown();
+    }
+
+    // It would be reached after the app has them as checked out
+    @Test
+    public void noneForATargetThatTheShiftDoesNotGetTo() {
+        remind(WORK, 15);
+        preferences.setTarget(WORK, Duration.ofMinutes(14 * 60 + 5));
+        tapAt("2026-01-05T13:00");
+        phone.waitUntil("2026-01-06T03:10");
+        assertShown();
+        assertEquals(0, phone.alarmsSoFar());
     }
 
     // After 14 hours, the app takes it that they have forgotten to check out
@@ -512,6 +616,38 @@ public class RemindersTest {
         assertNothingIsLeft();
     }
 
+    // Android waits for it with every broadcast
+    @Test
+    public void whoAsksForALookHearsWhenItIsDone() {
+        final AtomicInteger done = new AtomicInteger();
+        final Function0<Unit> then = () -> {
+            done.incrementAndGet();
+            return Unit.INSTANCE;
+        };
+        Reminders.Companion.lookSoon(application, then);
+        assertEquals(1, done.get());
+        remind(WORK, 15);
+        Reminders.Companion.lookSoon(application, then);
+        phone.letTheAppFinish();
+        assertEquals(2, done.get());
+        Databases.loseTheCheckIns(application);
+        Reminders.Companion.lookSoon(application, then);
+        phone.letTheAppFinish();
+        assertEquals(3, done.get());
+    }
+
+    // Android 10 and older open a second main screen for an intent that is not the launcher's
+    @Test
+    @Config(sdk = {28, 36})
+    public void aTapIsAsTheLaunchers() {
+        remind(WORK, 15);
+        tapAt("2026-01-05T09:00");
+        phone.waitUntil("2026-01-05T16:45");
+        final Intent tap = shadowOf(phone.notification().contentIntent).getSavedIntent();
+        assertTrue("" + tap, tap.filterEquals(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+                .setClass(application, MyTimeMainActivity.class)));
+    }
+
     // ---- Off, and not allowed ----
 
     @Test
@@ -540,7 +676,7 @@ public class RemindersTest {
         phone.waitUntil("2026-01-05T16:45");
         shadowOf(phone.notificationManager()).setNotificationsEnabled(false);
         phone.swipeAway();
-        Reminders.Companion.lookSoon(application, () -> kotlin.Unit.INSTANCE);
+        Reminders.Companion.lookSoon(application, () -> Unit.INSTANCE);
         phone.letTheAppFinish();
         assertShown();
         assertNull(phone.alarm());
@@ -558,7 +694,7 @@ public class RemindersTest {
         shadowOf(phone.notificationManager());
         phone.notificationManager().createNotificationChannel(blocked);
         assertFalse(new ReminderNotifications(application).areAllowed());
-        Reminders.Companion.lookSoon(application, () -> kotlin.Unit.INSTANCE);
+        Reminders.Companion.lookSoon(application, () -> Unit.INSTANCE);
         phone.letTheAppFinish();
         assertNull(phone.alarm());
         assertFalse(phone.isListening());
@@ -575,96 +711,125 @@ public class RemindersTest {
 
     // ---- Anything at all ----
 
-    // Taps, breaks, deletions, targets and restarts in any order. After each, what the shade says is what the
-    // check-ins say, worked out here in another way, and there is nothing in it while they are checked out.
+    // Taps, "instead", forgotten times, deletions, targets, restarts and other clocks in any order, by day and by night. After
+    // each, and in between, what the shade says is what the check-ins say, worked out here in another way.
     @Test
     public void whateverHappensItIsNeverWrong() {
         int reminders = 0;
-        for (int seed = 0; seed < 12; seed++) {
+        for (int seed = 0; seed < 40; seed++) {
             final Random random = new Random(seed);
-            if (seed % 2 == 1) {
+            if (seed == 20) {
                 phone.isAsLateAsItMayBe();
             }
-            final LocalDate day = LocalDate.of(2026, 2, 1).plusDays(seed);
-            phone.setClock(day.atTime(6, 0).atZone(ZoneId.systemDefault()));
+            // Far from those of the seed before
+            phone.setClock(LocalDate.of(2026, 2, 1).plusDays(7L * seed).atTime(random.nextInt(24), 0).atZone(ZoneId.systemDefault()));
             int target = 60 + random.nextInt(8 * 60);
             preferences.setTarget(WORK, Duration.ofMinutes(target));
             remind(WORK, 1 + random.nextInt(60));
-            final Set<Instant> sounds = new java.util.HashSet<>();
-            for (int step = 0; step < 25 && phone.now().getHour() < 22; step++) {
-                final String what = "seed " + seed + ", step " + step;
-                switch (random.nextInt(7)) {
-                    case 0, 1 -> provider.saveNew(WORK, phone.now(), phone.now());
-                    case 2 -> {
-                        final List<SavedCheckIn> today = today(day);
-                        if (!today.isEmpty()) {
-                            provider.deleteCheckIn(today.get(random.nextInt(today.size())).getId());
-                        }
+            final Map<LocalDate, Set<Long>> sounds = new HashMap<>();
+            final StringBuilder what = new StringBuilder("seed " + seed);
+            for (int step = 0; step < 25; step++) {
+                final ZonedDateTime now = phone.now();
+                what.append("\n").append(now.toLocalDateTime()).append(' ');
+                switch (random.nextInt(9)) {
+                    case 0, 1, 2 -> {
+                        what.append("the button");
+                        save(checkIns().dayWith(now, null));
                     }
                     case 3 -> {
-                        target = 60 + random.nextInt(8 * 60);
-                        preferences.setTarget(WORK, Duration.ofMinutes(target));
+                        final LocalDate instead = checkIns().dayWith(now, null).getInstead();
+                        if (instead != null) {
+                            what.append("instead, for ").append(instead);
+                            save(checkIns().dayWith(now, instead));
+                        }
                     }
                     case 4 -> {
-                        // One that was forgotten
-                        final long minutes = Duration.between(day.atTime(6, 0).atZone(ZoneId.systemDefault()), phone.now()).toMinutes();
-                        provider.saveCheckIns(List.of(new CheckIn(phone.now().minusMinutes(random.nextInt((int) minutes + 1)).toInstant(),
-                                ZoneId.systemDefault().getId())));
+                        final List<SavedCheckIn> all = provider.getAllSaved();
+                        if (!all.isEmpty()) {
+                            what.append("deletes one");
+                            provider.deleteCheckIn(all.get(random.nextInt(Math.min(4, all.size()))).getId());
+                        }
                     }
-                    case 5 -> phone.restartsAt(phone.now().toLocalDateTime().plusMinutes(random.nextInt(90)).toString());
-                    default -> { }
+                    case 5 -> {
+                        target = 60 + random.nextInt(8 * 60);
+                        what.append("target ").append(target);
+                        preferences.setTarget(WORK, Duration.ofMinutes(target));
+                    }
+                    case 6 -> {
+                        final ZonedDateTime forgotten = now.minusMinutes(random.nextInt(300));
+                        what.append("one at ").append(forgotten.toLocalTime());
+                        final DayWithOneMore day = checkIns().dayWith(forgotten, null);
+                        provider.saveNew(WORK, forgotten, now, day.getToSave(), day.getWithThese());
+                    }
+                    case 7 -> {
+                        what.append("a restart");
+                        phone.restartsAt(now.toLocalDateTime().plusMinutes(1 + random.nextInt(90)).toString());
+                        provider = CheckInContentProvider.getInstance(application);
+                    }
+                    default -> {
+                        zone.moveTo(random.nextBoolean() ? "America/New_York" : "America/Los_Angeles");
+                        what.append("in ").append(ZoneId.systemDefault());
+                        phone.setClock(now.withZoneSameInstant(ZoneId.systemDefault()));
+                        phone.broadcast(Intent.ACTION_TIMEZONE_CHANGED);
+                    }
                 }
-                provider = CheckInContentProvider.getInstance(application);
                 phone.letTheAppFinish();
-                assertIsRight(what, day, target, sounds);
-                phone.waitUntil(phone.now().plusMinutes(random.nextInt(100)));
-                assertIsRight(what + ", later", day, target, sounds);
+                assertIsRight(what.toString(), target, sounds);
+                for (int parts = random.nextInt(6); parts > 0; parts--) {
+                    phone.waitUntil(phone.now().plusMinutes(random.nextInt(60)));
+                    assertIsRight(what.toString(), target, sounds);
+                }
             }
-            assertTrue("more than one sound", sounds.size() <= 1);
+            for (Map.Entry<LocalDate, Set<Long>> day : sounds.entrySet()) {
+                assertEquals(what + "\n" + day.getKey(), 1, day.getValue().size());
+            }
             reminders += sounds.size();
-            phone.setClock(day.atTime(23, 0).atZone(ZoneId.systemDefault()));
-            if (today(day).size() % 2 == 1) {
-                provider.saveNew(WORK, phone.now(), phone.now());
-            }
-            phone.letTheAppFinish();
-            assertShown();
         }
-        assertTrue("" + reminders, reminders >= 5);
+        assertTrue("" + reminders, reminders >= 40);
     }
 
-    private void assertIsRight(String what, LocalDate day, int target, Set<Instant> sounds) {
+    private void save(DayWithOneMore day) {
+        provider.saveNew(WORK, phone.now(), phone.now(), day.getToSave(), day.getWithThese());
+    }
+
+    private CheckInList checkIns() {
+        return new CheckInList(CheckInDaysKt.daysOfEachList(provider, ZoneId.systemDefault()).get(0).getDays());
+    }
+
+    private void assertIsRight(String what, int target, Map<LocalDate, Set<Long>> sounds) {
         final List<String> shown = phone.shown();
         if (shown.isEmpty()) {
             return;
         }
-        final List<Instant> times = new ArrayList<>();
-        for (SavedCheckIn saved : today(day)) {
-            times.add(saved.getMoment());
+        // The timeout, which is Android's to keep
+        if (phone.now().toInstant().toEpochMilli() >= shownAt + phone.notification().getTimeoutAfter()
+                && shownNow == phone.notification()) {
+            phone.swipeAway();
+            return;
         }
-        Collections.sort(times);
-        assertTrue(what + ": they are checked out", times.size() % 2 == 1);
+        if (shownNow != phone.notification()) {
+            shownNow = phone.notification();
+            shownAt = phone.now().toInstant().toEpochMilli();
+        }
+        final String title = shown.get(0);
+        final String all = what + "\n" + phone.now().toLocalDateTime() + " " + title;
+        final LocalDate day = checkIns().openDay(phone.now());
+        assertNotNull(all, day);
+        final List<Instant> times = new ArrayList<>();
+        checkIns().ofDay(day).forEach(it -> times.add(it.getMoment().toInstant()));
+        assertEquals(all, 1, times.size() % 2);
         long left = target;
         for (int i = 0; i + 1 < times.size(); i += 2) {
             left -= Duration.between(times.get(i), times.get(i + 1)).toMinutes();
         }
-        final LocalTime at = times.get(times.size() - 1).plus(Duration.ofMinutes(left)).atZone(ZoneId.systemDefault()).toLocalTime();
-        final String title = shown.get(0);
-        assertTrue(what + ": " + title + " and not " + at,
-                title.endsWith(" at " + at.format(DateTimeFormatter.ofPattern("h:mm a", Locale.US))));
+        final ZonedDateTime at = times.get(times.size() - 1).plus(Duration.ofMinutes(left)).atZone(ZoneId.systemDefault());
+        assertTrue(all + " and not " + at, title.endsWith(" at " + at.format(DateTimeFormatter.ofPattern("h:mm a", Locale.US))));
         if (title.startsWith("You reached")) {
-            assertFalse(what, at.isAfter(phone.now().toLocalTime()));
+            assertFalse(all, at.isAfter(phone.now()));
+        } else {
+            assertTrue(all, at.plusMinutes(14).isAfter(phone.now()));
         }
-        sounds.add(Instant.ofEpochMilli(phone.notification().when));
-    }
-
-    private List<SavedCheckIn> today(LocalDate day) {
-        final List<SavedCheckIn> today = new ArrayList<>();
-        for (SavedCheckIn saved : provider.getAllSaved()) {
-            if (saved.getMoment().atZone(ZoneId.systemDefault()).toLocalDate().equals(day)) {
-                today.add(saved);
-            }
-        }
-        return today;
+        sounds.computeIfAbsent(day, it -> new HashSet<>()).add(phone.notification().when);
     }
 
     // ---- The user ----
@@ -700,6 +865,12 @@ public class RemindersTest {
         phone.letTheAppFinish();
     }
 
+    // Which is for today
+    private void checkInInstead() {
+        assertNotNull(provider.saveNew(WORK, phone.now(), phone.now(), phone.now().toLocalDate(), List.of()));
+        phone.letTheAppFinish();
+    }
+
     private ChangedCheckIns addABreak(String from, String to) {
         final ChangedCheckIns changed = provider.change(new CheckInChanges(WORK, Map.of(), Map.of(), Set.of(),
                 List.of(new CheckInChanges.Added(zoned(from)), new CheckInChanges.Added(zoned(to)))), phone.now());
@@ -718,6 +889,10 @@ public class RemindersTest {
     private NotificationChannel channel() {
         final List<NotificationChannel> channels = phone.notificationManager().getNotificationChannels();
         return channels.isEmpty() ? null : channels.get(0);
+    }
+
+    private static String text(Notification notification) {
+        return Phone.plain(notification.extras.getCharSequence(Notification.EXTRA_TEXT));
     }
 
     private void assertShown(String... titles) {

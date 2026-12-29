@@ -478,9 +478,9 @@ public class ThemeTest {
         final NotificationManager notifications = application.getSystemService(NotificationManager.class);
         shadowOf(notifications).setNotificationsEnabled(true);
         assertEveryTextOnTheSettingsScreenCanBeRead(1 + 3 + 2 + 3 + 2);
-        // The line that says why it is off
+        // The line that says why none comes
         shadowOf(notifications).setNotificationsEnabled(false);
-        assertEveryTextOnTheSettingsScreenCanBeRead(1 + 3 + 2 + 2 + 2);
+        assertEveryTextOnTheSettingsScreenCanBeRead(1 + 3 + 2 + 2 + 3 + 2);
     }
 
     private void assertEveryTextOnTheSettingsScreenCanBeRead(int count) {
@@ -488,6 +488,9 @@ public class ThemeTest {
             final List<Node> texts = screen.texts();
             assertEquals(count, texts.size());
             for (Node text : texts) {
+                if (text.isPartlyHidden()) {
+                    text.scrollIntoView();
+                }
                 assertReadable(text.text(), text.textColor(), text.backgroundColor());
             }
         }

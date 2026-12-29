@@ -48,8 +48,8 @@ internal class Reminders(
     private val notifications = ReminderNotifications(context)
 
     /**
-     * What was to come: the reminder of [day], at [due]. Only what was planned can come late. When the time of one is in the
-     * past with a change that the user makes, they are looking at the total.
+     * What is to come: the reminder of [day], at [due]. Only what is planned can come late. When a change that the user makes
+     * puts one in the past, they are looking at the total.
      */
     private data class Planned(val day: LocalDate, val due: Instant)
 
@@ -94,41 +94,47 @@ internal class Reminders(
     private fun look(list: TimeList, days: CheckInList, now: ZonedDateTime, name: String?): Instant? {
         val target = checkNotNull(preferences.targetOf(list.id))
         val reached = days.reaches(target, now)
-        val isCheckedIn = reached != null && days.isCheckedInFor(reached, now)
-        if (!isCheckedIn) {
+        val wasShown = reached != null && shownFor(list.id) == reached.day
+        if (!wasShown) {
+            // There can be one of the day before: they have checked in for a new day, and not out of that
             notifications.takeAway(list.id)
         }
         if (reached == null) {
-            // What was planned stays: with Undo, it is as it was
-            return null
+            forgetThePlan(list.id)
+            // They can have set a check-in for later
+            return days.nextAfter(now)?.let { nextLook(now.toInstant(), by = it.toInstant()) }
         }
         val due = reached.at - preferences.reminderOf(list.id).before
         val planned = Planned(reached.day, due.toInstant())
-        val wasShown = shownFor(list.id) == reached.day
         val shows = when {
             // One a day. It goes with the check-ins while it is there, and does not come back.
-            wasShown -> isCheckedIn && notifications.isShown(list.id)
+            wasShown -> notifications.isShown(list.id)
             // Who checks in with less than that to go knows
             !due.isAfter(reached.since) -> false
             due.isAfter(now) -> {
                 plan(list.id, planned)
                 return nextLook(now.toInstant(), by = due.toInstant())
             }
-            else -> isCheckedIn && plannedFor(list.id) == planned
+            else -> plannedFor(list.id) == planned
         }
         if (!shows) {
-            return null
+            forgetThePlan(list.id)
+            // Of the days to come, one can have its check-in already, and this one no check-out
+            return days.nextAfter(now)?.let { nextLook(now.toInstant(), by = it.toInstant()) }
         }
         if (!wasShown) {
             saved.edit().putString(SHOWN + list.id, reached.day.toString()).apply()
         }
         notifications.show(list.id, name, target, reached.at, now, until = days.closes(reached.day, now))
         // For it to say then that the target is reached
-        return if (reached.at.isAfter(now)) nextLook(now.toInstant(), by = reached.at.toInstant()) else null
+        val next = reached.at.takeIf { it.isAfter(now) } ?: days.nextAfter(now)
+        return next?.let { nextLook(now.toInstant(), by = it.toInstant()) }
     }
 
     private fun plan(list: Long, planned: Planned) =
         saved.edit().putString(PLANNED + list, "${planned.day}/${planned.due.toEpochMilli()}").apply()
+
+    private fun forgetThePlan(list: Long) = saved.edit().remove(PLANNED + list).apply()
 
     private fun plannedFor(list: Long): Planned? = saved.getString(PLANNED + list, null)?.split('/')
         ?.let { (day, due) -> Planned(LocalDate.parse(day), Instant.ofEpochMilli(due.toLong())) }
@@ -161,8 +167,8 @@ internal class Reminders(
 
     companion object {
 
-        // Android may be late with an alarm by three quarters of the time that it is ahead, and up to an hour from
-        // Android 12 on (AlarmManagerService.maxTriggerTime()). Then one that is set for 4/7 of the way goes off at the
+        // By its source, and not by its documentation, Android is late with an alarm by three quarters of the time that it is ahead at most, and up to an
+        // hour from Android 12 on (AlarmManagerService.maxTriggerTime()). Then one that is set for 4/7 of the way goes off at the
         // end of it at the latest.
         private const val PARTS_OF_THE_WAY = 4
         private const val ALL_OF_THE_WAY = 7
