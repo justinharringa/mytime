@@ -7,7 +7,8 @@ import java.time.ZonedDateTime
 
 /**
  * Who was checked in longer than this in one day, and into the next, has forgotten to check out. Or to check in: from
- * five in the afternoon, when they went home, it is longer than this to when they begin the next morning.
+ * five in the afternoon, when they went home, it is longer than this to nine the next morning. After a day at work of
+ * ten hours it is not, but a night shift can be as long.
  */
 val LONGEST_SHIFT: Duration = Duration.ofHours(14)
 
