@@ -5,8 +5,17 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZonedDateTime
 
-/** Who was checked in longer than this in one day has forgotten to check out. */
-val LONGEST_SHIFT: Duration = Duration.ofHours(16)
+/**
+ * Who was checked in longer than this in one day, and into the next, has forgotten to check out. Or to check in: from
+ * five in the afternoon, when they went home, it is longer than this to when they begin the next morning.
+ */
+val LONGEST_SHIFT: Duration = Duration.ofHours(14)
+
+/**
+ * A check-out can be this long after its check-in where more than the time speaks for it: a flight, or that the user
+ * has set it for that day.
+ */
+val LONGEST_TO_A_CHECK_OUT: Duration = Duration.ofHours(16)
 
 /** Who checks in again after midnight, and has been out for no longer than this, goes on with the day before. */
 val LONGEST_BREAK_IN_THE_NIGHT: Duration = Duration.ofHours(3)
@@ -23,7 +32,7 @@ fun ZonedDateTime.isOnTheClockOf(zone: ZoneId): Boolean = zone.rules.getOffset(t
  * Without one, it is its date where it was made. Only a check-out after a flight can have
  * another date than its check-in then, and goes with that: from Los Angeles in the morning, it is the
  * next afternoon in Tokyo. It is one if the clocks of the two differ, and the one before it is
- * open and no longer ago than a [LONGEST_SHIFT]. It follows from
+ * open and no longer ago than [LONGEST_TO_A_CHECK_OUT]. It follows from
  * the times and their zones, as in and out follow from the order. A shift through midnight that an older
  * version of the app has saved is two days, as ever: totals that the user has seen do not change.
  */
@@ -103,4 +112,4 @@ fun Map<LocalDate, List<ListedCheckIn>>.dayByItsTime(moment: ZonedDateTime): Loc
 private val A_DAY = Duration.ofHours(24)
 
 private fun ListedCheckIn.isAfterAFlightFrom(before: ListedCheckIn): Boolean =
-    !moment.isOnTheClockOf(before.moment.zone) && Duration.between(before.moment, moment) <= LONGEST_SHIFT
+    !moment.isOnTheClockOf(before.moment.zone) && Duration.between(before.moment, moment) <= LONGEST_TO_A_CHECK_OUT

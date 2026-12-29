@@ -113,13 +113,13 @@ public class NextCheckInTest {
     public void whoWasCheckedInAtMidnightStillIs() {
         save(YESTERDAY, "20:00");
         assertNow("00:00", Action.CHECK_OUT, "CheckedInSince 20:00", "CHECK_IN 12-16");
-        assertNow("12:00", Action.CHECK_OUT, "CheckedInSince 20:00", "CHECK_IN 12-16");
+        assertNow("10:00", Action.CHECK_OUT, "CheckedInSince 20:00", "CHECK_IN 12-16");
         assertEquals(YESTERDAY, now("00:00").getDay());
         assertEquals(List.of(1L), now("00:00").getWithThese());
 
         // Longer than a long shift: they have most likely forgotten to check out, for a day
-        assertNow("12:01", Action.CHECK_IN, "OpenSince 20:00", "CHECK_OUT 12-15");
-        assertNull(now("12:01").getDay());
+        assertNow("10:01", Action.CHECK_IN, "OpenSince 20:00", "CHECK_OUT 12-15");
+        assertNull(now("10:01").getDay());
         assertNow("20:00", Action.CHECK_IN, "OpenSince 20:00", "CHECK_OUT 12-15");
         assertNow("20:01", Action.CHECK_IN, "NotCheckedInToday", null);
     }
@@ -128,8 +128,34 @@ public class NextCheckInTest {
     @Test
     public void theHoursOfTheWholeDayCount() {
         save(YESTERDAY, "09:00", "12:00", "17:30");
-        assertNow("06:30", Action.CHECK_OUT, "CheckedInSince 17:30", "CHECK_IN 12-16");
-        assertNow("06:31", Action.CHECK_IN, "OpenSince 17:30", "CHECK_OUT 12-15");
+        assertNow("04:30", Action.CHECK_OUT, "CheckedInSince 17:30", "CHECK_IN 12-16");
+        assertNow("04:31", Action.CHECK_IN, "OpenSince 17:30", "CHECK_OUT 12-15");
+    }
+
+    // Who has forgotten to check in in the morning has saved a check-in when they went home, and begins anew the next one
+    @Test
+    public void whoWentHomeWithACheckInBeginsAnewTheNextMorning() {
+        for (String[] hours : new String[][] {{"09:00", "17:00"}, {"08:30", "17:00"}, {"09:00", "18:00"}, {"07:00", "16:00"}}) {
+            saved.clear();
+            save(YESTERDAY, hours[1]);
+            assertNow(hours[0], Action.CHECK_IN, "OpenSince " + hours[1], "CHECK_OUT 12-15");
+        }
+        // Also if they did check out and in at noon
+        saved.clear();
+        save(YESTERDAY, "12:00", "12:30", "17:00");
+        assertNow("09:00", Action.CHECK_IN, "OpenSince 17:00", "CHECK_OUT 12-15");
+    }
+
+    // They have checked out with "Check out instead". One more would be open since then at once.
+    @Test
+    public void nobodyGoesOnWithADayThatWasLongerThanAShift() {
+        save(YESTERDAY, "10:00");
+        saveFor(YESTERDAY, TODAY, "00:00");
+        assertNow("00:30", Action.CHECK_IN, "CheckedOutAt 00:00 goes on with 12-15", null);
+        saved.clear();
+        save(YESTERDAY, "10:00");
+        saveFor(YESTERDAY, TODAY, "00:01");
+        assertNow("00:30", Action.CHECK_IN, "CheckedOutAt 00:01", null);
     }
 
     @Test
@@ -297,20 +323,20 @@ public class NextCheckInTest {
     // The night that the clocks go forward has an hour less, and the one that they go back has one more
     @Test
     public void theNightsThatTheClocksChangeCountTheHoursThatPass() {
-        for (Object[] night : new Object[][] {{"2026-03-07", 15}, {"2026-06-06", 16}, {"2026-10-31", 17}}) {
+        for (Object[] night : new Object[][] {{"2026-03-07", 13}, {"2026-06-06", 14}, {"2026-10-31", 15}}) {
             final LocalDate day = LocalDate.parse((String) night[0]);
             final int hours = (int) night[1];
             saved.clear();
             save(day, "18:00");
-            // 10:00 on the clock is not as far away each time
-            final ZonedDateTime ten = at(day.plusDays(1), "10:00");
-            assertEquals(day.toString(), hours, Duration.between(at(day, "18:00"), ten).toHours());
-            assertEquals(day.toString(), hours <= 16 ? Action.CHECK_OUT : Action.CHECK_IN,
-                    NextCheckIn.of(NOW, ten, list(), null).getAction());
+            // 8:00 on the clock is not as far away each time
+            final ZonedDateTime eight = at(day.plusDays(1), "08:00");
+            assertEquals(day.toString(), hours, Duration.between(at(day, "18:00"), eight).toHours());
+            assertEquals(day.toString(), hours <= 14 ? Action.CHECK_OUT : Action.CHECK_IN,
+                    NextCheckIn.of(NOW, eight, list(), null).getAction());
             assertEquals(day.toString(), Action.CHECK_OUT, NextCheckIn.of(
-                    NOW, at(day, "18:00").plusHours(16), list(), null).getAction());
+                    NOW, at(day, "18:00").plusHours(14), list(), null).getAction());
             assertEquals(day.toString(), Action.CHECK_IN, NextCheckIn.of(
-                    NOW, at(day, "18:00").plusHours(16).plusMinutes(1), list(), null).getAction());
+                    NOW, at(day, "18:00").plusHours(14).plusMinutes(1), list(), null).getAction());
         }
     }
 

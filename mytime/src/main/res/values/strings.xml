@@ -350,7 +350,7 @@
     <string name="helpChanging">Tap a day in the list to see its times. Tap a time to change it, or the bin beside it to delete it. Add a time and Add a break put in what you forgot. Nothing is saved before you tap Save, and then all of it is. Undo takes all of it back.</string>
     <string name="helpMissing">A day that you forgot to check out of says Missing a time. Tap the day, then Add a time.</string>
     <string name="helpInAndOut">In and out take turns, by the clock. So a time that you add before others changes what those are: a Check In after it becomes a Check Out. My Time says what would come of it, before you save.</string>
-    <string name="helpMidnight">If you work past midnight, the whole shift counts for the day it began on. If you forgot to check out and are starting a new day, tap Check in instead. After 16 hours, the big button says Check In again, and Check out instead still ends the shift. If you travel, each time stays what the clock showed where you were, and a check-out after a flight counts for the day you checked in.</string>
+    <string name="helpMidnight">If you work past midnight, the whole shift counts for the day it began on. If you forgot to check out and are starting a new day, tap Check in instead. After 14 hours, the big button says Check In again, and Check out instead still ends the shift. If you travel, each time stays what the clock showed where you were, and a check-out after a flight counts for the day you checked in.</string>
     <string name="helpFilesTitle">A backup, or a new phone</string>
     <string name="helpFiles">In the menu, Export check-ins saves them all to a file, and Import check-ins adds the ones in a file to those you have. Importing never changes or deletes a check-in.</string>
 

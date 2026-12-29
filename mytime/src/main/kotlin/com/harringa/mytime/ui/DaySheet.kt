@@ -2,7 +2,7 @@ package com.harringa.mytime.ui
 
 import android.os.Bundle
 import com.harringa.mytime.view.LONGEST_BREAK_IN_THE_NIGHT
-import com.harringa.mytime.view.LONGEST_SHIFT
+import com.harringa.mytime.view.LONGEST_TO_A_CHECK_OUT
 import com.harringa.mytime.view.ListedCheckIn
 import com.harringa.mytime.view.earliestFirst
 import com.harringa.mytime.view.isOnTheClockOf
@@ -253,7 +253,7 @@ data class DaySheet(
             // end they have tapped as a check-in: they are told where that is.
             nextIsTaken -> if (others.size.isOdd() && isCloser(time, by = CLEARLY)) next else here
             // From seven to three, and from eleven to seven: the first seven is there already
-            others.any { it.isInTheMinuteOf(here) } && others.size.isOdd() && Duration.between(others.last(), next) <= LONGEST_SHIFT -> next
+            others.any { it.isInTheMinuteOf(here) } && others.size.isOdd() && Duration.between(others.last(), next) <= LONGEST_TO_A_CHECK_OUT -> next
             here.isBetweenTheOthers() -> here
             next.isBetweenTheOthers() -> next
             others.size.isOdd() -> theCloser(time)
@@ -292,7 +292,7 @@ data class DaySheet(
                 here.isBetweenTheOthers() -> here
                 next.isBetweenTheOthers() -> next
                 // They can have been checked in for longer, and have said so with "Check out instead"
-                length > LONGEST_SHIFT && !(wasNext && here.isBefore(others.first()) && length <= Duration.between(others.last(), saved) + A_BIT) -> here
+                length > LONGEST_TO_A_CHECK_OUT && !(wasNext && here.isBefore(others.first()) && length <= Duration.between(others.last(), saved) + A_BIT) -> here
                 // But from half past five to half past eight, it is less far to that morning than to the next one: that is
                 // when they had forgotten to check in
                 here.isAsItWas() != next.isAsItWas() ->
@@ -314,7 +314,7 @@ data class DaySheet(
                 !next.isBetweenTheOthers() && when {
                     here.isBefore(others.first()) -> others.size.isOdd() || isBackAfterABreak || next.isBefore(others.first())
                     // Not for one after the last: that is where the end of a day is
-                    here.isBefore(others.last()) -> others.size.isOdd() && Duration.between(others.last(), next) <= LONGEST_SHIFT
+                    here.isBefore(others.last()) -> others.size.isOdd() && Duration.between(others.last(), next) <= LONGEST_TO_A_CHECK_OUT
                     else -> false
                 }
             return if (canBeEither) if (isOnTheNextDate) here else next else null
@@ -492,7 +492,7 @@ data class DaySheet(
         val last = ofDay(day).lastOrNull()?.moment ?: return false
         return !moment.isAfter(last) ||
             // The end of a break can be a few minutes ahead, as by day
-            isCheckedInAt(moment, day) && !moment.isAfter(now.plusHours(1)) && Duration.between(last, moment) <= LONGEST_SHIFT &&
+            isCheckedInAt(moment, day) && !moment.isAfter(now.plusHours(1)) && Duration.between(last, moment) <= LONGEST_TO_A_CHECK_OUT &&
             near(day).none { it.moment.isAfter(last) && !it.moment.isAfter(moment) }
     }
 

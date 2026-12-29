@@ -699,7 +699,7 @@ public class MyTimeMainActivityUndoTest {
     public void theButtonByItselfSaysWhichDayACheckOutIsOf() {
         clock.moveToWhereItIs(LocalTime.of(8, 0));
         final LocalDate yesterday = LocalDate.now().minusDays(1);
-        assertTrue(CheckIns.save(provider, yesterday.atTime(17, 30)));
+        assertTrue(CheckIns.save(provider, yesterday.atTime(19, 30)));
         try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
             assertNull(screen.status());
             assertEquals("8:00 AM, for " + inShort(yesterday), screen.checkInWhen());
@@ -789,12 +789,12 @@ public class MyTimeMainActivityUndoTest {
     @Test
     public void theOtherChoiceSavesNothingOnceItHasBecomeTheOpposite() {
         clock.moveToWhereItIs(LocalTime.of(5, 0));
-        assertTrue(CheckIns.save(provider, LocalDate.now().minusDays(1).atTime(13, 20)));
+        assertTrue(CheckIns.save(provider, LocalDate.now().minusDays(1).atTime(15, 20)));
         try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
             final Node button = screen.button("Check in instead");
             button.fingerDown();
             setTheClockForward(Duration.ofMinutes(40));
-            waitUntil("16 hours", () -> screen.checkInAction().equals("Check In"));
+            waitUntil("14 hours", () -> screen.checkInAction().equals("Check In"));
             screen.checkInButton().fingerUp();
             settle();
             assertEquals(2, provider.getAll().size());
