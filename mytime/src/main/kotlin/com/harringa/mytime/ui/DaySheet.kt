@@ -35,6 +35,9 @@ private val A_BIT: Duration = Duration.ofHours(1)
 // By how much someone corrects a time over midnight. A slip between AM and PM is twice as much.
 private val A_FEW_HOURS: Duration = Duration.ofHours(6)
 
+// By how much a night of 9 hours is shorter than the day around it, and a bit less
+private val CLEARLY: Duration = Duration.ofHours(5)
+
 // What the end of a break is before the user has set it
 private val A_BREAK: Duration = Duration.ofMinutes(30)
 
@@ -239,9 +242,10 @@ data class DaySheet(
          */
         fun added(): ZonedDateTime = when {
             !canBeNext || !nextIsNearNow -> here
-            // With nothing left on the day itself, it is the start that is missing. That can be after midnight too.
+            // With nothing left on the day itself, it is the start that is missing. That can be after midnight too. Or it
+            // is the end, if that makes no more than an ordinary night of it: from half past twelve to six.
             others.first().toLocalDate() != day && next.isBefore(others.first()) -> next
-            others.first().toLocalDate() != day && others.size.isOdd() -> here
+            others.first().toLocalDate() != day && others.size.isOdd() -> if (isCloser(time, by = CLEARLY)) next else here
             // At the end of the night before. Two nights in a row can be a bit longer than half a day.
             hereIsOfAnotherDay ->
                 if (next.isBetweenTheOthers() || isBackAfterABreak || others.size.isOdd() && isCloser(time, by = A_BIT.negated())) next else here
@@ -267,7 +271,7 @@ data class DaySheet(
             if (others.isEmpty()) {
                 // The start of a night that they are still at work in
                 val isFree = otherDays.none { day -> day.any { it.isAfter(saved) && (it.isBefore(next) || it.isInTheMinuteOf(next)) } }
-                return if (wasNext) if (here.isNear()) here else time else if (next.isNear() && nextIsNearNow && isFree) next else here
+                return if (wasNext) if (here.isNear()) here else next else if (next.isNear() && nextIsNearNow && isFree) next else here
             }
             val place = saved.placeAmongTheOthers()
             fun ZonedDateTime.isAsItWas() = placeAmongTheOthers().isOdd() == place.isOdd()

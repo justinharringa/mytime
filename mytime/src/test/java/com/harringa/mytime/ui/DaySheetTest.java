@@ -709,6 +709,34 @@ public class DaySheetTest {
         assertRows("In 18:00", "Out 23:20", "In 23:50 was 00:05");
     }
 
+    // They began after midnight, and have forgotten to check out. The night before ended at the same time.
+    @Test
+    public void theEndOfANightThatBeganAfterMidnightIsOnTheNextDate() {
+        final LocalDate next = DAY.plusDays(1);
+        saveFor(DAY.minusDays(1), at(DAY.minusDays(1), "22:00"), at(DAY, "06:00"));
+        save(DAY, "22:00");
+        change("22:00", "00:30");
+        add("06:00");
+        assertRows("In 00:30 next was 22:00", "Out 06:00 next new");
+
+        // It was saved so before
+        for (String[] shift : new String[][] {{"00:30", "06:00"}, {"00:05", "08:00"}, {"01:00", "10:00"}}) {
+            saved.remove(DAY);
+            sheet = new DaySheet(DAY);
+            saveFor(DAY, at(next, shift[0]));
+            add(shift[1]);
+            assertRows("In " + shift[0] + " next", "Out " + shift[1] + " next new");
+        }
+        // And this one is the end, whose start they have forgotten
+        for (String[] shift : new String[][] {{"19:00", "07:00"}, {"18:15", "06:15"}, {"17:00", "01:00"}, {"16:00", "05:00"}}) {
+            saved.remove(DAY);
+            sheet = new DaySheet(DAY);
+            saveFor(DAY, at(next, shift[1]));
+            add(shift[0]);
+            assertRows("In " + shift[0] + " new", "Out " + shift[1] + " next");
+        }
+    }
+
     // 2:30 is not there on the Sunday that the clocks go forward, and is on the Monday that the shift ends on
     @Test
     public void aTimeThatTheSheetsDateSkipsIsThereOnTheNextOne() {
@@ -756,6 +784,8 @@ public class DaySheetTest {
         assertRows("In 00:05 next");
         change("00:05", "23:55");
         assertRows("In 23:55 was 00:05");
+        change("23:55", "00:10");
+        assertRows("In 00:10 next was 00:05");
 
         // Not over the start of the next day
         saved.clear();
