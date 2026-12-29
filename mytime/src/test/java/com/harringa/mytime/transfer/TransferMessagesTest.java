@@ -77,7 +77,8 @@ public class TransferMessagesTest {
                 describe(new TransferOutcome.Imported(0, 5, new SaveResult.Lists(List.of("Work", "Guitar"), List.of()))));
         assertEquals(
                 "Imported 7 check-ins. Lists: Work, Guitar (new). The check-ins that you had are in the list \u201cMy list\u201d now. "
-                        + "To give it another name, open it and tap Edit list in the menu.",
+                        + "Daily targets are not in the file. "
+                        + "To change the name or the target of a list, open it and tap Edit list in the menu.",
                 describe(new TransferOutcome.Imported(7, 0,
                         new SaveResult.Lists(List.of("Work", "Guitar"), List.of("Guitar"), "My list"))));
         assertEquals("With this file, My Time would have more than 50 lists, which is more than it can keep. "
@@ -304,7 +305,8 @@ public class TransferMessagesTest {
                 describe(new TransferOutcome.ImportRejected(
                         new CsvProblem.NotACheckIn(3, "2026-01-05T09:00-05:00,New York,,", true))));
         assertEquals(
-                "Line 7 has a name for its list that My Time cannot use. A name can have up to 40 characters."
+                "Line 7 has a name for its list that My Time cannot use. A name can have up to 40 characters,"
+                        + " and a program that has changed the file must save it as UTF-8."
                         + NOTHING_IMPORTED,
                 describe(new TransferOutcome.ImportRejected(new CsvProblem.NotAListName(7))));
         assertEquals(

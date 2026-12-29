@@ -29,8 +29,9 @@ class SettingsActivity : ComponentActivity() {
     private lateinit var preferences: Preferences
     private var dailyTarget by mutableStateOf<Duration?>(null)
 
-    // The one that the main screen shows, once it has been read. Without a name there is only the one that everybody has.
+    // The one that the main screen shows, once it has been read, and whether there are others
     private var list by mutableStateOf<TimeList?>(null)
+    private var isOneOfSeveral by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         // As on the main screen
@@ -46,7 +47,7 @@ class SettingsActivity : ComponentActivity() {
                         preferences.setTarget(list?.id ?: preferences.openList, it)
                         dailyTarget = it
                     },
-                    list = list?.name,
+                    list = if (isOneOfSeveral) list?.name else null,
                     onEditList = { startActivity(ListActivity.intent(this, list?.id)) },
                     leftHanded = leftHanded,
                     onLeftHanded = {
@@ -67,8 +68,10 @@ class SettingsActivity : ComponentActivity() {
         val provider = CheckInContentProvider.getInstance(this)
         lifecycleScope.launch {
             try {
-                val open = preferences.openListOf(withContext(databaseDispatcher) { provider.getLists() })
+                val lists = withContext(databaseDispatcher) { provider.getLists() }
+                val open = preferences.openListOf(lists)
                 list = open
+                isOneOfSeveral = lists.size > 1
                 dailyTarget = preferences.targetOf(open.id)
             } catch (e: SQLiteException) {
                 // The main screen says so. What can be set here is not in the database.

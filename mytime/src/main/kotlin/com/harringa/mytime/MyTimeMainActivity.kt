@@ -59,6 +59,8 @@ private const val TAG = "MyTimeMainActivity"
 
 private const val RELOAD_DEBOUNCE_MILLIS = 100L
 
+private const val STATE_OPEN_LIST = "openList"
+
 private const val STATE_CHECK_IN_TIME = "checkInTime"
 private const val STATE_CUSTOM_TIME = "customTime"
 private const val STATE_OTHER_DAY = "otherDay"
@@ -257,7 +259,8 @@ class MyTimeMainActivity : ComponentActivity() {
         pickedInSession = savedInstanceState?.getString(STATE_PICKED_IN_SESSION)
 
         checkInContentProvider = CheckInContentProvider.getInstance(this)
-        openList = preferences.openList
+        // The one that this screen showed, also if another one is open since: what was picked was for it
+        openList = savedInstanceState?.getLong(STATE_OPEN_LIST) ?: preferences.openList
         dailyTarget = preferences.targetOf(openList)
 
         setContent {
@@ -378,6 +381,7 @@ class MyTimeMainActivity : ComponentActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
+        outState.putLong(STATE_OPEN_LIST, openList)
         outState.putString(STATE_CHECK_IN_TIME, checkInTime.toSaved())
         outState.putBundle(STATE_CUSTOM_TIME, customTime?.toSaved())
         outState.putBundle(STATE_OTHER_DAY, otherDay?.toSaved())
@@ -394,7 +398,11 @@ class MyTimeMainActivity : ComponentActivity() {
         // The user may be back from the Settings screen
         dailyTarget = preferences.targetOf(openList)
         leftHanded = preferences.leftHanded
-        // Or from the screen of a list, with another one open now
+        // Or from the screen of a list, with another one open now. But a sheet stays with the list that it is of: the
+        // user may have opened another in a second copy of this screen, on top of this one.
+        if (daySheet != null) {
+            preferences.openList = openList
+        }
         updateCheckInList(isBehind = preferences.openList != openList)
         if (pickedInSession != foregroundSessions.current) {
             pickedInSession = foregroundSessions.current
@@ -485,7 +493,8 @@ class MyTimeMainActivity : ComponentActivity() {
         if (list != openList && itsCheckIns != null && aPickerCanOpen()) {
             changedAt = SystemClock.uptimeMillis()
             preferences.openList = list
-            showList(list, itsCheckIns)
+            // From its top, wherever it was
+            showList(list, itsCheckIns.fromItsTop())
         }
     }
 
@@ -493,6 +502,10 @@ class MyTimeMainActivity : ComponentActivity() {
         if (list != openList) {
             openList = list
             pick(CheckInTime.NOW)
+            customTime?.let(::close)
+            otherDay?.let(::close)
+            // Only if its list is gone
+            daySheet?.let { daySheetActions.close() }
         }
         dailyTarget = preferences.targetOf(list)
         checkIns = itsCheckIns

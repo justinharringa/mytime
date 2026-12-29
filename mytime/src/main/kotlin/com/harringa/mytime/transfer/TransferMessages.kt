@@ -131,6 +131,7 @@ private fun SaveResult.Lists.describe(resources: Resources, message: String): St
         message.removeSuffix(".") + ".",
         if (into.isEmpty()) null else resources.getQuantityString(R.plurals.importedIntoLists, into.size, names),
         firstIsNow?.let { resources.getString(R.string.importNamedTheFirst, it) },
+        if (new.isEmpty()) null else resources.getString(R.string.importHasNoTargets),
     ).joinToString(" ")
 }
 

@@ -13,6 +13,7 @@ import android.net.Uri;
 
 import androidx.test.core.app.ApplicationProvider;
 
+import com.harringa.mytime.Preferences;
 import com.harringa.mytime.repository.TimeList;
 import com.harringa.mytime.repository.CheckIn;
 import com.harringa.mytime.repository.CheckInContentProvider;
@@ -48,6 +49,7 @@ import java.io.RandomAccessFile;
 import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -827,6 +829,28 @@ public class CheckInTransferTest {
             // Into itself, it adds nothing
             assertEquals(0, ((TransferOutcome.Imported) importing(file)).getAdded());
         }
+    }
+
+    // Two names can be the same once the letters that tell them apart are lost
+    @Test
+    public void aNameThatAnotherEncodingHasDamagedIsRefused() {
+        final String file = HEADER_V2 + "2026-01-05T09:00-05:00,America/New_York,,B\u00e4r\r\nmytime-check-ins-end-1,,,\r\n";
+        shadowOf(context.getContentResolver())
+                .registerInputStream(DOCUMENT, new ByteArrayInputStream(file.getBytes(StandardCharsets.ISO_8859_1)));
+        assertEquals(new TransferOutcome.ImportRejected(new CsvProblem.NotAListName(2)), importFrom(DOCUMENT));
+        assertEquals(1, provider.getLists().size());
+    }
+
+    // The database is new, and the preferences are not
+    @Test
+    public void aListThatAnImportMakesHasNoTarget() {
+        final Preferences preferences = new Preferences(context);
+        preferences.setTarget(2, Duration.ofMinutes(45));
+        preferences.setTarget(TimeList.FIRST, Duration.ofHours(7));
+        importing(HEADER_V2 + "2026-01-05T09:00-05:00,,,Work\r\n2026-01-05T09:00-05:00,,,Reading\r\nmytime-check-ins-end-2,,,\r\n");
+        assertEquals("Reading", provider.getLists().get(1).getName());
+        assertNull(preferences.targetOf(provider.getLists().get(1).getId()));
+        assertEquals(Duration.ofHours(7), preferences.targetOf(TimeList.FIRST));
     }
 
     // ---- Import ----

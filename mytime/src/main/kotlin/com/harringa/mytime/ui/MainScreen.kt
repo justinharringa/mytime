@@ -139,6 +139,9 @@ class CheckInList @JvmOverloads constructor(
      */
     val days: List<List<ListedCheckIn>> = shown.values.toList()
 
+    /** The same, for a list that starts at its top. */
+    fun fromItsTop(): CheckInList = CheckInList(shown, list = list)
+
     /** The check-ins of [day], in the order of [days]: none if it has no row. */
     fun ofDay(day: LocalDate): List<ListedCheckIn> = shown[day].orEmpty()
 
@@ -446,7 +449,7 @@ fun MainScreen(
                     NextCheckIn.of(checkInTime, now, checkIns, justSaved, justChanged)
                 },
                 today = now.toLocalDate(),
-                openList = openList,
+                openList = openList?.let { nameOnTheButton(it, lists.map(ListTab::name)) },
                 onNow = onNow,
                 onMoveBy = onMoveBy,
                 onTime = onCustom,

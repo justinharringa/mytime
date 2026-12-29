@@ -105,7 +105,7 @@ import kotlinx.coroutines.delay
  * @param leftHanded whether what is on the right is on the left. The button spans the bar, and is
  * at that side where the screen is too low for that.
  * @param enabled whether the button does what it says
- * @param openList what the list is called that it saves to, or null while there is only one
+ * @param openList what the list is called that it saves to, as [nameOnTheButton] has it, or null while there is only one
  */
 @Composable
 internal fun CheckInBar(
@@ -1108,7 +1108,7 @@ private fun CheckInButton(
                 ?: stringResource(R.string.dayAndTime, next.moment.day(today), next.moment.timeInOnePiece())
             Text(
                 next.freeFrom?.let { stringResource(R.string.freeFrom, it.timeInOnePiece()) }
-                    ?: openList?.let { stringResource(R.string.listAndTime, it.shortened(), time) }
+                    ?: openList?.let { stringResource(R.string.listAndTime, it, time) }
                     ?: time,
                 Modifier.testTag(TestTags.CHECK_IN_WHEN),
                 textAlign = TextAlign.Center,
@@ -1118,8 +1118,24 @@ private fun CheckInButton(
     }
 }
 
-// The start of a long name says which it is, and what comes after it is what the button is for
+/**
+ * What the button calls the list [name], of all [names]. The start of a long one says which it is, and what comes after it
+ * is what the button is for. If another starts in the same way, the end says it as well, or else all of it.
+ */
+internal fun nameOnTheButton(name: String, names: List<String>): String =
+    listOf(String::shortened, String::shortenedInTheMiddle).firstNotNullOfOrNull { shortened ->
+        shortened(name).takeIf { short -> names.count { shortened(it) == short } == 1 }
+    } ?: name
+
 private fun String.shortened(): String =
     if (length <= LONGEST_ON_THE_BUTTON) this else TimeList.cut(this, LONGEST_ON_THE_BUTTON - 1).trimEnd() + "…"
+
+private fun String.shortenedInTheMiddle(): String {
+    if (length <= LONGEST_ON_THE_BUTTON) {
+        return this
+    }
+    val end = takeLast(LONGEST_ON_THE_BUTTON / 2 - 1).let { if (it.first().isLowSurrogate()) it.drop(1) else it }
+    return TimeList.cut(this, LONGEST_ON_THE_BUTTON / 2).trimEnd() + "…" + end.trimStart()
+}
 
 private const val LONGEST_ON_THE_BUTTON = 20

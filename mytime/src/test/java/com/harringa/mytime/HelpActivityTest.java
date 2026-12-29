@@ -99,9 +99,10 @@ public class HelpActivityTest {
 
     @Test
     public void saysThatTheOpenListHasNoTarget() {
-        new Preferences(application).setTarget(TimeList.FIRST, null);
+        // The first one has
+        new Preferences(application).setOpenList(2);
         try (ActivityScenario<HelpActivity> scenario = ActivityScenario.launch(HelpActivity.class)) {
-            assertTrue(screen.allTagged(TestTags.HELP_PARAGRAPH).get(1).text().contains("The list that is open has none."));
+            assertTrue(screen.allTagged(TestTags.HELP_PARAGRAPH).get(1).text().contains("There is none at the moment."));
         }
     }
 

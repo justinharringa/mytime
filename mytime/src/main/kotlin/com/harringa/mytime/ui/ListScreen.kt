@@ -2,6 +2,7 @@ package com.harringa.mytime.ui
 
 import android.os.SystemClock
 import android.view.ViewConfiguration
+import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -12,6 +13,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -29,9 +32,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.dimensionResource
@@ -50,6 +57,7 @@ import com.harringa.mytime.R
 import com.harringa.mytime.repository.TimeList
 import com.harringa.mytime.view.inWords
 import java.time.Duration
+import kotlinx.coroutines.launch
 
 /** Why a list was not saved, or not deleted. */
 enum class ListProblem(@param:StringRes val text: Int) {
@@ -64,8 +72,8 @@ enum class ListProblem(@param:StringRes val text: Int) {
  *
  * @param list the one to change, or null for a new one
  * @param target what its days are measured by now, or null for nothing
- * @param namesTheFirst whether the only list so far has no name. It gets one here too: with two, the user has to be able
- * to tell them apart.
+ * @param first the only list so far, when a second is made, or null. It gets a name here too: with two, the user has to be
+ * able to tell them apart. It can have one from before the others were deleted, which nothing has said since.
  * @param canBeDeleted not the only one
  * @param problem why what the user has last asked for did not happen, or null
  * @param onSave called with the name, the target and the name of the first list, or null if that is not asked for
@@ -76,7 +84,7 @@ enum class ListProblem(@param:StringRes val text: Int) {
 fun ListScreen(
     list: TimeList?,
     target: Duration?,
-    namesTheFirst: Boolean,
+    first: TimeList?,
     canBeDeleted: Boolean,
     problem: ListProblem?,
     onSave: (name: String, target: Duration?, nameOfTheFirst: String?) -> Unit,
@@ -88,7 +96,8 @@ fun ListScreen(
 ) {
     var name by rememberSaveable { mutableStateOf(list?.name.orEmpty()) }
     val usual = stringResource(R.string.usualFirstList)
-    var first by rememberSaveable { mutableStateOf(usual) }
+    val namesTheFirst = first != null
+    var nameOfTheFirst by rememberSaveable { mutableStateOf(first?.name ?: usual) }
     var hasATarget by rememberSaveable { mutableStateOf(target != null) }
     var minutes by rememberSaveable { mutableLongStateOf((target ?: Preferences.DEFAULT_DAILY_TARGET).toMinutes()) }
     var settingTheTarget by rememberSaveable { mutableStateOf(false) }
@@ -97,11 +106,21 @@ fun ListScreen(
     // As in Settings
     var inViewSince by remember { mutableLongStateOf(SystemClock.uptimeMillis()) }
     val saved = TimeList.nameOf(name)
-    val savedFirst = TimeList.nameOf(first)
+    val savedFirst = TimeList.nameOf(nameOfTheFirst)
     val areTheSame = namesTheFirst && saved != null && savedFirst != null && TimeList.isSameName(saved, savedFirst)
+    val isChanged = name != list?.name.orEmpty() ||
+        (namesTheFirst && nameOfTheFirst != (first.name ?: usual)) ||
+        Duration.ofMinutes(minutes).takeIf { hasATarget } != target
+    var asksToDiscard by rememberSaveable { mutableStateOf(false) }
+    // Unlike in Settings, nothing is saved before the button is tapped
+    val leave = { if (isChanged) asksToDiscard = true else onUp() }
+    BackHandler(enabled = isChanged) { asksToDiscard = true }
+    val nameField = remember { FieldInView() }
+    val firstField = remember { FieldInView() }
+    val scope = rememberCoroutineScope()
     TextScreen(
         title = stringResource(if (list == null) R.string.newListTitle else R.string.editListTitle),
-        onUp = onUp,
+        onUp = leave,
         contentTag = TestTags.LIST_CONTENT,
         canTakeTheFocus = true,
         margins = PaddingValues(),
@@ -119,7 +138,7 @@ fun ListScreen(
                     isAsked && areTheSame -> R.string.listNameTaken
                     else -> null
                 },
-                side.testTag(TestTags.LIST_NAME),
+                side.then(nameField.modifier).testTag(TestTags.LIST_NAME),
             )
             Spacer(Modifier.height(8.dp))
             SwitchedSetting(
@@ -153,10 +172,10 @@ fun ListScreen(
                 )
                 NameField(
                     R.string.listName,
-                    first,
-                    onName = { first = it },
+                    nameOfTheFirst,
+                    onName = { nameOfTheFirst = it },
                     error = if (isAsked && savedFirst == null) R.string.listNameMissing else null,
-                    side.testTag(TestTags.FIRST_LIST_NAME),
+                    side.then(firstField.modifier).testTag(TestTags.FIRST_LIST_NAME),
                 )
             }
             Spacer(Modifier.height(24.dp))
@@ -171,8 +190,11 @@ fun ListScreen(
             Button(
                 onClick = {
                     isAsked = true
-                    if (saved != null && (!namesTheFirst || savedFirst != null) && !areTheSame) {
-                        onSave(saved, Duration.ofMinutes(minutes).takeIf { hasATarget }, savedFirst.takeIf { namesTheFirst })
+                    when {
+                        // What is wrong is said there, which may be out of view
+                        saved == null || areTheSame -> scope.launch { nameField.goThere() }
+                        namesTheFirst && savedFirst == null -> scope.launch { firstField.goThere() }
+                        else -> onSave(saved, Duration.ofMinutes(minutes).takeIf { hasATarget }, savedFirst.takeIf { namesTheFirst })
                     }
                 },
                 side.fillMaxWidth().heightIn(min = 56.dp).testTag(TestTags.SAVE_LIST),
@@ -212,6 +234,15 @@ fun ListScreen(
             },
         )
     }
+    if (asksToDiscard) {
+        DiscardDialog(
+            onDiscard = onUp,
+            onKeep = {
+                asksToDiscard = false
+                close()
+            },
+        )
+    }
     if (toDelete != null && list != null) {
         DeleteDialog(
             list.name.orEmpty(),
@@ -225,11 +256,28 @@ fun ListScreen(
     }
 }
 
+/** A field that the user can be taken to. */
+private class FieldInView {
+    private val focus = FocusRequester()
+    private val view = BringIntoViewRequester()
+    val modifier = Modifier.bringIntoViewRequester(view).focusRequester(focus)
+
+    suspend fun goThere() {
+        focus.requestFocus()
+        // It can have had the focus all along, and be out of view
+        view.bringIntoView()
+    }
+}
+
 @Composable
 private fun NameField(@StringRes label: Int, name: String, onName: (String) -> Unit, @StringRes error: Int?, modifier: Modifier) {
     OutlinedTextField(
         name,
-        onValueChange = { onName(TimeList.cut(it)) },
+        // What is typed in the middle of a name that is as long as it can be does not push out its end
+        onValueChange = { typed ->
+            val cut = TimeList.cut(typed)
+            if (cut == typed || typed.startsWith(name) || cut.length > name.length) onName(cut)
+        },
         modifier.fillMaxWidth(),
         label = { Text(stringResource(label)) },
         supportingText = error?.let { { Text(stringResource(it)) } },
@@ -239,15 +287,37 @@ private fun NameField(@StringRes label: Int, name: String, onName: (String) -> U
     )
 }
 
-// There is no Undo for this, so it says how much goes, on the button as well
+// As in the sheet of a day
 @Composable
-private fun DeleteDialog(name: String, count: Int, onDelete: () -> Unit, onKeep: () -> Unit) {
+private fun DiscardDialog(onDiscard: () -> Unit, onKeep: () -> Unit) {
     val openedAt = remember { SystemClock.uptimeMillis() }
     AlertDialog(
         onDismissRequest = onKeep,
         modifier = Modifier
-            // It opens under the finger that tapped Delete
             .ignoringTouchesThatBeginWhile { it - openedAt < ViewConfiguration.getDoubleTapTimeout() }
+            .ignoringClickKeysHeldFromBefore(),
+        title = { Text(stringResource(R.string.discardTitle)) },
+        text = { Text(stringResource(R.string.discardListQuestion), Modifier.verticalScroll(rememberScrollState())) },
+        confirmButton = { TextButton(onDiscard) { Text(stringResource(R.string.discardButton)) } },
+        dismissButton = { TextButton(onKeep) { Text(stringResource(R.string.keepEditingButton)) } },
+    )
+}
+
+// The button that deletes, for SecondClicks
+private const val DELETE = "delete"
+
+// There is no Undo for this, so it says how much goes, on the button as well
+@Composable
+private fun DeleteDialog(name: String, count: Int, onDelete: () -> Unit, onKeep: () -> Unit) {
+    // Also when the number has become another at a tap on Delete: a second tap has not agreed to that one
+    val clicks = remember { SecondClicks() }
+    val askedAt by rememberUpdatedState(remember(count) { SystemClock.uptimeMillis().also { clicks.becomesOther(DELETE) } })
+    AlertDialog(
+        onDismissRequest = onKeep,
+        modifier = Modifier
+            .then(clicks.seesTouches)
+            // It opens under the finger that tapped Delete
+            .ignoringTouchesThatBeginWhile { it - askedAt < ViewConfiguration.getDoubleTapTimeout() }
             .ignoringClickKeysHeldFromBefore(),
         title = { Text(stringResource(R.string.deleteListTitle, name)) },
         text = {
@@ -261,7 +331,7 @@ private fun DeleteDialog(name: String, count: Int, onDelete: () -> Unit, onKeep:
             )
         },
         confirmButton = {
-            TextButton(onDelete, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
+            TextButton({ if (!clicks.isSecondOn(DELETE)) onDelete() }, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)) {
                 Text(
                     if (count == 0) {
                         stringResource(R.string.deleteListButton)

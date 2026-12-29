@@ -123,8 +123,10 @@ public class TimeListsTest {
         assertNotNull(changed);
         assertEquals(hours(10, 11), times(WORK));
         assertEquals(hours(10), times(guitar));
+        // The minute that it comes back to is taken in the other list by now, which is no matter here
+        final long other = save(guitar, 9, 0).getCheckIn().getId();
         assertTrue(provider.undo(changed));
-        assertEquals(before, provider.getAllSaved());
+        assertEquals(before, provider.getAllSaved().stream().filter(it -> it.getId() != other).toList());
     }
 
     @Test
@@ -255,7 +257,7 @@ public class TimeListsTest {
         startAnew();
         final SaveResult result = importInto(WORK, in("Work", 9), in("Guitar", 18));
 
-        assertEquals(new SaveResult.Saved(2, new SaveResult.Lists(List.of("Work", "Guitar"), List.of("Guitar"))), result);
+        assertEquals(new SaveResult.Saved(2, new SaveResult.Lists(List.of("Work", "Guitar"), List.of("Work", "Guitar"))), result);
         assertEquals(List.of("Work", "Guitar"), names());
         assertEquals(hours(9), times(WORK));
     }

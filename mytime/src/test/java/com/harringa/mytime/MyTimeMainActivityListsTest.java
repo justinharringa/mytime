@@ -1,6 +1,12 @@
 package com.harringa.mytime;
 
+import static com.harringa.mytime.MyTimeMainActivityTransferTest.choose;
+import static com.harringa.mytime.MyTimeMainActivityTransferTest.returnFromPicker;
+import static com.harringa.mytime.MyTimeMainActivityTransferTest.waitForMessage;
+import static com.harringa.mytime.testing.DatePickerDialogKt.pickDay;
+import static com.harringa.mytime.testing.DaySheetOnScreenKt.daySheet;
 import static com.harringa.mytime.testing.TimePickerDialogKt.letADoubleTapPass;
+import static com.harringa.mytime.testing.TimePickerDialogKt.timePicker;
 import static com.harringa.mytime.testing.Waits.waitUntil;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -12,6 +18,7 @@ import static org.robolectric.Shadows.shadowOf;
 import android.app.Activity;
 import android.app.Application;
 import android.content.Intent;
+import android.net.Uri;
 import androidx.lifecycle.Lifecycle;
 import androidx.test.core.app.ActivityScenario;
 import androidx.test.core.app.ApplicationProvider;
@@ -19,11 +26,15 @@ import com.harringa.mytime.repository.CheckInContentProvider;
 import com.harringa.mytime.repository.SavedCheckIn;
 import com.harringa.mytime.repository.TimeList;
 import com.harringa.mytime.testing.Databases;
+import com.harringa.mytime.testing.DaySheetOnScreen;
 import com.harringa.mytime.testing.Node;
 import com.harringa.mytime.testing.ResetCheckInContentProviderRule;
 import com.harringa.mytime.testing.Screen;
+import com.harringa.mytime.testing.TimePickerDialog;
 import com.harringa.mytime.testing.TimeZoneRule;
 import com.harringa.mytime.ui.TestTags;
+import java.io.ByteArrayInputStream;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalTime;
@@ -268,6 +279,92 @@ public class MyTimeMainActivityListsTest {
         }
     }
 
+    // It is of the list that was open, and so is what the user has changed in it. Another can be open since in a second
+    // copy of this screen, as when the app was opened from Play and then from its icon.
+    @Test
+    public void aSheetWithChangesStaysWithItsList() {
+        final long guitar = provider.addList("Guitar", "Work");
+        save(WORK, 1, "09:00", "12:00");
+        save(guitar, 1, "19:00");
+        final List<SavedCheckIn> before = of(guitar);
+        try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
+            final DaySheetOnScreen sheet = openTheNewestDay();
+            sheet.addATime(13, 0);
+            scenario.moveToState(Lifecycle.State.STARTED);
+            preferences.setOpenList(guitar);
+            scenario.moveToState(Lifecycle.State.RESUMED);
+            screen.settle();
+            letADoubleTapPass();
+            assertTrue(tab("Work").isSelected());
+            sheet.tap("Save");
+            waitUntil("the change", () -> of(WORK).size() == 3);
+            assertEquals(before, of(guitar));
+            assertEquals(WORK, preferences.getOpenList());
+        }
+    }
+
+    // The Undo of a change is there with its own list only
+    @Test
+    public void anotherListDoesNotOfferToUndoTheChange() {
+        final long guitar = provider.addList("Guitar", "Work");
+        save(guitar, 1, "19:00", "20:00");
+        preferences.setOpenList(guitar);
+        try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
+            final DaySheetOnScreen sheet = openTheNewestDay();
+            sheet.addATime(21, 0);
+            sheet.tap("Save");
+            waitUntil("the change", () -> of(guitar).size() == 3);
+            sheet.back();
+            waitUntil("Undo", () -> screen.saidOfTheCheckIn() != null);
+            letADoubleTapPass();
+            tab("Work").click();
+            assertNull(screen.saidOfTheCheckIn());
+            letADoubleTapPass();
+            tab("Guitar").click();
+            assertNotNull(screen.saidOfTheCheckIn());
+        }
+    }
+
+    // A check-in for a day far down shows that day. Later, the newest one is the one to see.
+    @Test
+    public void aListOpensAtItsTop() {
+        provider.addList("Guitar", "Work");
+        for (int day = 1; day < 40; day++) {
+            save(WORK, day, "09:00", "17:00");
+        }
+        try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
+            final String newest = screen.allTagged(TestTags.DAY_DATE).get(0).text();
+            pickDay(screen, today.minusDays(50));
+            pickTimeOfTheDay();
+            screen.checkInButton().click();
+            waitUntil("the check-in", () -> of(WORK).size() == 79);
+            waitUntil("the day", () -> !screen.allTagged(TestTags.DAY_DATE).get(0).text().equals(newest));
+            letADoubleTapPass();
+            tab("Guitar").click();
+            letADoubleTapPass();
+            tab("Work").click();
+            assertEquals(newest, screen.allTagged(TestTags.DAY_DATE).get(0).text());
+        }
+    }
+
+    // ---- Files ----
+
+    // From before there were lists, or from a phone with one
+    @Test
+    public void aFileWithoutListsGoesToTheOneThatIsOpen() {
+        final long guitar = provider.addList("Guitar", "Work");
+        preferences.setOpenList(guitar);
+        final Uri document = Uri.parse("content://com.example.documents/document/7");
+        shadowOf(application.getContentResolver()).registerInputStream(document, new ByteArrayInputStream(
+                "mytime-check-ins-v1\r\n2026-01-05T09:00-05:00\r\nmytime-check-ins-end-1\r\n".getBytes(StandardCharsets.UTF_8)));
+        try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
+            returnFromPicker(scenario, choose(screen, scenario, "Import check-ins"), document);
+            assertEquals("Imported 1 check-in. List: Guitar.", waitForMessage(screen).text());
+            assertEquals(1, of(guitar).size());
+            assertEquals(1, provider.getAllSaved().size());
+        }
+    }
+
     // ---- To the screen of a list, and back ----
 
     @Test
@@ -305,6 +402,19 @@ public class MyTimeMainActivityListsTest {
             reading.countDown();
             waitUntil("the new list", () -> screen.isReadyForTheNext());
             assertTrue(tab("Guitar").isSelected());
+            assertEquals("Guitar · Today, 5:22 PM", screen.checkInWhen());
+        }
+    }
+
+    // As the system does with a screen that is not in front, when the phone is turned
+    @Test
+    public void whatWasPickedIsNotForTheNewListIfThePhoneIsTurnedMeanwhile() {
+        try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
+            screen.button("−1 min").click();
+            assertEquals("Today, 5:21 PM", screen.checkInWhen());
+            preferences.setOpenList(provider.addList("Guitar", "Work"));
+            scenario.recreate();
+            waitUntil("the new list", () -> screen.isReadyForTheNext());
             assertEquals("Guitar · Today, 5:22 PM", screen.checkInWhen());
         }
     }
@@ -359,10 +469,47 @@ public class MyTimeMainActivityListsTest {
         }
     }
 
+    // Then the start does not say which it is
+    @Test
+    public void twoLongNamesAreNotTheSameOnTheButton() {
+        provider.addList("Client Miller Phase 1", "Work");
+        final long second = provider.addList("Client Miller Phase 2", null);
+        preferences.setOpenList(second);
+        try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
+            assertEquals("Client Mil…r Phase 2 · Today, 5:22 PM", screen.checkInWhen());
+        }
+        // Nor if they end in the same way too
+        provider.addList("Client Miller Team Alpha Phase 2", null);
+        preferences.setOpenList(provider.addList("Client Miller Team Delta Phase 2", null));
+        try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
+            assertEquals("Client Miller Team Delta Phase 2 · Today, 5:22 PM", screen.checkInWhen());
+        }
+    }
+
     private Node tab(String name) {
         return screen.allTagged(TestTags.LIST_TAB).stream()
                 .filter(tab -> tab.texts().get(0).text().equals(name)).findFirst()
                 .orElseThrow(() -> new AssertionError("no tab " + name));
+    }
+
+    private DaySheetOnScreen openTheNewestDay() {
+        letADoubleTapPass();
+        screen.allTagged(TestTags.DAY).get(0).click();
+        letADoubleTapPass();
+        final DaySheetOnScreen sheet = daySheet(screen);
+        assertNotNull(sheet);
+        return sheet;
+    }
+
+    // The time picker opens for a day that has been picked, for a time of that day
+    private void pickTimeOfTheDay() {
+        final TimePickerDialog dialog = timePicker(screen);
+        if (dialog != null) {
+            dialog.set(9, 0);
+            dialog.ok();
+        }
+        letADoubleTapPass();
+        waitUntil("the button", () -> screen.checkInButton().isEnabled());
     }
 
     private void checkInAndWait() {

@@ -3,6 +3,7 @@ package com.harringa.mytime;
 import static com.harringa.mytime.testing.TimePickerDialogKt.letADoubleTapPass;
 import static com.harringa.mytime.testing.TimePickerDialogKt.timePicker;
 import static com.harringa.mytime.testing.Waits.waitUntil;
+import static com.harringa.mytime.testing.Waits.waitUntilWithTheClockStill;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
@@ -12,6 +13,7 @@ import static org.robolectric.Shadows.shadowOf;
 
 import android.app.Application;
 import android.content.Intent;
+import android.os.SystemClock;
 import androidx.test.core.app.ActivityScenario;
 import androidx.test.core.app.ApplicationProvider;
 import com.harringa.mytime.repository.CheckInContentProvider;
@@ -165,7 +167,81 @@ public class ListActivityTest {
         assertEquals(3, provider.getLists().size());
     }
 
+    // With one list left, it has a name that nothing has said since the others are gone
+    @Test
+    public void theNameOfTheListThatIsLeftIsFilledIn() {
+        final long guitar = provider.addList("Guitar", "Work");
+        assertTrue(provider.deleteList(WORK, 0));
+        try (ActivityScenario<ListActivity> scenario = launch(null)) {
+            assertEquals("Guitar", screen.tagged(TestTags.FIRST_LIST_NAME).typed());
+            screen.tagged(TestTags.FIRST_LIST_NAME).type("Practice");
+            screen.tagged(TestTags.LIST_NAME).type("Guitar");
+            save();
+            waitUntilClosed(scenario);
+        }
+        assertEquals(List.of(new TimeList(guitar, "Practice"), new TimeList(3, "Guitar")), provider.getLists());
+    }
+
+    // What is wrong is said at the field
+    @Test
+    @Config(sdk = 36, qualifiers = PickerScreens.LOW)
+    public void whatIsMissingIsBroughtIntoView() {
+        try (ActivityScenario<ListActivity> scenario = launch(null)) {
+            screen.tagged(TestTags.FIRST_LIST_NAME).type("Office");
+            save();
+            waitUntil("the field", () -> {
+                screen.settle();
+                return !screen.tagged(TestTags.LIST_NAME).isPartlyHidden();
+            });
+            assertTrue(screen.tagged(TestTags.LIST_NAME).hasFocus());
+            assertShows("Type a name");
+            // It has the focus already
+            save();
+            waitUntil("the field", () -> {
+                screen.settle();
+                return !screen.tagged(TestTags.LIST_NAME).isPartlyHidden();
+            });
+        }
+    }
+
+    @Test
+    public void eachOfTheTwoHasItsTitleForTalkBack() {
+        try (ActivityScenario<ListActivity> scenario = launch(null)) {
+            scenario.onActivity(activity -> assertEquals("New list", activity.getTitle()));
+        }
+        provider.addList("Guitar", "Work");
+        try (ActivityScenario<ListActivity> scenario = launch(WORK)) {
+            scenario.onActivity(activity -> assertEquals("Edit list", activity.getTitle()));
+        }
+    }
+
     // ---- One that there is ----
+
+    // In Settings, OK in the same dialog has saved it
+    @Test
+    public void backAsksBeforeAChangeIsLost() {
+        final long guitar = provider.addList("Guitar", "Work");
+        try (ActivityScenario<ListActivity> scenario = launch(guitar)) {
+            tap(TestTags.HAS_A_TARGET);
+            back(scenario);
+            waitUntil("the question", () -> shows("Discard the changes?"));
+            letADoubleTapPass();
+            screen.button("Keep editing").click();
+            assertTrue(screen.tagged(TestTags.HAS_A_TARGET).forTalkBack().isChecked());
+            letADoubleTapPass();
+            back(scenario);
+            waitUntil("the question", () -> shows("Discard the changes?"));
+            letADoubleTapPass();
+            screen.button("Discard").click();
+            waitUntilClosed(scenario);
+        }
+        assertNull(preferences.targetOf(guitar));
+        // With nothing to lose, it closes at once
+        try (ActivityScenario<ListActivity> scenario = launch(guitar)) {
+            back(scenario);
+            waitUntilClosed(scenario);
+        }
+    }
 
     @Test
     public void aListGetsAnotherNameAndLosesItsTarget() {
@@ -215,6 +291,29 @@ public class ListActivityTest {
         assertEquals(2, provider.getAllSaved().size());
         assertEquals(WORK, preferences.getOpenList());
         assertNull(preferences.targetOf(guitar));
+    }
+
+    // The number has become another at the first tap, under the finger
+    @Test
+    public void aDoubleTapDoesNotDeleteMoreThanTheUserWasTold() {
+        final long guitar = provider.addList("Guitar", "Work");
+        save(guitar, 18, 19);
+        try (ActivityScenario<ListActivity> scenario = launch(guitar)) {
+            final Message question = askToDelete();
+            save(guitar, 20);
+            letADoubleTapPass();
+            final long tapped = SystemClock.uptimeMillis();
+            question.button("Delete 2 check-ins").click();
+            waitUntilWithTheClockStill("the question again", () -> shows("Delete 3 check-ins"));
+            // However long the app has taken over it
+            question.button("Delete 3 check-ins").getsATapMadeAt(tapped + 150, SystemClock.uptimeMillis());
+            // Nor does a second Enter
+            question.button("Delete 3 check-ins").accessibilityClick();
+            screen.settle();
+            waitUntil("nothing", () -> true);
+            assertEquals(2, provider.getLists().size());
+            assertTrue(question.isShowing());
+        }
     }
 
     @Test
@@ -272,6 +371,40 @@ public class ListActivityTest {
         }
     }
 
+    // The one that is left has a name, and the user is not to see that
+    @Test
+    public void settingsDoesNotSpeakOfListsOnceThereIsOne() {
+        final long guitar = provider.addList("Guitar", "Work");
+        assertTrue(provider.deleteList(guitar, 0));
+        try (ActivityScenario<SettingsActivity> scenario = ActivityScenario.launch(SettingsActivity.class)) {
+            waitUntil("nothing", () -> true);
+            waitUntil("the target", () -> screen.tagged(TestTags.SETTING_VALUE).text().equals("8 hours"));
+            assertFalse(shows("Each list has its own, or none."));
+            letADoubleTapPass();
+            screen.tagged(TestTags.DAILY_TARGET).click();
+            assertNotNull(timePicker(screen));
+            assertNull(shadowOf(application).getNextStartedActivity());
+        }
+    }
+
+    @Test
+    public void totalsAreThoseOfTheOpenListAndSayWhich() {
+        final long guitar = provider.addList("Guitar", "Work");
+        save(WORK, 9, 17);
+        save(guitar, 18, 19);
+        preferences.setOpenList(guitar);
+        try (ActivityScenario<TotalsActivity> scenario = ActivityScenario.launch(TotalsActivity.class)) {
+            waitUntil("the totals", () -> !screen.allTagged(TestTags.TOTAL).isEmpty());
+            assertEquals("Totals · Guitar", screen.tagged(TestTags.SCREEN_TITLE).text());
+            assertTrue(shows("1h 00m"));
+            assertFalse(shows("8h 00m"));
+        }
+    }
+
+    private static void back(ActivityScenario<ListActivity> scenario) {
+        scenario.onActivity(activity -> activity.getOnBackPressedDispatcher().onBackPressed());
+    }
+
     private Message askToDelete() {
         tap(TestTags.DELETE_LIST);
         waitUntil("the question", () -> {
@@ -295,7 +428,7 @@ public class ListActivityTest {
     }
 
     private boolean shows(String text) {
-        return screen.texts().stream().anyMatch(it -> it.text().equals(text));
+        return screen.shows(text);
     }
 
     private void assertShows(String text) {

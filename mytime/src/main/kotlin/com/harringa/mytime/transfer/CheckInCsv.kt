@@ -205,7 +205,7 @@ object CheckInCsv {
     @JvmStatic
     @Throws(IOException::class)
     fun read(input: InputStream, zone: ZoneId): CsvContents {
-        // Bytes that are not UTF-8 become U+FFFD, which is in neither the header nor a time
+        // Bytes that are not UTF-8 become U+FFFD, which is in neither the header nor a time, nor taken for a name
         val lines = Lines(input.bufferedReader(Charsets.UTF_8))
         val checkIns = ArrayList<CheckIn>()
         // Of each list by itself
@@ -340,7 +340,7 @@ object CheckInCsv {
 
     // Null for none, and for one that the app would not have let the user type
     private fun listOf(values: List<String>): String? =
-        values.getOrNull(3)?.let(TimeList::nameOf)?.takeIf { it.length <= TimeList.LONGEST_NAME }
+        values.getOrNull(3)?.takeIf { TimeList.DAMAGED !in it }?.let(TimeList::nameOf)?.takeIf { it.length <= TimeList.LONGEST_NAME }
 
     private fun laterFormat(firstLine: String): CsvProblem.NewerFormat? {
         // A spreadsheet may have put the whole line in quotes

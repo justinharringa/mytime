@@ -200,7 +200,7 @@ class CheckInContentProvider private constructor(context: Context) {
                 } else {
                     SaveResult.Lists(
                         into = into.map { id -> checkNotNull(listsNow.first { it.id == id }.name) },
-                        new = toMake,
+                        new = newNames,
                         firstIsNow = nameOfTheUnnamed.takeUnless { isToTakeAName },
                     )
                 },
@@ -468,7 +468,8 @@ class CheckInContentProvider private constructor(context: Context) {
      * Makes a list with this [name], and returns its number. Or returns null, and changes nothing, if there is one with
      * that name, or there are [TimeList.MOST].
      *
-     * @param nameOfTheFirst what the only list there is so far is called from now on. Both are done, or neither.
+     * @param nameOfTheFirst what the only list there is so far is called from now on, or null for the name that it has.
+     * Both are done, or neither.
      */
     @JvmOverloads
     fun addList(name: String, nameOfTheFirst: String? = null): Long? = database.transaction {
@@ -634,7 +635,7 @@ sealed interface SaveResult {
 
     /**
      * @param into the names of the lists that the check-ins are in, also those of duplicates
-     * @param new which of them there were none of before
+     * @param new which of them the user has had none of before
      * @param firstIsNow what the list that had no name is called now, if it has got one that is not from the check-ins
      */
     data class Lists @JvmOverloads constructor(val into: List<String>, val new: List<String>, val firstIsNow: String? = null)

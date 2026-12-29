@@ -162,6 +162,8 @@
     <!-- When the user closes the sheet and has not saved what they changed -->
     <string name="discardTitle">Discard the changes?</string>
     <string name="discardQuestion">What you changed about this day is not saved yet.</string>
+    <!-- The same for the name and the target of a list -->
+    <string name="discardListQuestion">What you changed here is not saved yet.</string>
     <string name="discardButton">Discard</string>
     <string name="keepEditingButton">Keep editing</string>
     <!-- The messages when the database refuses it. %1$s is the day in full. -->
@@ -242,7 +244,9 @@
     </plurals>
     <string name="newListInMessage">%1$s (new)</string>
     <!-- When the import has made the second list, and the first had no name so far. %1$s is nameForTheFirstList. -->
-    <string name="importNamedTheFirst">The check-ins that you had are in the list “%1$s” now. To give it another name, open it and tap Edit list in the menu.</string>
+    <string name="importNamedTheFirst">The check-ins that you had are in the list “%1$s” now.</string>
+    <!-- After those, when lists are new -->
+    <string name="importHasNoTargets">Daily targets are not in the file. To change the name or the target of a list, open it and tap Edit list in the menu.</string>
     <string name="importedNoCheckIns">The file has no check-ins in it, so there was nothing to import.</string>
     <!-- %1$s is one of the sentences below, which says what is wrong with the file -->
     <string name="importNothingImported">%1$s Nothing was imported, and your check-ins are unchanged.</string>
@@ -257,8 +261,8 @@
     <string name="importNotACheckIn">Line %1$s is not a check-in time: %2$s. A check-in time looks like %3$s.</string>
     <!-- %1$s is a line number, and %2$d the most characters that the name of a list can have: 40 -->
     <plurals name="importNotAListName">
-        <item quantity="one">Line %1$s has a name for its list that My Time cannot use. A name can have up to %2$d character.</item>
-        <item quantity="other">Line %1$s has a name for its list that My Time cannot use. A name can have up to %2$d characters.</item>
+        <item quantity="one">Line %1$s has a name for its list that My Time cannot use. A name can have up to %2$d character, and a program that has changed the file must save it as UTF-8.</item>
+        <item quantity="other">Line %1$s has a name for its list that My Time cannot use. A name can have up to %2$d characters, and a program that has changed the file must save it as UTF-8.</item>
     </plurals>
     <string name="importLineTooLong">Line %1$s is too long to be a check-in time.</string>
     <!-- %,d is the most check-ins a file may hold: 100,000 -->
@@ -416,7 +420,7 @@
     <string name="helpTotals">A day\'s total is green with a check mark once it reaches your daily target. A day that has ended below it is red. %1$s To change it, go to Settings in the menu. Left-handed, also there, puts the minute buttons, Save and Undo closer to your left thumb.</string>
     <!-- %1$s is the daily target: 8 hours -->
     <string name="helpTarget">The target is %1$s.</string>
-    <string name="helpNoTarget">The list that is open has none.</string>
+    <string name="helpNoTarget">There is none at the moment.</string>
     <string name="helpPeriods">This week\'s total is at the top. Tap it, or Totals in the menu, for every week, month and year. Their averages leave out today.</string>
     <string name="helpAnotherTimeTitle">Another time</string>
     <string name="helpAnotherTime">Time sets any time, and Day any day up to tomorrow. −1&#160;min and +1&#160;min go back or on by a minute with each tap, and Now goes back to now. The big button says what it saves, and nothing is saved before you tap it.</string>
@@ -427,9 +431,9 @@
     <string name="helpInAndOut">In and out take turns, by the clock. So a time that you add before others changes what those are: a Check In after it becomes a Check Out. My Time says what would come of it, before you save.</string>
     <string name="helpMidnight">If you work past midnight, the whole shift counts for the day it began on. If you forgot to check out and are starting a new day, tap Check in instead. After 14 hours, the big button says Check In again, and Check out instead still ends the shift. If you travel, each time stays what the clock showed where you were, and a check-out after a flight counts for the day you checked in.</string>
     <string name="helpListsTitle">Separate lists</string>
-    <string name="helpLists">To keep other hours apart, such as those for guitar, tap New list in the menu. Each list has its own days, totals and daily target, or none. Tap its name at the top to open it. You can be checked in to more than one. Edit list in the menu changes its name or target, or deletes it.</string>
+    <string name="helpLists">To keep other hours apart, such as those for guitar, tap New list in the menu. Each list has its own days, totals and daily target, or none. Tap its name at the top to open it. You can be checked in to more than one. Edit list in the menu changes its name or target, or deletes it. A file keeps them apart, and one from before you had them goes to the list that is open.</string>
     <string name="helpFilesTitle">A backup, or a new phone</string>
-    <string name="helpFiles">In the menu, Export check-ins saves them all to a file, and Import check-ins adds the ones in a file to those you have. Each goes to the list of its name, or else to the one that is open. Importing never changes or deletes a check-in.</string>
+    <string name="helpFiles">In the menu, Export check-ins saves them all to a file, and Import check-ins adds the ones in a file to those you have. Importing never changes or deletes a check-in.</string>
 
     <!-- The About screen, and the menu entry that opens it -->
     <string name="aboutTitle">About</string>

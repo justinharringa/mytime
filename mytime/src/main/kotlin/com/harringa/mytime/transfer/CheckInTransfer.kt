@@ -5,6 +5,7 @@ import android.content.Context
 import android.database.sqlite.SQLiteException
 import android.net.Uri
 import android.util.Log
+import com.harringa.mytime.Preferences
 import com.harringa.mytime.R
 import com.harringa.mytime.withoutMessages
 import com.harringa.mytime.repository.CheckIn
@@ -50,6 +51,8 @@ class CheckInTransfer @JvmOverloads constructor(
 
     // Of the application, as a transfer may outlive the screen that started it
     private val contentResolver: ContentResolver = context.applicationContext.contentResolver
+
+    private val preferences = Preferences(context)
 
     private val nameForTheFirst = context.applicationContext.getString(R.string.nameForTheFirstList)
 
@@ -151,7 +154,13 @@ class CheckInTransfer @JvmOverloads constructor(
                 // With what is saved already, no more than one file may hold, in all and for
                 // any one day: or the next export could not be imported
                 val result = withContext(databaseDispatcher) {
-                    checkIns.saveCheckIns(contents.checkIns, LIMITS, openList, nameForTheFirst)
+                    val before = checkIns.getLists()
+                    checkIns.saveCheckIns(contents.checkIns, LIMITS, openList, nameForTheFirst).also {
+                        // None has a target yet. There can be one of a list that had its number in a database that
+                        // Android has had to make anew.
+                        (checkIns.getLists() - before.toSet()).filter { list -> before.none { it.id == list.id } }
+                            .forEach { list -> preferences.forget(list.id) }
+                    }
                 }
                 when (result) {
                     is SaveResult.Saved -> TransferOutcome.Imported(

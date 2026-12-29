@@ -68,6 +68,8 @@ class ListActivity : ComponentActivity() {
         provider = CheckInContentProvider.getInstance(this)
         preferences = Preferences(this)
         val id = intent.getLongExtra(EXTRA_LIST, NEW)
+        // For TalkBack, which reads it as the screen opens
+        setTitle(if (id == NEW) R.string.newListTitle else R.string.editListTitle)
         toDelete = savedInstanceState?.getInt(STATE_TO_DELETE, -1)?.takeIf { it >= 0 }
         setContent {
             MyTimeTheme {
@@ -76,7 +78,7 @@ class ListActivity : ComponentActivity() {
                     ListScreen(
                         list,
                         target = if (list == null) null else preferences.targetOf(id),
-                        namesTheFirst = list == null && lists.singleOrNull()?.name == null && lists.size == 1,
+                        first = if (list == null) lists.singleOrNull() else null,
                         canBeDeleted = list != null && lists.size > 1,
                         problem,
                         onSave = { name, target, nameOfTheFirst ->
