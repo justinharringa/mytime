@@ -7,6 +7,7 @@ import android.database.sqlite.SQLiteException
 import android.os.Bundle
 import android.util.Log
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.collectAsState
@@ -75,6 +76,8 @@ class ListActivity : ComponentActivity() {
         setContent {
             MyTimeTheme {
                 val isUnderWay by outcome.isUnderWay.collectAsState()
+                // Also before there is anything to see here, as after a rotation
+                BackHandler(enabled = isUnderWay) {}
                 lists?.let { lists ->
                     val list = lists.firstOrNull { it.id == id }
                     ListScreen(
@@ -90,10 +93,11 @@ class ListActivity : ComponentActivity() {
                         isUnderWay,
                         toDelete,
                         onAskToDelete = { inTheDatabase(ListProblem.NOT_DELETED) { provider -> Result.ToDelete(provider.countIn(id)) } },
-                        onKeep = { toDelete = null },
+                        // Once they have said yes, it cannot be called off
+                        onKeep = { if (!outcome.isUnderWay.value) toDelete = null },
                         onDelete = { count -> delete(id, count) },
                         // Up goes back to the screen before this as it was, like Back
-                        onUp = ::finish,
+                        onUp = { if (!outcome.isUnderWay.value) finish() },
                     )
                 }
             }

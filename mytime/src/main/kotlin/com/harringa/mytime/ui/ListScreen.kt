@@ -77,7 +77,8 @@ enum class ListProblem(@param:StringRes val text: Int) {
  * @param problem why what the user has last asked for did not happen, or null
  * @param onChange called when they change a name: the problem may be none any more
  * @param onSave called with the name, the target and the name of the first list, or null if that is not asked for
- * @param isUnderWay whether that is on its way. It cannot be called back, so the user stays until it is done.
+ * @param isUnderWay whether that is on its way. It cannot be called back, so the user stays until it is done: [onUp]
+ * and [onKeep] do nothing then.
  * @param toDelete how many check-ins would go with it, while the user is asked whether to delete it, or null
  * @param onAskToDelete called when they want to, and [onDelete] once they are sure
  */
@@ -123,7 +124,7 @@ fun ListScreen(
             else -> onUp()
         }
     }
-    BackHandler(enabled = isChanged || isUnderWay, leave)
+    BackHandler(enabled = isChanged, leave)
     val nameField = remember { FieldInView() }
     val firstField = remember { FieldInView() }
     val scope = rememberCoroutineScope()

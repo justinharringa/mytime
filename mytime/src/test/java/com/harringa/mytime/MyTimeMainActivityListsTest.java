@@ -296,7 +296,8 @@ public class MyTimeMainActivityListsTest {
             scenario.moveToState(Lifecycle.State.STARTED);
             preferences.setOpenList(guitar);
             scenario.moveToState(Lifecycle.State.RESUMED);
-            screen.settle();
+            // Before that, there is no saving
+            waitUntil("the list", () -> screen.isReadyForTheNext());
             letADoubleTapPass();
             assertTrue(tab("Work").isSelected());
             sheet.tap("Save");

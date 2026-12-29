@@ -379,10 +379,34 @@ public class ListActivityTest {
             screen.settle();
             assertNull(screen.latestMessage());
             scenario.onActivity(activity -> assertFalse(activity.isFinishing()));
+            // Where there is nothing to see until the lists have been read
+            scenario.recreate();
+            back(scenario);
+            scenario.onActivity(activity -> assertFalse(activity.isFinishing()));
             busy.countDown();
             waitUntilClosed(scenario);
         }
         assertEquals(2, provider.getLists().size());
+    }
+
+    // It would look as if that had called it off
+    @Test
+    public void theQuestionStaysOnceTheUserHasSaidYes() throws Exception {
+        final long guitar = provider.addList("Guitar", "Work");
+        save(guitar, 18, 19);
+        try (ActivityScenario<ListActivity> scenario = launch(guitar)) {
+            final Message question = askToDelete();
+            letADoubleTapPass();
+            final CountDownLatch busy = Databases.occupyTheDatabaseThread();
+            question.button("Delete 2 check-ins").click();
+            question.button("Cancel").click();
+            screen.settle();
+            final boolean isShowing = question.isShowing();
+            busy.countDown();
+            assertTrue(isShowing);
+            waitUntilClosed(scenario);
+        }
+        assertEquals(1, provider.getLists().size());
     }
 
     // There can be two copies of the main screen, each with its own list

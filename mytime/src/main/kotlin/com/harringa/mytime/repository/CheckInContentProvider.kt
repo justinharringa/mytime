@@ -287,7 +287,7 @@ class CheckInContentProvider private constructor(context: Context) {
      *
      * Returns null, and changes nothing, if one of those to change is not there any more as the user has
      * seen it, if there are others by now around the day that they have seen, or if one would get into a
-     * minute that has another check-in. One that is moved or deleted by this makes room for another.
+     * minute that has another check-in, or if their list is gone. One that is moved or deleted by this makes room for another.
      *
      * One that is moved stays in its row, with the time zone that it has. So does one that only counts for
      * another day.
@@ -295,6 +295,10 @@ class CheckInContentProvider private constructor(context: Context) {
      * @param now as in [saveNew]
      */
     fun change(changes: CheckInChanges, now: ZonedDateTime): ChangedCheckIns? = database.transaction {
+        // A day that was emptied has nothing that could be missing with its list
+        if (lists().none { it.id == changes.list }) {
+            return@transaction null
+        }
         // Of its own list alone: one that is not in there is not as seen
         val saved = millisOfRows(changes.list)
         val isAsSeen = changes.seen.all { (id, moment) -> saved[id] == moment.toEpochMilli() } &&

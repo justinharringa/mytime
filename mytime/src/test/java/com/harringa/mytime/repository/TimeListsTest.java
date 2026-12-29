@@ -74,6 +74,8 @@ public class TimeListsTest {
     @Test
     public void aCheckInIsNotSavedInAListThatIsGone() {
         assertTrue(provider.deleteList(guitar, 0));
+        // Nor with the changes to a day that had none
+        assertNull(provider.change(new CheckInChanges(guitar, Map.of(), Map.of(), Set.of(), List.of(new CheckInChanges.Added(NOW))), NOW));
         assertThrows(SQLiteException.class, () -> save(guitar, 9, 0));
         assertEquals(List.of(), provider.getAllSaved());
     }
