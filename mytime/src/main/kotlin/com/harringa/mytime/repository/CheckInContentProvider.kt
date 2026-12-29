@@ -140,7 +140,7 @@ class CheckInContentProvider private constructor(context: Context) {
     private fun save(checkIns: List<CheckIn>, limits: CheckInLimits?, openList: Long, nameForTheFirst: String): SaveResult =
         database.transaction {
             val lists = lists()
-            if (lists.none { it.id == openList }) {
+            if (checkIns.any { it.list == null } && lists.none { it.id == openList }) {
                 return@transaction SaveResult.NoSuchList
             }
             // Read once: a query per check-in would read the whole table (it has no index) for
@@ -513,10 +513,11 @@ class CheckInContentProvider private constructor(context: Context) {
      * Deletes [list] and all of its check-ins, or nothing: if anything fails, this throws. No other list changes.
      *
      * Returns false, and deletes nothing, if it does not have the [count] check-ins that the user has been told of any
-     * more, or if it is the only one.
+     * more, or if it is the only one, or gone.
      */
     fun deleteList(list: Long, count: Int): Boolean = database.transaction {
-        if (lists().size < 2 || countIn(list) != count) {
+        val lists = lists()
+        if (lists.size < 2 || lists.none { it.id == list } || countIn(list) != count) {
             return@transaction false
         }
         delete(DatabaseHelper.CHECKIN_TABLE, OF_LIST, arrayOf(list.toString()))
@@ -652,7 +653,7 @@ sealed interface SaveResult {
     /** None was saved: there would have been more lists than [TimeList.MOST]. */
     data object TooManyLists : SaveResult
 
-    /** None was saved: the list that was open is not there any more. */
+    /** None was saved: some are for the list that was open, and that is not there any more. */
     data object NoSuchList : SaveResult
 
     /** None was saved: [day] would have had more than the limits allow, and is the first such. */

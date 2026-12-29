@@ -42,6 +42,7 @@ import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
+import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -523,6 +524,46 @@ public class MyTimeMainActivityListsTest {
             waitUntil("the tab", () -> "All lists".equals(screen.tagged(TestTags.ALL_LISTS).contentDescription()));
             final int[] tab = tab("Side project").bounds();
             assertTrue(tab[0] >= 0 && tab[2] <= screen.tagged(TestTags.ALL_LISTS).bounds()[0]);
+        }
+    }
+
+    // The clock of the button beside them comes and goes as they scroll, and does not move them
+    @Test
+    @Config(sdk = 36)
+    public void aTabThatHasTheFocusIsInView() {
+        for (String name : List.of("Guitar", "Volunteering", "Running", "Reading", "Garden", "Spanish", "Side project")) {
+            provider.addList(name, "Work");
+        }
+        save(WORK, 0, "09:00");
+        screen.isUsedWithAKeyboard();
+        try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
+            for (int i = 0; i < 10 && !tab("Work").hasFocus(); i++) {
+                screen.checkInButton().press("Tab");
+            }
+            for (String name : List.of("Guitar", "Volunteering", "Running", "Reading", "Garden", "Spanish", "Side project")) {
+                screen.checkInButton().press("Tab");
+                letADoubleTapPass();
+                assertTrue(name, tab(name).hasFocus());
+                final int[] place = tab(name).bounds();
+                assertTrue(name + " " + Arrays.toString(place), place[2] - place[0] >= RuntimeEnvironment.getApplication().getResources().getDisplayMetrics().density * 56);
+            }
+            assertEquals("All lists, checked in to Work", screen.tagged(TestTags.ALL_LISTS).contentDescription());
+        }
+    }
+
+    // Its end is cut off, but not its clock and the start of its name
+    @Test
+    @Config(sdk = 36, qualifiers = "w320dp-h350dp-port-mdpi")
+    public void aTabWithoutTheRoomShowsItsStart() {
+        final long client = provider.addList("The very long name of a client in town", "Work");
+        provider.addList("Guitar", null);
+        save(WORK, 0, "08:00");
+        save(client, 0, "09:00");
+        preferences.setOpenList(client);
+        try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
+            final Node open = screen.allTagged(TestTags.LIST_TAB).stream().filter(Node::isSelected).findFirst().get();
+            // The clock, with what is around it
+            assertTrue(open.texts().get(0).bounds()[0] - open.bounds()[0] >= 40);
         }
     }
 

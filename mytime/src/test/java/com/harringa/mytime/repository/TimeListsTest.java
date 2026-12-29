@@ -237,8 +237,13 @@ public class TimeListsTest {
     @Test
     public void aListThatIsGoneTakesNothingIn() {
         assertTrue(provider.deleteList(guitar, 0));
-        assertEquals(SaveResult.NoSuchList.INSTANCE, importInto(guitar, in(null, 9)));
+        assertEquals(SaveResult.NoSuchList.INSTANCE, importInto(guitar, in("Reading", 9), in(null, 9)));
         assertEquals(List.of(), provider.getAllSaved());
+        // It is not needed for those that say where they belong
+        assertEquals(1, ((SaveResult.Saved) importInto(guitar, in("Reading", 9))).getCount());
+        // Nor is it deleted again
+        provider.addList("Running", null);
+        assertFalse(provider.deleteList(guitar, 0));
     }
 
     @Test

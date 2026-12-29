@@ -94,13 +94,13 @@ internal fun ListTabs(
             }
         } else {
             // Not so wide that the one beside it cannot be seen: a long name ends in dots
-            ScrollingTabs(lists, natural.map { minOf(it, room * MOST_OF_THE_ROW) }, today, onList)
+            ScrollingTabs(lists, natural.map { minOf(it, room * MOST_OF_THE_ROW) }, room, today, onList)
         }
     }
 }
 
 @Composable
-private fun ScrollingTabs(lists: List<ListTab>, widths: List<Dp>, today: LocalDate, onList: (Long) -> Unit) {
+private fun ScrollingTabs(lists: List<ListTab>, widths: List<Dp>, room: Dp, today: LocalDate, onList: (Long) -> Unit) {
     val scroll = rememberScrollState()
     val density = LocalDensity.current
     // Where each begins and ends, in pixels
@@ -111,25 +111,31 @@ private fun ScrollingTabs(lists: List<ListTab>, widths: List<Dp>, today: LocalDa
         }
     }
     val open = lists.indexOfFirst { it.isOpen }
-    val inView = scroll.viewportSize
-    LaunchedEffect(open, places, inView) {
-        val place = places.getOrNull(open)
-        if (place != null && inView > 0) {
-            // With some of the one beside it, for that to be seen to be there
-            val margin = minOf(with(density) { NextToIt.toPx() }, (inView - (place.endInclusive - place.start)) / 2).coerceAtLeast(0f)
-            val least = place.endInclusive + margin - inView
-            val most = place.start - margin
-            if (scroll.value < least || scroll.value > most) {
-                scroll.scrollTo((if (scroll.value < least) least else most).toInt().coerceAtLeast(0))
-            }
-        }
-    }
     // Those that the user is checked in to, and cannot see that they are
     val outOfSight by remember(lists, places) {
         derivedStateOf {
             lists.filterIndexed { index, list ->
                 val clock = places[index].start + with(density) { (TabPadding + ClockSize / 2).toPx() } - scroll.value
                 list.checkedInSince != null && scroll.viewportSize > 0 && clock !in 0f..scroll.viewportSize.toFloat()
+            }
+        }
+    }
+    val isMeasured = scroll.viewportSize > 0
+    // Not by the size of what is in view: that changes with the clock of the button beside it, while the user scrolls, and
+    // the row would go back to where it was
+    LaunchedEffect(open, places, room, isMeasured) {
+        val place = places.getOrNull(open)
+        if (place != null && isMeasured) {
+            // That clock may still come
+            val clock = if (outOfSight.isEmpty()) with(density) { (ClockSize + ClockGap).roundToPx() } else 0
+            val inView = scroll.viewportSize - clock
+            // With some of the one beside it, for that to be seen to be there
+            val margin = minOf(with(density) { NextToIt.toPx() }, (inView - (place.endInclusive - place.start)) / 2).coerceAtLeast(0f)
+            val most = place.start - margin
+            // Of one that has no room, its start
+            val least = minOf(most, place.endInclusive + margin - inView)
+            if (scroll.value < least || scroll.value > most) {
+                scroll.scrollTo((if (scroll.value < least) least else most).toInt().coerceAtLeast(0))
             }
         }
     }
