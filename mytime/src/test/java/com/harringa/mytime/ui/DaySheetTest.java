@@ -542,14 +542,13 @@ public class DaySheetTest {
         assertTrue(allRows().stream().allMatch(row -> row.getOnTheOtherDate() == null));
     }
 
-    // From 1.6, where nobody has tapped "Still checked in". It is there, on the next day.
+    // From 1.6, where nobody has tapped "Still checked in". Or they had forgotten to check in that night, and the button
+    // was a check-in when they left. It is there, on the next day.
     @Test
     public void aTimeThatTheNextDayHasIsSavedAlready() {
         save(DAY, "22:00");
         save(DAY.plusDays(1), "06:00");
         add("06:00");
-        assertRows("In 06:00 new", "Out 22:00");
-        switchDate("06:00");
         assertRefused(Why.IS_SAVED, "06:00", "06:00");
         assertEquals(DAY.plusDays(1), sheet.getRefused().isOf());
         // Also after a rotation

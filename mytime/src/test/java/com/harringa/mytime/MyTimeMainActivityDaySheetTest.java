@@ -327,8 +327,6 @@ public class MyTimeMainActivityDaySheetTest {
         try (ActivityScenario<MyTimeMainActivity> scenario = launch(3)) {
             final DaySheetOnScreen sheet = open(before);
             sheet.addATime(6, 10);
-            dateOfTheTime().click();
-            settle();
             final String notice = "6:10 AM is already saved for " + inShort(before.plusDays(1)) + ".";
             assertTrue(sheet.status(), sheet.status().startsWith(notice));
         }

@@ -249,8 +249,9 @@ data class DaySheet(
             // At the end of the night before. Two nights in a row can be a bit longer than half a day.
             hereIsOfAnotherDay ->
                 if (next.isBetweenTheOthers() || isBackAfterABreak || others.size.isOdd() && isCloser(time, by = A_BIT.negated())) next else here
-            // That is most likely when the next day began, at the same time as this one
-            nextIsTaken -> here
+            // That is most likely when the next day began, at the same time as this one. But from ten to six is a night, whose
+            // end they have tapped as a check-in: they are told where that is.
+            nextIsTaken -> if (others.size.isOdd() && isCloser(time, by = CLEARLY)) next else here
             // From seven to three, and from eleven to seven: the first seven is there already
             others.any { it.isInTheMinuteOf(here) } && others.size.isOdd() && Duration.between(others.last(), next) <= LONGEST_SHIFT -> next
             here.isBetweenTheOthers() -> here
