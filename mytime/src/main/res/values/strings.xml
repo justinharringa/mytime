@@ -325,6 +325,8 @@
     <!-- What a list is called: the field for it, and what is wrong with what is in there -->
     <string name="listName">Name</string>
     <string name="listNameMissing">Type a name</string>
+    <!-- For one of only question marks or of characters that cannot be seen -->
+    <string name="listNameNotUsable">Type another name</string>
     <string name="listNameTaken">Another list has this name</string>
     <!-- Under dailyTargetTitle there, with a switch. While that is on, targetTitle is under it, with the target. -->
     <string name="listTargetExplanation">A day\'s total is green once it gets there, and red if the day has ended below it. Without one, it is neither.</string>

@@ -30,11 +30,14 @@ data class TimeList(val id: Long, val name: String?) {
          * around it, which a file that is imported would not have either.
          */
         fun nameOf(typed: String): String? =
-            typed.filter { it != DAMAGED }.map { if (it.isISOControl() || it.category in LINE_ENDS) ' ' else it }.joinToString("").trim()
+            typed.filter { it != DAMAGED && it != BYTE_ORDER_MARK }.map { if (it.isISOControl() || it.category in LINE_ENDS) ' ' else it }.joinToString("").trim()
                 .takeIf { name -> name.any { !it.isWhitespace() && it.category != CharCategory.FORMAT && it != '?' } }
 
         /** What a character becomes that a program has written in another encoding. Two names can be the same then. */
         const val DAMAGED = '\uFFFD'
+
+        /** What some text files begin with. It cannot be seen, and SQLite leaves it out where it is the first of a name. */
+        private const val BYTE_ORDER_MARK = '\uFEFF'
 
         /** The first [length] characters of [name], and not half of one that takes two. */
         fun cut(name: String, length: Int = LONGEST_NAME): String =

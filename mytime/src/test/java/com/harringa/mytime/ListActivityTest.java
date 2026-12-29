@@ -125,6 +125,8 @@ public class ListActivityTest {
         try (ActivityScenario<ListActivity> scenario = launch(null)) {
             save();
             assertShows("Type a name");
+            screen.tagged(TestTags.LIST_NAME).type("??");
+            assertShows("Type another name");
             screen.tagged(TestTags.LIST_NAME).type("work");
             assertShows("Another list has this name");
             save();

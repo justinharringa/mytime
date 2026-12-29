@@ -66,6 +66,10 @@ enum class ListProblem(@param:StringRes val text: Int) {
     NOT_DELETED(R.string.listNotDeleted),
 }
 
+// Of what is no name: see TimeList.nameOf()
+@StringRes
+private fun String.whatIsMissing() = if (isBlank()) R.string.listNameMissing else R.string.listNameNotUsable
+
 /**
  * What a list is called and what its days are measured by: of a new one, or of one that there is.
  *
@@ -147,7 +151,7 @@ fun ListScreen(
                     onChange()
                 },
                 error = when {
-                    isAsked && saved == null -> R.string.listNameMissing
+                    isAsked && saved == null -> name.whatIsMissing()
                     isAsked && areTheSame -> R.string.listNameTaken
                     else -> null
                 },
@@ -190,7 +194,7 @@ fun ListScreen(
                         nameOfTheFirst = it
                         onChange()
                     },
-                    error = if (isAsked && savedFirst == null) R.string.listNameMissing else null,
+                    error = if (isAsked && savedFirst == null) nameOfTheFirst.whatIsMissing() else null,
                     side.then(firstField.modifier).testTag(TestTags.FIRST_LIST_NAME),
                 )
             }

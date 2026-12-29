@@ -362,6 +362,9 @@ public class TimeListsTest {
         assertEquals("a b", TimeList.Companion.nameOf("a\nb"));
         assertNull(TimeList.Companion.nameOf(" \t\u00A0"));
         assertNull(TimeList.Companion.nameOf("\u200B\u200D"));
+        // The database would leave it out, and there would be two of one name
+        assertEquals("Work", TimeList.Companion.nameOf("\uFEFFWork"));
+        assertEquals("Work", TimeList.Companion.nameOf("\uFEFF Work"));
         assertEquals("a".repeat(40), TimeList.Companion.cut("a".repeat(50), TimeList.LONGEST_NAME));
         // Not half of a guitar
         assertEquals("a".repeat(39), TimeList.Companion.cut("a".repeat(39) + "\uD83C\uDFB8", TimeList.LONGEST_NAME));
