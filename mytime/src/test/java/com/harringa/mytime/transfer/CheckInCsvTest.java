@@ -484,7 +484,7 @@ public class CheckInCsvTest {
     @Test
     public void aFileWithListsThatIsCutAnywhereIsRefused() throws IOException {
         final String file = writtenWithZones(
-                List.of(inList("2026-01-05T14:00:00Z", "Work"), inList("2026-01-05T23:00:00Z", "? Guitar, \"slow\"")), NEW_YORK);
+                List.of(inList("2026-01-05T14:00:00Z", "Work"), inList("2026-01-05T23:00:00Z", "Guitar, \"slow\""), inList("2026-01-06T23:00:00Z", "? Guitar")), NEW_YORK);
         final int endOfTheCount = file.length() - ",,,\r\n".length();
         for (int length = HEADER_V2.length() + 2; length < endOfTheCount; length++) {
             assertEquals(file.substring(0, length), CsvProblem.CutShort.class, read(file.substring(0, length)).getClass());

@@ -14,7 +14,6 @@ import static org.robolectric.Shadows.shadowOf;
 import android.app.Application;
 import android.content.Intent;
 import android.os.SystemClock;
-import android.view.View;
 import androidx.lifecycle.Lifecycle;
 import androidx.test.core.app.ActivityScenario;
 import androidx.test.core.app.ApplicationProvider;
@@ -23,7 +22,6 @@ import com.harringa.mytime.repository.SavedCheckIn;
 import com.harringa.mytime.repository.TimeList;
 import com.harringa.mytime.testing.Databases;
 import com.harringa.mytime.testing.Message;
-import com.harringa.mytime.testing.Node;
 import com.harringa.mytime.testing.ResetCheckInContentProviderRule;
 import com.harringa.mytime.testing.Screen;
 import com.harringa.mytime.testing.TimePickerDialog;
@@ -368,20 +366,17 @@ public class ListActivityTest {
         }
     }
 
-    // It hears of a change only from what was there before
+    // It reads the title of a part of the screen that appears
     @Test
     public void talkBackIsToldWhyAListIsNotSaved() {
         provider.addList("Guitar", "Work");
         try (ActivityScenario<ListActivity> scenario = launch(null)) {
             screen.tagged(TestTags.LIST_NAME).type("Guitar");
-            final Node problem = screen.tagged(TestTags.LIST_PROBLEM);
-            assertEquals("", problem.text());
-            assertEquals(View.ACCESSIBILITY_LIVE_REGION_POLITE, problem.forTalkBack().getLiveRegion());
+            // Nor is there an empty stop for it before
+            assertEquals(List.of(), screen.allTagged(TestTags.LIST_PROBLEM));
             save();
             waitUntil("the message", () -> shows("Another list has this name"));
-            final Node now = screen.tagged(TestTags.LIST_PROBLEM);
-            assertEquals("Another list has this name", now.text());
-            assertEquals(problem.id(), now.id());
+            assertEquals("Another list has this name", screen.tagged(TestTags.LIST_PROBLEM).forTalkBack().getPaneTitle());
         }
     }
 

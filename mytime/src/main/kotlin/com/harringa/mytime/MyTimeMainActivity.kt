@@ -155,9 +155,12 @@ class MyTimeMainActivity : ComponentActivity() {
     private var leftHanded by mutableStateOf(false)
     private var checkInEnabled by mutableStateOf(true)
 
-    // The number of the list that is open. Preferences has it as well, where the screen of a list may have changed it
-    // since: this one is what the screen shows.
+    // The number of the list that is open. Preferences has it as well, for the other screens and for the next time. The
+    // screen of a list may have changed it there, or a second copy of this screen: this one is what this one shows.
     private var openList by mutableLongStateOf(TimeList.FIRST)
+
+    // The one to go to with the next look at the database, or null to stay
+    private var listToOpen: Long? = null
 
     // What the screen says of each list, or nothing while there is only one
     private val tabs by derivedStateOf {
@@ -314,13 +317,18 @@ class MyTimeMainActivity : ComponentActivity() {
                         // It reads the check-ins as it opens. A tap here until it is there would save
                         // one that it does not have.
                         changedAt = SystemClock.uptimeMillis()
+                        // They are of the list that is open here, also if a copy of this screen beside it has another
+                        preferences.openList = openList
                         startActivity(Intent(this, TotalsActivity::class.java))
                     },
                     onNewList = { listScreen.launch(ListActivity.intent(this)) },
                     onEditList = { listScreen.launch(ListActivity.intent(this, openList)) },
                     onExport = ::export,
                     onImport = ::import,
-                    onSettings = { startActivity(Intent(this, SettingsActivity::class.java)) },
+                    onSettings = {
+                        preferences.openList = openList
+                        startActivity(Intent(this, SettingsActivity::class.java))
+                    },
                     onHelp = { startActivity(Intent(this, HelpActivity::class.java)) },
                     onAbout = { startActivity(Intent(this, AboutActivity::class.java)) },
                     message = shownOutcome,
@@ -419,6 +427,7 @@ class MyTimeMainActivity : ComponentActivity() {
         if (daySheet != null) {
             preferences.openList = openList
         }
+        listToOpen = preferences.openList
         updateCheckInList(isBehind = preferences.openList != openList)
         if (pickedInSession != foregroundSessions.current) {
             pickedInSession = foregroundSessions.current
@@ -509,6 +518,7 @@ class MyTimeMainActivity : ComponentActivity() {
         if (list != openList && itsCheckIns != null && aPickerCanOpen()) {
             changedAt = SystemClock.uptimeMillis()
             preferences.openList = list
+            listToOpen = null
             // From its top, wherever it was
             showList(list, itsCheckIns.fromItsTop())
         }
@@ -783,7 +793,8 @@ class MyTimeMainActivity : ComponentActivity() {
         if (backToNow.since != saved) {
             backToNow.since = saved
             changedAt = SystemClock.uptimeMillis()
-            if (checkInTime == saved.pick) {
+            // The same time may be picked in another list
+            if (saved.list == openList && checkInTime == saved.pick) {
                 checkInTime = CheckInTime.NOW
                 buttonChangedAt = changedAt
             }
@@ -966,9 +977,11 @@ class MyTimeMainActivity : ComponentActivity() {
                 transferOutcomes.seen(it)
             }
             if (!isFinishing) {
-                // An open sheet keeps its list for as long as that is there: see onResume()
-                val open = read.map { it.list }.firstOrNull { daySheet != null && it.id == openList }
-                    ?: preferences.openListOf(read.map { it.list })
+                // The one that is open stays for as long as it is there, unless the user comes back from where another
+                // was opened. Two copies of this screen can be side by side, each with its own.
+                val wanted = listToOpen.takeIf { daySheet == null } ?: openList
+                listToOpen = null
+                val open = read.map { it.list }.let { all -> all.firstOrNull { it.id == wanted } ?: preferences.openListOf(all) }
                 val ofEach = read.associate {
                     it.list.id to if (it.list.id == openList) {
                         CheckInList(it.days, keepsItsPlace = keepPlace, showing = showing, list = it.list.id)

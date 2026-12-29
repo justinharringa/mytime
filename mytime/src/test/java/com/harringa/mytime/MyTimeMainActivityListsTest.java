@@ -523,6 +523,56 @@ public class MyTimeMainActivityListsTest {
         }
     }
 
+    // On a wide screen, two copies can be side by side, and neither is resumed again when the user goes from one to the other
+    @Test
+    @Config(sdk = 36)
+    public void aCheckInDoesNotGoToTheListOfTheCopyBesideIt() {
+        final long guitar = provider.addList("Guitar", "Work");
+        save(WORK, 0, "09:00");
+        try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
+            // As the other copy does it
+            preferences.setOpenList(guitar);
+            checkInAndWait();
+            assertTrue(tab("Work").isSelected());
+            assertNotNull(screen.saidOfTheCheckIn());
+            assertEquals(2, of(WORK).size());
+
+            letADoubleTapPass();
+            screen.chooseFromMenu("Settings");
+            assertEquals(WORK, preferences.getOpenList());
+        }
+    }
+
+    @Test
+    @Config(sdk = 36)
+    public void theSameTimeStaysPickedInAnotherList() {
+        final long guitar = provider.addList("Guitar", "Work");
+        preferences.setOpenList(guitar);
+        try (ActivityScenario<MyTimeMainActivity> behind = launch()) {
+            pickDay(screen, today.minusDays(1));
+            pickTimeOfTheDay();
+            final String picked = screen.checkInWhen();
+            assertTrue(picked.endsWith(", 9:00 AM"));
+            // It is there before the other one has gone, or the user would have left the app
+            try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+                behind.moveToState(Lifecycle.State.CREATED);
+                waitUntil("the list", () -> screen.isReadyForTheNext());
+                tab("Work").click();
+                letADoubleTapPass();
+                pickDay(screen, today.minusDays(1));
+                pickTimeOfTheDay();
+                screen.checkInButton().click();
+                waitUntil("the check-in", () -> of(WORK).size() == 1);
+                waitUntil("the list", () -> screen.isReadyForTheNext());
+                letADoubleTapPass();
+                tab("Guitar").click();
+                behind.moveToState(Lifecycle.State.RESUMED);
+            }
+            waitUntil("the list", () -> screen.isReadyForTheNext());
+            assertEquals(picked, screen.checkInWhen());
+        }
+    }
+
     // The offer to undo a check-in is still there, but this screen has not just changed under anyone's finger
     @Test
     @Config(sdk = 36)
