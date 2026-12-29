@@ -83,6 +83,28 @@ public class DayTest {
                 PAST_DAY.atTime(9, 0), PAST_DAY.atTime(17, 30), PAST_DAY.atTime(18, 5)));
     }
 
+    // The day before it is the one that it is under, and nobody needs to be told that 6 AM is after 10 PM
+    @Test
+    @Config(sdk = {26, 36})
+    public void aShiftThroughMidnightIsADayLikeAnyOther() {
+        final Day day = Day.of(
+                List.of(PAST_DAY.atTime(22, 0).atZone(ZoneId.systemDefault()), PAST_DAY.plusDays(1).atTime(6, 0).atZone(ZoneId.systemDefault())),
+                Preferences.DEFAULT_DAILY_TARGET, context.getResources(), new PhoneClock(context), false, PAST_DAY);
+        assertEquals("10:00 PM – 6:00 AM", plain(day.getTimes()));
+        assertEquals("8h 00m", day.getTotal());
+        assertEquals(dayOf(PAST_DAY.atTime(9, 0)).getDateText(), day.getDateText());
+        assertTrue(day.getReachedTarget());
+    }
+
+    // What is left of it can be on the next date alone, and is still of its day
+    @Test
+    public void theDateIsThatOfTheDayAlsoWhereNoTimeIsOnIt() {
+        final Day day = Day.of(
+                List.of(PAST_DAY.plusDays(1).atTime(2, 0).atZone(ZoneId.systemDefault()), PAST_DAY.plusDays(1).atTime(6, 0).atZone(ZoneId.systemDefault())),
+                Preferences.DEFAULT_DAILY_TARGET, context.getResources(), new PhoneClock(context), false, PAST_DAY);
+        assertEquals(dayOf(PAST_DAY.atTime(9, 0)).getDateText(), day.getDateText());
+    }
+
     // A line ends between two of them, and not between a time and its PM or after the dash
     @Test
     public void aLineCanOnlyEndBetweenTwoPairs() {

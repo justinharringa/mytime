@@ -139,20 +139,28 @@ class DayChanges private constructor(
     /**
      * What to do in the database.
      *
-     * @param saved the check-ins as the user has seen them in the sheet of [day]. If those around it are
+     * @param list the check-ins as the user has seen them in the sheet of [day]. If those around it are
      * others by now, nothing is saved.
      */
-    fun toSave(saved: List<ListedCheckIn>, day: LocalDate): CheckInChanges {
-        // Those of the day in any zone, and what can be with it after a flight
+    fun toSave(list: CheckInList, day: LocalDate): CheckInChanges {
+        val saved = list.all().associateBy { it.id }
+        val then = list.with(this, day)
+        val setNow = then.all().associateBy { it.id }
+        val days = setNow.filter { (id, checkIn) -> id in saved && saved[id]?.day != checkIn.day }.mapValues { (_, checkIn) -> checkIn.day }
+        // Those of the day in any zone, and what can be with it after a flight or a night
         val span = day.minusDays(2).atStartOfDay(ZoneOffset.UTC).toInstant()..
             day.plusDays(3).atStartOfDay(ZoneOffset.UTC).toInstant()
-        val seen = saved.filter { it.id in moved || it.id in deleted || it.moment.toInstant() in span }
+        val seen = saved.filter { (id, checkIn) -> id in moved || id in deleted || id in days || checkIn.moment.toInstant() in span }
         return CheckInChanges(
-            seen.associate { it.id to it.moment.toInstant() },
+            seen.mapValues { (_, checkIn) -> checkIn.moment.toInstant() },
             moved = moved.mapValues { (_, to) -> to.toInstant() },
             deleted,
-            added = added.map { it.moment }.sorted(),
+            added = added.map { setNow.getValue(it.id) }.sortedBy { it.moment.toInstant() }.map { new ->
+                val withThese = new.day?.let { then.ofDay(it) }.orEmpty().map { it.id }.filter { it in saved }
+                CheckInChanges.Added(new.moment, new.day, withThese)
+            },
             span,
+            days,
         )
     }
 

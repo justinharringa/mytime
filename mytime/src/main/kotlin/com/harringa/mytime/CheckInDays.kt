@@ -41,24 +41,25 @@ class CheckInDays(
 ) {
 
     /**
-     * Deletes the rows of [these], all of them or none, whatever else is saved at the same time:
-     * see [CheckInContentProvider.deleteCheckIns]. On the database thread like every other read
-     * and write, so in turn: not in the middle of an import, and an export has read the check-ins
-     * either with these or without them.
+     * Deletes the row of [checkIn], whatever else is saved at the same time, and takes back the day that
+     * those of [gotADay] have got with it: see [CheckInContentProvider.deleteCheckIn]. On the database
+     * thread like every other read and write, so in turn: not in the middle of an import, and an export
+     * has read the check-ins either with this one or without it.
      *
      * Returns at once. A [load] that is called after this reads the check-ins after the delete,
      * with no need to wait for the returned job first.
      */
     // Not with async: what it throws is only for who waits for its result, and nobody does
-    fun delete(vararg these: ListedCheckIn): Job = scope.launch(databaseDispatcher) {
+    @JvmOverloads
+    fun delete(checkIn: ListedCheckIn, gotADay: List<Long> = emptyList()): Job = scope.launch(databaseDispatcher) {
         try {
-            // If one was gone already, that is what the user asked for
-            checkIns.deleteCheckIns(these.map { it.id })
+            // If it was gone already, that is what the user asked for
+            checkIns.deleteCheckIn(checkIn.id, gotADay)
         } catch (e: SQLiteException) {
             // A full disk, say. The check-ins are still there, and the user must hear of it:
             // also when the screen that asked is gone by now, so through the outcomes.
             Log.e(TAG, "Could not delete the check-in", e.withoutMessages())
-            these.forEach { outcomes.add(TransferOutcome.CheckInNotDeleted(it.moment)) }
+            outcomes.add(TransferOutcome.CheckInNotDeleted(checkIn.moment))
         }
     }
 
@@ -73,7 +74,7 @@ class CheckInDays(
             checkIns.getAllSaved()
                 .map { saved ->
                     val madeIn = saved.zone?.let { id -> zones.getOrPut(id) { CheckIn.zoneOrNull(id) ?: zone } } ?: zone
-                    ListedCheckIn(saved.id, saved.moment.atZone(madeIn))
+                    ListedCheckIn(saved.id, saved.moment.atZone(madeIn), saved.day)
                 }
                 .byDay()
         }
@@ -85,16 +86,22 @@ class CheckInDays(
  * check-in of today can be one that is still open. So can one of tomorrow, which there can be
  * just before midnight.
  *
- * @param isOpen whether the user is still checked in on [day], whatever its date: they have flown
- * since, and it is another one where they are
+ * @param isOpen whether the user is still checked in on [day], whatever its date: midnight has come
+ * since, or they have flown, and it is another one where they are
+ * @param date the date of that day. Its first check-in can have the next one, in a shift through midnight.
  * @throws NoSuchElementException if [day] is empty
  */
 @JvmOverloads
-fun dayTotal(day: List<ZonedDateTime>, today: LocalDate = LocalDate.now(), isOpen: Boolean = false): Duration? {
+fun dayTotal(
+    day: List<ZonedDateTime>,
+    today: LocalDate = LocalDate.now(),
+    isOpen: Boolean = false,
+    date: LocalDate = day.first().toLocalDate(),
+): Duration? {
     val hasOneLeft = TimeCalculator.hasAnInstantWithoutAPair(day)
     return when {
         hasOneLeft && isOpen -> totalUntil(TimeCalculator.now(), day)
-        hasOneLeft && day.first().toLocalDate().isBefore(today) -> null
+        hasOneLeft && date.isBefore(today) -> null
         else -> TimeCalculator.totalTime(day)
     }
 }

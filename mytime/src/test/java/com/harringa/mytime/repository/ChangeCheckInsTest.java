@@ -31,12 +31,14 @@ import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 import kotlin.ranges.RangesKt;
 
@@ -264,13 +266,46 @@ public class ChangeCheckInsTest {
         for (SavedCheckIn saved : provider.getAllSaved()) {
             seen.put(saved.getId(), saved.getMoment());
         }
-        final CheckInChanges changes = new CheckInChanges(seen, Map.of(), Set.of(), List.of(at(15, 0), at(15, 20)),
+        final CheckInChanges changes = new CheckInChanges(seen, Map.of(), Set.of(), List.of(new CheckInChanges.Added(at(15, 0)), new CheckInChanges.Added(at(15, 20))),
                 RangesKt.rangeTo(at(0, 0).toInstant(), at(23, 59).toInstant()));
         provider.saveCheckIns(List.of(new CheckIn(at(14, 30).toInstant(), null)));
         final List<String> before = everything();
 
         assertNull(provider.change(changes, now()));
         assertEquals(before, everything());
+    }
+
+    // A check-out that was forgotten, after midnight: the whole of the shift says which day it is of
+    @Test
+    public void theDayOfAShiftIsSavedWithTheChangeAndTakenBackWithIt() {
+        assertNotNull(change(Map.of(), Set.of(at(9, 0), at(12, 0), at(13, 0))));
+        final long in = idAt(at(17, 0));
+        final List<String> before = everything();
+        final ZonedDateTime night = at(0, 0).plusDays(1).plusHours(1);
+
+        final ChangedCheckIns changed = provider.change(new CheckInChanges(
+                Map.of(in, at(17, 0).toInstant()), Map.of(), Set.of(),
+                List.of(new CheckInChanges.Added(night, DAY, List.of(in))), null, Collections.singletonMap(in, DAY)), now());
+
+        assertNotNull(changed);
+        assertEquals(List.of(new CheckIn(night.toInstant(), HOME.getId(), DAY), new CheckIn(at(17, 0).toInstant(), HOME.getId(), DAY)),
+                CheckIns.allOf(provider));
+        assertTrue(provider.undo(changed));
+        assertEquals(before, everything());
+    }
+
+    // Moved to the other side of midnight, and back to where it needs no day
+    @Test
+    public void aTimeThatIsMovedCanGetADayAndLoseIt() {
+        final long out = idAt(at(17, 0));
+        final Instant night = at(17, 0).plusHours(8).toInstant();
+        assertNotNull(provider.change(new CheckInChanges(Map.of(out, at(17, 0).toInstant()), Map.of(out, night), Set.of(), List.of(),
+                null, Map.of(out, DAY)), now()));
+        assertEquals(DAY, provider.getAllSaved().get(0).getDay());
+
+        assertNotNull(provider.change(new CheckInChanges(Map.of(out, night), Map.of(out, at(17, 0).toInstant()), Set.of(), List.of(),
+                null, Collections.singletonMap(out, null)), now()));
+        assertNull(provider.getAllSaved().get(0).getDay());
     }
 
     // ---- Helpers ----
@@ -293,7 +328,8 @@ public class ChangeCheckInsTest {
             seen.put(idAt(moment), moment.toInstant());
             gone.add(idAt(moment));
         }
-        return new CheckInChanges(seen, to, gone, List.of(added));
+        return new CheckInChanges(seen, to, gone,
+                Arrays.stream(added).map(CheckInChanges.Added::new).collect(Collectors.toList()));
     }
 
     private long idAt(ZonedDateTime moment) {

@@ -246,7 +246,7 @@ class MyTimeMainActivity : ComponentActivity() {
                     onOtherDayClosed = ::close,
                     checkInEnabled = checkInEnabled,
                     onCheckIn = ::checkIn,
-                    onStillCheckedIn = { save(it.aroundMidnight, CheckInTime.NOW) },
+                    onInstead = { next, other -> save(next.moment, next.pick, other.day, other.withThese) },
                     justSaved = justSaved,
                     onUndo = ::undo,
                     justChanged = justChanged,
@@ -456,6 +456,8 @@ class MyTimeMainActivity : ComponentActivity() {
 
         override fun delete(id: Long) = becomes { it.with(it.changes.deleting(id)) }
 
+        override fun switchDate(id: Long, moment: ZonedDateTime) = becomes { it.onTheOtherDate(id, moment, checkIns!!) }
+
         override fun takeBack(id: Long) = becomes { it.takingBack(id, checkIns!!) }
 
         override fun addATime() = becomes {
@@ -530,7 +532,7 @@ class MyTimeMainActivity : ComponentActivity() {
             return
         }
         val day = sheet.day
-        val changes = sheet.changes.toSave(seen.all(), day)
+        val changes = sheet.changes.toSave(seen, day)
         val now = ZonedDateTime.now()
         val provider = checkInContentProvider
         val outcomes = transferOutcomes
@@ -697,9 +699,6 @@ class MyTimeMainActivity : ComponentActivity() {
             if (checkInTime == saved.pick) {
                 checkInTime = CheckInTime.NOW
                 buttonChangedAt = changedAt
-            } else if (saved.checkIns.size > 1) {
-                // Still checked in: the time that is set stays, and is one to check out at now
-                buttonChangedAt = changedAt
             }
         }
     }
@@ -718,7 +717,7 @@ class MyTimeMainActivity : ComponentActivity() {
             buttonChangedAt = changedAt
         }
         // If that fails, a message says so
-        checkInDays.delete(*saved.checkIns.toTypedArray())
+        checkInDays.delete(saved.checkIn, saved.gotADay)
         updateCheckInList(keepPlace = true, isBehind = true)
     }
 
@@ -729,12 +728,17 @@ class MyTimeMainActivity : ComponentActivity() {
         // gets here.
         val sinceItChanged = SystemClock.uptimeMillis() - (buttonChangedAt ?: Long.MIN_VALUE / 2)
         if (byTouch || sinceItChanged >= NOT_A_SECOND_CLICK_MILLIS) {
-            save(listOf(next.moment), next.pick)
+            save(next.moment, next.pick, next.day, next.withThese)
         }
     }
 
-    /** Saves a check-in at each of [moments], or none if one of those minutes has one. */
-    private fun save(moments: List<ZonedDateTime>, picked: CheckInTime) {
+    /**
+     * Saves a check-in at [moment], or none if that minute has one.
+     *
+     * @param day the day to save it for, or null for the one that follows from its time
+     * @param withThese the rows that count for that day
+     */
+    private fun save(moment: ZonedDateTime, picked: CheckInTime, day: LocalDate?, withThese: List<Long>) {
         // Prevent rapid button clicks. The button only shows it at the next frame, and a
         // second tap may come before that.
         if (!checkInEnabled) {
@@ -746,7 +750,7 @@ class MyTimeMainActivity : ComponentActivity() {
         val custom = picked as? CheckInTime.Custom
         custom?.let(usedPicks::saveBegins)
 
-        Log.d(TAG, "Saving $moments")
+        Log.d(TAG, "Saving $moment")
 
         // Whether it was saved (false for a duplicate), or null if the database refused it
         val saved = CompletableDeferred<Boolean?>()
@@ -754,23 +758,21 @@ class MyTimeMainActivity : ComponentActivity() {
         val provider = checkInContentProvider
         val outcomes = transferOutcomes
         // For now is the minute that the button named, also if midnight has come since it was touched.
-        // "Still checked in" is for now as well, and ends then.
-        val now = if (picked == CheckInTime.NOW) moments.last() else now
+        val now = if (picked == CheckInTime.NOW) moment else now
         saveScope.launch {
             saved.complete(
                 try {
-                    val new = provider.saveAllNew(moments, now)
+                    val new = provider.saveNew(moment, now, day, withThese)
                     custom?.let { usedPicks.saveEnds(it, isSaved = new != null) }
                     // Not one that had the minute already: what is picked stays, to be put right
-                    new?.zip(moments) { row, moment -> ListedCheckIn(row.id, moment) }
-                        ?.let { lastSaved.offer(JustSaved(it, picked)) }
+                    new?.let { lastSaved.offer(JustSaved(ListedCheckIn(it.checkIn.id, moment, day), picked, it.gotADay)) }
                     new != null
                 } catch (e: SQLiteException) {
                     // A full disk, say. Nothing was saved, and the user must hear of it: also
                     // when this activity is gone by now, so not from the code below.
                     Log.e(TAG, "Could not save the check-in", e.withoutMessages())
                     custom?.let { usedPicks.saveEnds(it, isSaved = false) }
-                    outcomes.add(TransferOutcome.CheckInNotSaved(moments.last()))
+                    outcomes.add(TransferOutcome.CheckInNotSaved(moment))
                     null
                 },
             )
@@ -786,13 +788,13 @@ class MyTimeMainActivity : ComponentActivity() {
                 // it, an import say
                 Toast.makeText(
                     this@MyTimeMainActivity,
-                    duplicateMessage(moments.last()),
+                    duplicateMessage(moment),
                     Toast.LENGTH_SHORT,
                 ).show()
             }
             // One of an earlier day is not at the top, where a new check-in shows
-            val day = checkIns?.dayWith(moments.last())?.day ?: moments.last().toLocalDate()
-            updateCheckInList(showing = day.takeIf { it.isBefore(LocalDate.now().minusDays(1)) }, isBehind = true)
+            val itsDay = day ?: moment.toLocalDate()
+            updateCheckInList(showing = itsDay.takeIf { it.isBefore(LocalDate.now().minusDays(1)) }, isBehind = true)
             isSaving = false
             updateCheckInEnabled()
         }

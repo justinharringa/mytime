@@ -262,6 +262,68 @@ public class MyTimeMainActivityDaySheetTest {
         }
     }
 
+    // ---- A shift through midnight ----
+
+    // Forgotten on the way home, and put right the day after
+    @Test
+    public void theMorningOfAShiftIsAddedInTheSheetOfItsDay() {
+        final LocalDate evening = LocalDate.now().minusDays(2);
+        save(evening.atTime(22, 0));
+        try (ActivityScenario<MyTimeMainActivity> scenario = launch(2)) {
+            assertEquals("Missing a time", total(evening));
+            final DaySheetOnScreen sheet = open(evening);
+            sheet.addATime(6, 0);
+
+            final String next = inShort(evening.plusDays(1));
+            assertEquals(List.of("In, 10:00 PM", "Out, 6:00 AM, " + next + ", new"), sheet.times());
+            assertEquals("Not saved yet. " + inShort(evening) + " would be 8h 00m.", sheet.status());
+            saveIn(sheet);
+            assertEquals(List.of("In, 10:00 PM", "Out, 6:00 AM, " + next), sheet.times());
+            assertEquals(inFull(evening) + ". Total 8 hours", sheet.title());
+            assertEquals("8h 00m", total(evening));
+            assertEquals(evening.plusDays(1).atTime(6, 0), provider.getAll().get(0));
+            assertNull(screen.rowOrNull(listed(evening.plusDays(1))));
+
+            sheet.tap("Undo");
+            waitUntil("the undo", () -> "Missing a time".equals(total(evening)));
+            assertEquals(List.of("In, 10:00 PM"), sheet.times());
+        }
+    }
+
+    @Test
+    public void theDateOfATimeThatCanBeOfTwoIsAButton() {
+        final LocalDate before = LocalDate.now().minusDays(2);
+        save(before.atTime(17, 0));
+        try (ActivityScenario<MyTimeMainActivity> scenario = launch(2)) {
+            final DaySheetOnScreen sheet = open(before);
+            sheet.addATime(8, 0);
+            assertEquals(List.of("In, 8:00 AM, " + inShort(before) + ", new", "Out, 5:00 PM"), sheet.times());
+            assertEquals("Day, " + inShort(before), dateOfTheTime().contentDescription());
+            assertTrue(dateOfTheTime().touchBounds()[3] - dateOfTheTime().touchBounds()[1] >= dp(48));
+            // The keys find it, and TalkBack
+            assertEquals("change the day", clickLabel(dateOfTheTime()));
+
+            dateOfTheTime().click();
+            waitForADoubleTap();
+            settle();
+            assertEquals(List.of("In, 5:00 PM", "Out, 8:00 AM, " + inShort(before.plusDays(1)) + ", new"), sheet.times());
+            assertEquals("Not saved yet. " + inShort(before) + " would be 15h 00m.", sheet.status());
+            // It opens no time picker, which the row around it does
+            assertNull(timePicker(screen));
+
+            dateOfTheTime().click();
+            waitForADoubleTap();
+            settle();
+            assertEquals("Not saved yet. " + inShort(before) + " would be 9h 00m.", sheet.status());
+        }
+    }
+
+    private Node dateOfTheTime() {
+        final List<Node> dates = screen.allTagged(TestTags.SHEET_TIME_DATE);
+        assertEquals(1, dates.size());
+        return dates.get(0);
+    }
+
     // ---- Nothing is lost, and nothing is saved, without the user saying so ----
 
     @Test
@@ -1474,9 +1536,9 @@ public class MyTimeMainActivityDaySheetTest {
         }
     }
 
-    // A check-in that is open becomes a missing one at midnight, with the app open too
+    // Who is checked in at midnight still is after it, on the same day, with the app open too
     @Test
-    public void aDayThatEndsWhileTheAppIsOpenCanBeAddedTo() {
+    public void aDayGoesOnThroughMidnightWhileTheAppIsOpen() {
         clock.moveToWhereItIs(LocalTime.of(23, 58));
         final LocalDate today = LocalDate.now();
         save(today.atTime(20, 0));
@@ -1486,10 +1548,25 @@ public class MyTimeMainActivityDaySheetTest {
             assertTrue(sheet.title(), sheet.title().endsWith("Total 3 hours 58 minutes"));
 
             clock.letPassOnTheClock(Duration.ofMinutes(3));
+            TimeCalculator.setClock(Clock.offset(Clock.systemDefaultZone(), Duration.ofMinutes(3)));
             letPass(Duration.ofMinutes(1).toMillis());
 
-            waitUntil("the day to be over", () -> "Missing a time".equals(total(today)));
-            assertTrue(sheet.title(), sheet.title().endsWith("Missing a time"));
+            waitUntil("midnight", () -> "4h 01m".equals(total(today)));
+            assertTrue(sheet.title(), sheet.title().endsWith("Total 4 hours 1 minute"));
+        } finally {
+            TimeCalculator.setClock(Clock.systemDefaultZone());
+        }
+    }
+
+    // Longer than anyone works: they have forgotten to check out
+    @Test
+    public void aDayWithoutACheckOutIsMissingATimeOnceItIsTooLong() {
+        clock.moveToWhereItIs(LocalTime.of(12, 10));
+        final LocalDate yesterday = LocalDate.now().minusDays(1);
+        save(yesterday.atTime(20, 0));
+        try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
+            assertEquals("Missing a time", total(yesterday));
+            assertTrue(open(yesterday).title().endsWith("Missing a time"));
         }
     }
 

@@ -14,11 +14,15 @@ import kotlinx.coroutines.flow.update
 /**
  * What the user has just saved with one tap.
  *
- * @param checkIns the rows it is saved in, which are what an undo takes away: one, or the two
- * around midnight of someone who is still checked in then
+ * @param checkIn the row it is saved in, which is what an undo takes away
  * @param pick what the user had picked for it, which an undo brings back
+ * @param gotADay the rows that count for its day since then, and had none saved: an undo takes that back too
  */
-class JustSaved(val checkIns: List<ListedCheckIn>, val pick: CheckInTime) {
+class JustSaved @JvmOverloads constructor(
+    val checkIn: ListedCheckIn,
+    val pick: CheckInTime,
+    val gotADay: List<Long> = emptyList(),
+) {
 
     /** Whether the screen has gone back to now since, which it does once for each. */
     var isPickDropped = false
@@ -29,15 +33,13 @@ class JustSaved(val checkIns: List<ListedCheckIn>, val pick: CheckInTime) {
      * that was set is another moment once the phone is in another time zone.
      */
     fun toCorrect(now: ZonedDateTime): CheckInTime {
-        val moment = checkIns.last().moment.withZoneSameInstant(now.zone)
+        val moment = checkIn.moment.withZoneSameInstant(now.zone)
         return when {
-            // Of someone who is still checked in, who has not picked midnight
-            checkIns.size > 1 -> pick
             moment.isEqual(pick.at(now)) -> pick
             // A time of another day stays one of where that was
             pick is CheckInTime.Custom && moment.toLocalDate() != now.toLocalDate() ->
-                CheckInTime.custom(CheckInTime.NOW, checkIns.last().moment)
-                    .copy(switched = pick.switched, zone = checkIns.last().moment.zone)
+                CheckInTime.custom(CheckInTime.NOW, checkIn.moment)
+                    .copy(switched = pick.switched, zone = checkIn.moment.zone)
             else -> CheckInTime.custom(CheckInTime.NOW, moment)
                 .copy(switched = pick is CheckInTime.Custom && pick.switched)
         }

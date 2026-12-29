@@ -111,6 +111,34 @@ public class TotalsTest {
                 List.of("2026-11-01..2026-11-30 0h", "2026-10-01..2026-10-31 6h"), shown(totals, Period.MONTH));
     }
 
+    // From the last evening of one into the first morning of the next
+    @Test
+    public void aShiftThroughMidnightIsOfTheWeekTheMonthAndTheYearThatItBeganIn() {
+        saveFor("2026-12-31", "2026-12-31T22:00", "2027-01-01T06:00"); // a Thursday
+        saveFor("2027-01-31", "2027-01-31T22:00", "2027-02-01T06:00"); // a Sunday
+        final Totals totals = totals("2027-02-01T12:00", DayOfWeek.MONDAY);
+
+        assertEquals(List.of("2027-02-01..2027-02-28 0h", "2027-01-01..2027-01-31 8h", "2026-12-01..2026-12-31 8h"),
+                shown(totals, Period.MONTH));
+        assertEquals(List.of("2027-01-01..2027-12-31 8h", "2026-01-01..2026-12-31 8h"), shown(totals, Period.YEAR));
+        assertEquals(List.of("2027-02-01..2027-02-07 0h", "2027-01-25..2027-01-31 8h", "2026-12-28..2027-01-03 8h"),
+                shown(totals, Period.WEEK));
+    }
+
+    // While it goes on, it counts up in the week that it began in, and in none after that
+    @Test
+    public void aShiftThatGoesOnThroughMidnightCountsUpToNow() {
+        save("2026-10-11T22:00", NEW_YORK); // a Sunday
+        final Totals totals = totals("2026-10-12T02:15", DayOfWeek.MONDAY);
+
+        assertEquals(List.of("2026-10-12..2026-10-18 0h", "2026-10-05..2026-10-11 4h15m"), shown(totals, Period.WEEK));
+        assertEquals(0, totals.all(Period.WEEK).get(1).getDaysOver());
+        // Longer ago than anyone works
+        final PeriodTotal forgotten = totals("2026-10-12T14:01", DayOfWeek.MONDAY).all(Period.WEEK).get(1);
+        assertEquals(1, forgotten.getDaysMissingATime());
+        assertEquals(Duration.ZERO, forgotten.getTime());
+    }
+
     @Test
     public void aDayThatIsMissingATimeIsLeftOutAndCounted() {
         day("2026-10-12", "09:00", "17:00");
@@ -200,6 +228,12 @@ public class TotalsTest {
     private void day(String date, String... times) {
         for (String time : times) {
             save(date + "T" + time, NEW_YORK);
+        }
+    }
+
+    private void saveFor(String day, String... dateTimes) {
+        for (String dateTime : dateTimes) {
+            saved.add(new ListedCheckIn(saved.size(), LocalDateTime.parse(dateTime).atZone(NEW_YORK), LocalDate.parse(day)));
         }
     }
 

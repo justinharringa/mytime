@@ -60,7 +60,7 @@ class CheckInTransfer @JvmOverloads constructor(
         // Before the document is opened, which empties it: the document may be an older
         // export the user is replacing, and must not be lost to a database that cannot be read
         val oldestFirst = try {
-            withContext(databaseDispatcher) { checkIns.getAllSaved() }.asReversed().map { CheckIn(it.moment, it.zone) }
+            withContext(databaseDispatcher) { checkIns.getAllSaved() }.asReversed().map { CheckIn(it.moment, it.zone, it.day) }
         } catch (e: SQLiteException) {
             Log.e(TAG, "Could not read the check-ins to export", e.withoutMessages())
             return TransferOutcome.ExportNotStarted

@@ -30,13 +30,14 @@ class DatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME
             db.execSQL("ALTER TABLE $CHECKIN_TABLE ADD COLUMN $CHECKIN_DAY TEXT")
             db.execSQL("ALTER TABLE $CHECKIN_TABLE ADD COLUMN $CHECKIN_LIST INTEGER NOT NULL DEFAULT 1")
         }
+        // Version 3 has the same table, and fills CHECKIN_DAY
     }
 
     // No onDowngrade(): an older version of the app then fails to open a newer database, and leaves
     // it as it is. Android does not install one over a newer one, nor restore a newer backup to it.
 
     companion object {
-        const val VERSION = 2
+        const val VERSION = 3
         const val DATABASE_NAME = "myTime.db"
         const val CHECKIN_TABLE = "CheckIn"
 
@@ -46,19 +47,20 @@ class DatabaseHelper(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME
         /** The ID of the time zone the check-in was made in, or NULL if it is not known. */
         const val CHECKIN_ZONE = "zone"
 
-        // A version that starts to fill one of the next two takes the next VERSION, also if the table
-        // stays as it is: this one would open the database, and leave them out without a word.
-
         /**
-         * Not used yet. For a shift through midnight: the day the check-in counts for, 2026-01-05.
-         * NULL where that is the date it has on the clock of its zone or, for a check-out after a flight,
-         * the day of its check-in: `byDay` has that. Such a shift needs it on
-         * each of its times, also on one whose date it is: without a zone, the date of that one changes
-         * with the zone of the phone, and the shift would come apart.
+         * The day the check-in counts for, 2026-01-05, as it was when it was saved: that is decided once,
+         * and never worked out again. NULL where that is the date it has on the clock of its zone or, for
+         * a check-out after a flight that version 2 has saved, the day of its check-in: `byDay` has that.
+         * A shift through midnight has it on each of its times, also on one whose date it is: without a
+         * zone, the date of that one changes with the zone of the phone, and the shift would come apart.
          */
         const val CHECKIN_DAY = "day"
 
-        /** Not used yet. For separate lists: the number of the list it is in. The first is 1. */
+        /**
+         * Not used yet. For separate lists: the number of the list it is in. The first is 1. A version
+         * that starts to fill it takes the next VERSION, also if the table stays as it is: this one would
+         * open the database, and leave it out without a word.
+         */
         const val CHECKIN_LIST = "list"
 
         // As version 1 had it. What came later is in onUpgrade().

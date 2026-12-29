@@ -34,15 +34,23 @@
     <!-- What a tap on the first two does, which TalkBack reads after "Double-tap to" -->
     <string name="changeTimeAction">change the time</string>
     <string name="changeDayAction">change the day</string>
-    <!-- The line above them, which says how things are. %1$s is a time: 5:22 PM,
+    <!-- The line above them, which says how things are. %1$s is a time: 5:22 PM, timeYesterday,
          or Tue, Jan 6, 11:00 AM PT after a flight -->
     <string name="notCheckedInToday">Not checked in today</string>
     <string name="checkedInSince">Checked in since %1$s</string>
     <string name="checkedOutAt">Checked out at %1$s</string>
     <string name="laterToday">Already saved for later today: %1$s</string>
-    <!-- After midnight, with a button for someone who still is checked in -->
-    <string name="openSinceYesterday">Open since %1$s yesterday</string>
-    <string name="stillCheckedInButton">Still checked in</string>
+    <!-- %1$s is a time: 10:00 PM -->
+    <string name="timeYesterday">%1$s yesterday</string>
+    <!-- After midnight, while a check-in goes on with the shift that began the day before. %1$s is a time as in
+         checkedOutAt, and %2$s that day: Mon, Jan 5 -->
+    <string name="checkedOutAtGoesOn">Checked out at %1$s. A check-in now counts for %2$s.</string>
+    <!-- When that is so long ago that the user has most likely forgotten to check out -->
+    <string name="openSince">Open since %1$s</string>
+    <!-- After midnight, for the other of the two that a check-in can be: beside checkedInSince while the big
+         button is Check Out, and beside openSince while it is Check In -->
+    <string name="checkInInsteadButton">Check in instead</string>
+    <string name="checkOutInsteadButton">Check out instead</string>
     <!-- While the user has set a time and not saved it. %1$s is the day as above, and %2$s its total
          with that check-in: 7h 35m -->
     <string name="notSavedYet">Not saved yet.</string>
@@ -226,7 +234,7 @@
          as the file writes one: 2026-01-05T09:00-05:00, or 2026-01-05T09:00-05:00,America/New_York -->
     <string name="importNotACheckIn">Line %1$s is not a check-in time: %2$s. A check-in time looks like %3$s.</string>
     <!-- %1$s is a line number -->
-    <string name="importNewerValue">Line %1$s has something in its last two columns, which this version of My Time cannot read yet. Update My Time, then import the file again.</string>
+    <string name="importNewerValue">Line %1$s has something in its last column, which this version of My Time cannot read yet. Update My Time, then import the file again.</string>
     <string name="importLineTooLong">Line %1$s is too long to be a check-in time.</string>
     <!-- %,d is the most check-ins a file may hold: 100,000 -->
     <plurals name="importTooManyCheckIns">
@@ -317,8 +325,8 @@
 
     <!-- The Help screen, and the menu entry that opens it. It names buttons and menu entries by
          their labels above: checkInButton, checkOutButton, dayButton, timeButton,
-         minuteBefore, minuteAfter, now, stillCheckedInButton,
-         undoButton, missingCheckInText, addATimeButton, addABreakButton, saveButton, exportTitle,
+         minuteBefore, minuteAfter, now, checkInInsteadButton,
+         checkOutInsteadButton, undoButton, missingCheckInText, addATimeButton, addABreakButton, saveButton, exportTitle,
          importTitle, settingsTitle, leftHandedTitle and totalsTitle.
          &#160; keeps a label on one line. -->
     <string name="helpTitle">Help</string>
@@ -332,9 +340,9 @@
     <string name="helpAnotherDay">After a check-in, it is for now again. Undo takes back what you have just saved, until you save another time or leave the app. While another time is picked, tap Now to see it.</string>
     <string name="helpChangingTitle">Changing a day</string>
     <string name="helpChanging">Tap a day in the list to see its times. Tap a time to change it, or the bin beside it to delete it. Add a time and Add a break put in what you forgot. Nothing is saved before you tap Save, and then all of it is. Undo takes all of it back.</string>
-    <string name="helpMissing">A day that has ended while you were still checked in says Missing a time. Tap the day, then Add a time.</string>
+    <string name="helpMissing">A day that you forgot to check out of says Missing a time. Tap the day, then Add a time.</string>
     <string name="helpInAndOut">In and out take turns, by the clock. So a time that you add before others changes what those are: a Check In after it becomes a Check Out. My Time says what would come of it, before you save.</string>
-    <string name="helpMidnight">Each day is added up by itself. If you go on past midnight, tap Still checked in on the next day. That saves a time at the end of the first day and one at the start of the next. If you travel, each time stays what the clock showed where you were, and a check-out after a flight counts for the day you checked in.</string>
+    <string name="helpMidnight">If you work past midnight, the whole shift counts for the day it began on. If you forgot to check out and are starting a new day, tap Check in instead. After 16 hours, the big button says Check In again, and Check out instead still ends the shift. If you travel, each time stays what the clock showed where you were, and a check-out after a flight counts for the day you checked in.</string>
     <string name="helpFilesTitle">A backup, or a new phone</string>
     <string name="helpFiles">In the menu, Export check-ins saves them all to a file, and Import check-ins adds the ones in a file to those you have. Importing never changes or deletes a check-in.</string>
 

@@ -1,8 +1,11 @@
 package com.harringa.mytime.ui
 
 import android.os.Bundle
+import com.harringa.mytime.view.LONGEST_BREAK_IN_THE_NIGHT
+import com.harringa.mytime.view.LONGEST_SHIFT
 import com.harringa.mytime.view.ListedCheckIn
 import com.harringa.mytime.view.earliestFirst
+import com.harringa.mytime.view.isOnTheClockOf
 import java.time.Duration
 import java.time.LocalDate
 import java.time.LocalTime
@@ -103,6 +106,13 @@ data class DaySheet(
         val isNew: Boolean,
         /** The start and the end of the break that it is one of. */
         val breakOf: Pair<ZonedDateTime, ZonedDateTime>?,
+        /** Its date, if that is not the day of the sheet: a shift through midnight ends on the next one. */
+        val date: LocalDate?,
+        /**
+         * The same time on the other date that it can have, if there is one to ask the user about. Then
+         * [date] is only what they most likely mean.
+         */
+        val onTheOtherDate: ZonedDateTime?,
     ) {
         val isDeleted: Boolean get() = isCheckOut == null
 
@@ -114,7 +124,7 @@ data class DaySheet(
      *
      * @param then [checkIns] with the [changes]
      */
-    fun rows(checkIns: CheckInList, then: CheckInList): List<Row> {
+    fun rows(checkIns: CheckInList, then: CheckInList, now: ZonedDateTime): List<Row> {
         // With those of the day before or after that a change has brought here, and that are changed now
         val saved = (checkIns.near(day).filter { it.id in changes.moved || it.id in changes.deleted } + checkIns.ofDay(day))
             .associateBy { it.id }
@@ -125,7 +135,7 @@ data class DaySheet(
             if (elsewhere.isEmpty()) {
                 emptyList()
             } else {
-                (-2L..2L).filter { it != 0L }.flatMap { then.ofDay(day.plusDays(it)).mapIndexed { place, checkIn -> checkIn to (place % 2 == 1) } }
+                (-3L..3L).filter { it != 0L }.flatMap { then.ofDay(day.plusDays(it)).mapIndexed { place, checkIn -> checkIn to (place % 2 == 1) } }
                     .filter { (checkIn, _) -> checkIn.id in elsewhere }
             }
         val isOut = placed.associate { (checkIn, isOut) -> checkIn.id to isOut }
@@ -140,6 +150,14 @@ data class DaySheet(
                 isNew = checkIn.id in added,
                 breakOf = changes.breakOf(checkIn.id)?.let { (one, other) ->
                     listOf(added.getValue(one).moment, added.getValue(other).moment).sorted().let { it.first() to it.last() }
+                },
+                date = checkIn.moment.toLocalDate().takeIf { it != day },
+                onTheOtherDate = if ((checkIn.id in changes.moved || checkIn.id in added && changes.breakOf(checkIn.id) == null) &&
+                    checkIn.id !in changes.deleted
+                ) {
+                    NightTime(then, checkIn.id, checkIn.moment, now).other()
+                } else {
+                    null
                 },
             )
         }
@@ -156,6 +174,108 @@ data class DaySheet(
         return if (taken != null) with(changes, Refused(Why.IS_THERE, taken)) else with(changes.takingBack(id))
     }
 
+    /**
+     * One time of the sheet, which can be of two dates in a shift through midnight. The user sets what the clock
+     * shows, and this is for which one of the two they most likely mean.
+     *
+     * @param then the list with what they have changed
+     * @param id the one that the time is of, or null for another one
+     * @param time what they have set, on either date
+     */
+    private inner class NightTime(then: CheckInList, id: Long?, private val time: ZonedDateTime, now: ZonedDateTime) {
+
+        private val others = then.ofDay(day).filter { it.id != id }.map { it.moment }
+
+        /** On the day of the sheet. */
+        private val here: ZonedDateTime = time.onDate(day)
+
+        // On the next date, or null if it cannot be of that: it is yet to come, or has a time of another day before
+        // it. After a flight the clock is another one, and the date is not for this to say.
+        private val next: ZonedDateTime? = time.onDate(day.plusDays(1)).takeIf { next ->
+            others.isNotEmpty() && isOnOneClock && !next.isAfter(now) && then.near(day).none {
+                it !in then.ofDay(day) && it.moment.isAfter(others.first()) && !it.moment.isAfter(next)
+            }
+        }
+
+        private val isOnOneClock: Boolean get() = others.all { it.isOnTheClockOf(time.zone) }
+
+        /**
+         * What a new one is. In the middle of the others it is of their shift. With one that has no pair, it makes the
+         * shorter shift of the two that it can. And who is back after a short break goes on with the day before.
+         */
+        fun added(): ZonedDateTime = when {
+            next == null || here.isBetweenTheOthers() -> here
+            next.isBetweenTheOthers() -> next
+            others.size.isOdd() -> theShorter(next)
+            next.isAfter(others.last()) && Duration.between(others.last(), next) <= LONGEST_BREAK_IN_THE_NIGHT -> next
+            else -> here
+        }
+
+        /**
+         * What one is that was at [shown]. As a new one, but in or out as it was, if it is that on one of the two dates
+         * only. The user may have said which date it is, and then it stays on that.
+         */
+        fun insteadOf(shown: ZonedDateTime): ZonedDateTime {
+            val isOnTheNextDate = shown.toLocalDate() == day.plusDays(1)
+            if (!isOnTheNextDate && shown.toLocalDate() != day || others.isEmpty() || !isOnOneClock) {
+                return time
+            }
+            fun ZonedDateTime.isAsItWas() = placeAmongTheOthers().isOdd() == shown.placeAmongTheOthers().isOdd()
+            return when {
+                next == null || here.isBetweenTheOthers() -> here
+                next.isBetweenTheOthers() -> next
+                Duration.between(others.last(), next) > LONGEST_SHIFT -> here
+                here.isAsItWas() != next.isAsItWas() -> if (next.isAsItWas()) next else here
+                others.size.isOdd() && isTheShorter(shown) -> theShorter(next)
+                else -> if (isOnTheNextDate) next else here
+            }
+        }
+
+        /** The one of the two that [time] is not, if there is one to ask the user about. */
+        fun other(): ZonedDateTime? = when {
+            !isOnOneClock || others.isEmpty() -> null
+            time.toLocalDate() == day.plusDays(1) -> here
+            time.toLocalDate() != day || next == null || !others.size.isOdd() -> null
+            // Not for one after the last: that is where the end of a day is
+            here.isBefore(others.first()) -> next
+            here.isBefore(others.last()) && Duration.between(others.last(), next) <= LONGEST_SHIFT -> next
+            else -> null
+        }
+
+        private fun ZonedDateTime.placeAmongTheOthers() = others.count { !it.isAfter(this) }
+
+        private fun ZonedDateTime.isBetweenTheOthers() = others.isNotEmpty() && isAfter(others.first()) && isBefore(others.last())
+
+        private fun theShorter(next: ZonedDateTime) = if (workedWith(next) < workedWith(here)) next else here
+
+        private fun isTheShorter(shown: ZonedDateTime) =
+            listOf(day, day.plusDays(1)).all { workedWith(shown) <= workedWith(shown.onDate(it)) }
+
+        private fun workedWith(one: ZonedDateTime) = (others + one).sorted().chunked(2)
+            .fold(Duration.ZERO) { sum, (from, to) -> sum + Duration.between(from, to) }
+
+        private fun Int.isOdd() = this % 2 == 1
+    }
+
+    /** With the one with this [id] at [moment], the same time on the other date that it can have. */
+    fun onTheOtherDate(id: Long, moment: ZonedDateTime, checkIns: CheckInList): DaySheet {
+        val then = checkIns.with(changes, day)
+        val checkIn = checkIns.near(day).firstOrNull { it.id == id } ?: changes.added.firstOrNull { it.id == id } ?: return this
+        val refused = whyIsThere(moment, checkIns, then, notCounting = id)
+        if (refused != null) {
+            return copy(refused = refused)
+        }
+        val moved = changes.moving(checkIn, moment)
+        return with(moved.setIn(checkIns.with(moved, day), id))
+    }
+
+    // Why there cannot be one at [moment], or null
+    private fun whyIsThere(moment: ZonedDateTime, checkIns: CheckInList, then: CheckInList, notCounting: Long?): Refused? =
+        then.near(moment).firstOrNull { it.id != notCounting && it.moment.isInTheMinuteOf(moment) }?.let {
+            val isSaved = checkIns.near(moment).any { saved -> saved.id == it.id && saved.moment.isInTheMinuteOf(moment) }
+            Refused(if (isSaved) Why.IS_SAVED else Why.IS_THERE, moment)
+        }
+
     /** With the time picker for another time, which is one in [zone], or null for the phone's. */
     fun addingATime(zone: ZoneId?, now: ZonedDateTime, is24Hour: Boolean): DaySheet =
         asking(CustomTime(CheckInTime.onDay(day, now, zone).at(now), now, is24Hour), What.ANOTHER)
@@ -165,16 +285,25 @@ data class DaySheet(
 
     /**
      * With the time picker for the start of a break. That opens at noon, where most have one, or at the
-     * time that it is, if the user was only checked in then.
+     * time that it is, if the user was only checked in then. For a shift through midnight, in the middle of it.
      */
     fun addingABreak(then: CheckInList, zone: ZoneId?, now: ZonedDateTime, is24Hour: Boolean): DaySheet {
         val time = CheckInTime.onDay(day, now, zone)
         val noon = time.changedTo(LocalTime.NOON, now.toLocalDate(), now).at(now)
         val at = time.at(now)
         // Not at one that is yet to come
-        val shown = if (noon.isAfter(now) || !then.isCheckedInAt(noon) && then.isCheckedInAt(at)) at else noon
+        val shown = when {
+            !noon.isAfter(now) && then.isCheckedInAt(noon, day) -> noon
+            then.isCheckedInAt(at, day) -> at
+            else -> then.middleOfTheNight() ?: if (noon.isAfter(now)) at else noon
+        }
         return asking(CustomTime(shown, now, is24Hour, CustomTime.AsksFor.THE_START_OF_A_BREAK), What.BREAK_START)
     }
+
+    // Of the time that they were checked in through midnight, in the sheet of the day it began on
+    private fun CheckInList.middleOfTheNight(): ZonedDateTime? = ofDay(day).map { it.moment }.chunked(2)
+        .firstOrNull { it.size == 2 && it.first().toLocalDate() == day && it.last().toLocalDate() != day }
+        ?.let { (from, to) -> from.plus(Duration.between(from, to).dividedBy(2)).truncatedTo(ChronoUnit.MINUTES) }
 
     private fun asking(picker: CustomTime, what: What, id: Long = 0) =
         copy(picking = Picking(picker, what, id), refused = null)
@@ -193,13 +322,10 @@ data class DaySheet(
         fun with(changes: DayChanges, vararg set: Long) =
             closed.copy(changes = changes.setIn(checkIns.with(changes, day), *set))
         fun isThere(moment: ZonedDateTime, notCounting: Long? = null): Refused? =
-            then.near(moment).firstOrNull { it.id != notCounting && it.moment.isInTheMinuteOf(moment) }?.let {
-                val isSaved = checkIns.near(moment).any { saved -> saved.id == it.id && saved.moment.isInTheMinuteOf(moment) }
-                Refused(if (isSaved) Why.IS_SAVED else Why.IS_THERE, moment)
-            }
+            whyIsThere(moment, checkIns, then, notCounting)
         return when (picking.what) {
             What.ANOTHER -> {
-                val moment = another()
+                val moment = NightTime(then, id = null, another(), now).added()
                 isThere(moment)?.let(::refusedAs) ?: changes.adding(moment).let { with(it, it.added.last().id) }
             }
             What.TIME_OF -> {
@@ -208,7 +334,8 @@ data class DaySheet(
                     ?: changes.added.firstOrNull { it.id == picking.id } ?: return closed
                 val shown = (changes.moved[picking.id] ?: saved.moment).truncatedTo(ChronoUnit.MINUTES)
                 // On the clock that it is on. In an hour that this shows twice, the same one of the two.
-                val moment = shown.with(picking.picker.time)
+                val time = shown.with(picking.picker.time)
+                val moment = if (time == shown) shown else NightTime(then, picking.id, time, now).insteadOf(shown)
                 when {
                     moment.isInTheMinuteOf(shown) -> closed
                     else -> isThere(moment, notCounting = picking.id)?.let(::refusedAs)
@@ -216,14 +343,17 @@ data class DaySheet(
                 }
             }
             What.BREAK_START -> {
-                val set = another()
+                val set = another().onDate(day)
                 fun whyNot(from: ZonedDateTime) =
-                    isThere(from) ?: Refused(Why.NOT_CHECKED_IN, from).takeUnless { then.isCheckedInAt(from) }
-                // Where the clock shows it twice, the user may have been checked in at only one of the two
-                val from = listOf(set, set.withEarlierOffsetAtOverlap(), set.withLaterOffsetAtOverlap())
-                    .firstOrNull { whyNot(it) == null } ?: return refusedAs(checkNotNull(whyNot(set)))
+                    isThere(from) ?: Refused(Why.NOT_CHECKED_IN, from).takeUnless { then.isCheckedInAt(from, day) }
+                // Where the clock shows it twice, the user may have been checked in at only one of the two. And in a shift
+                // through midnight, on only one of the two dates.
+                val both = listOfNotNull(set, set.onDate(day.plusDays(1)).takeIf { then.goesOnTo(it, now) })
+                val all = both.flatMap { listOf(it, it.withEarlierOffsetAtOverlap(), it.withLaterOffsetAtOverlap()) }
+                val from = all.firstOrNull { whyNot(it) == null }
+                    ?: return refusedAs(both.map { checkNotNull(whyNot(it)) }.let { why -> why.firstOrNull { it.why != Why.NOT_CHECKED_IN } ?: why.first() })
                 // Another picker, not this one with other words in it: a second tap on OK is not for that
-                val to = from.plus(A_BREAK).takeIf { it.toLocalDate() == from.toLocalDate() } ?: from
+                val to = from.plus(A_BREAK).takeIf { it.toLocalDate() == from.toLocalDate() || then.isCheckedInAllOf(from, it) } ?: from
                 copy(
                     picking = Picking(
                         CustomTime(to, now, is24Hour, CustomTime.AsksFor.THE_END_OF_A_BREAK),
@@ -235,10 +365,15 @@ data class DaySheet(
             }
             What.BREAK_END -> {
                 val from = checkNotNull(picking.from)
-                // The first one after the start, where the clock shows it twice
-                val to = from.with(picking.picker.time).let {
+                // The first one after the start, where the clock shows it twice. After midnight that is on the next date.
+                val sameDate = from.with(picking.picker.time).let {
                     if (it.isAfter(from)) it.withEarlierOffsetAtOverlap().takeIf { first -> first.isAfter(from) } ?: it
                     else it.withLaterOffsetAtOverlap()
+                }
+                val to = if (sameDate.isAfter(from)) {
+                    sameDate
+                } else {
+                    sameDate.onDate(from.toLocalDate().plusDays(1)).takeIf { it.toLocalDate() == day.plusDays(1) && then.goesOnTo(it, now) } ?: sameDate
                 }
                 when {
                     !to.isAfter(from) -> refusedAs(Refused(Why.ENDS_TOO_EARLY, from))
@@ -252,6 +387,21 @@ data class DaySheet(
             }
         }
     }
+
+    // Whether the day of the sheet goes on until [moment], on the next date: up to a time that it has, or while the
+    // user may still have been checked in
+    private fun CheckInList.goesOnTo(moment: ZonedDateTime, now: ZonedDateTime): Boolean {
+        val last = ofDay(day).lastOrNull()?.moment ?: return false
+        return !moment.isAfter(last) ||
+            isCheckedInAt(moment, day) && !moment.isAfter(now) && Duration.between(last, moment) <= LONGEST_SHIFT &&
+            near(day).none { it.moment.isAfter(last) && !it.moment.isAfter(moment) }
+    }
+
+    // From one to the other, with no time in between, nor at either of them. On the day that they count
+    // for: a day before it that is missing a time says nothing about this one.
+    private fun CheckInList.isCheckedInAllOf(from: ZonedDateTime, to: ZonedDateTime): Boolean =
+        isCheckedInAt(from, day) && isCheckedInAt(to, day) &&
+            near(from).none { !it.moment.isBefore(from) && !it.moment.isAfter(to) }
 
     /** What [fromSaved] opens the same sheet from. */
     fun toSaved() = Bundle().apply {
@@ -294,16 +444,8 @@ data class DaySheet(
 
         private fun CheckInList.near(moment: ZonedDateTime): List<ListedCheckIn> = near(moment.toLocalDate())
 
-        // One of a day can have the date of the day before or after it
-        private fun CheckInList.near(day: LocalDate): List<ListedCheckIn> =
-            (-2L..2L).flatMap { ofDay(day.plusDays(it)) }
-
-        private fun CheckInList.isCheckedInAt(moment: ZonedDateTime): Boolean = isCheckedInAllOf(moment, moment)
-
-        // From one to the other, with no time in between, nor at either of them. On the day that they count
-        // for: a day before it that is missing a time says nothing about this one.
-        private fun CheckInList.isCheckedInAllOf(from: ZonedDateTime, to: ZonedDateTime): Boolean =
-            dayWith(from).isCheckOut && dayWith(to).isCheckOut &&
-                near(from).none { !it.moment.isBefore(from) && !it.moment.isAfter(to) }
+        // The same one where it has that date. The clock may skip the time there, or show it twice.
+        private fun ZonedDateTime.onDate(date: LocalDate): ZonedDateTime =
+            if (toLocalDate() == date) this else date.atTime(toLocalTime()).atZone(zone)
     }
 }
