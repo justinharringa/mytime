@@ -180,6 +180,14 @@ public class TimeListsTest {
         importInto(WORK, in("Office", 9), in("Piano", 9));
         assertNotNull(provider.addList("Guitar", "Work", "My list"));
         assertEquals(List.of("Office", "Piano", "Guitar"), names());
+        // Or it has left the first one the name that the user was shown, and has changed
+        startAnew();
+        final long left = provider.addList("Old", "Work");
+        assertTrue(provider.deleteList(left, 0));
+        save(WORK, 7, 0);
+        importInto(WORK, in("Reading", 9));
+        assertNotNull(provider.addList("Piano", "Job", "Work"));
+        assertEquals(List.of("Job", "Reading", "Piano"), names());
     }
 
     @Test

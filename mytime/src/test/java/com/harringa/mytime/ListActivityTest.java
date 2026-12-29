@@ -197,6 +197,22 @@ public class ListActivityTest {
     }
 
     // What is wrong is said at the field
+    // It kept the name that the user was shown, and not one from the file
+    @Test
+    public void anotherNameForTheListThatIsLeftIsSavedThoughAnImportEndsMeanwhile() {
+        final long guitar = provider.addList("Guitar", "Work");
+        provider.deleteList(guitar, 0);
+        save(WORK, 9, 17);
+        try (ActivityScenario<ListActivity> scenario = launch(null)) {
+            screen.tagged(TestTags.FIRST_LIST_NAME).type("Job");
+            screen.tagged(TestTags.LIST_NAME).type("Piano");
+            provider.addList("Reading");
+            save();
+            waitUntilClosed(scenario);
+        }
+        assertEquals(List.of("Job", "Reading", "Piano"), provider.getLists().stream().map(TimeList::getName).collect(Collectors.toList()));
+    }
+
     @Test
     @Config(sdk = 36, qualifiers = PickerScreens.LOW)
     public void whatIsMissingIsBroughtIntoView() {

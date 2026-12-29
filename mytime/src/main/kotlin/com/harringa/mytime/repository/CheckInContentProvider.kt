@@ -476,15 +476,15 @@ class CheckInContentProvider private constructor(context: Context) {
      *
      * @param nameOfTheFirst what the only list there is so far is called from now on, or null for the name that it has.
      * Both are done, or neither.
-     * @param madeUp what an import calls the first list where it has to make up a name. The user is asked for
-     * [nameOfTheFirst] while there is one list, and an import may have made others since: then it is only for a list of
-     * that name, and not for one that has its name from the file.
+     * @param inPlaceOf the name that the first list had when the user was asked for [nameOfTheFirst], or, if it had none,
+     * what an import calls it. An import may have made other lists since: then [nameOfTheFirst] is only for a list that
+     * is still called this, and not for one that has its name from the file.
      */
     @JvmOverloads
-    fun addList(name: String, nameOfTheFirst: String? = null, madeUp: String? = null): Long? = database.transaction {
+    fun addList(name: String, nameOfTheFirst: String? = null, inPlaceOf: String? = null): Long? = database.transaction {
         val lists = lists()
         val first = lists.first()
-        val newName = nameOfTheFirst?.takeIf { lists.size == 1 || first.name == madeUp }
+        val newName = nameOfTheFirst?.takeIf { lists.size == 1 || first.name == inPlaceOf }
         val nameOfEach = listOf(checkNotNull(newName ?: first.name)) + lists.drop(1).map { checkNotNull(it.name) }
         if (lists.size >= TimeList.MOST || (nameOfEach + name).distinctBy(TimeList::key).size <= lists.size) {
             return@transaction null
