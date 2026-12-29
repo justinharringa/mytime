@@ -39,8 +39,9 @@ class Preferences(context: Context) {
         get() = saved.getLong(OPEN_LIST, TimeList.FIRST)
         set(value) = saved.edit().putLong(OPEN_LIST, value).apply()
 
-    /** That one of [lists], or the first if it is not there. */
-    fun openListOf(lists: List<TimeList>): TimeList = lists.firstOrNull { it.id == openList } ?: lists.first()
+    /** The one of [lists] that is [wanted], or if that is gone, the one that was opened last, or the first. */
+    fun openListOf(lists: List<TimeList>, wanted: Long = openList): TimeList =
+        lists.firstOrNull { it.id == wanted } ?: lists.firstOrNull { it.id == openList } ?: lists.first()
 
     /** Whether the minute buttons and Undo are near the thumb of a left hand. */
     var leftHanded: Boolean

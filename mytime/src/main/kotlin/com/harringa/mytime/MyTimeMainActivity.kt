@@ -62,6 +62,7 @@ private const val TAG = "MyTimeMainActivity"
 private const val RELOAD_DEBOUNCE_MILLIS = 100L
 
 private const val STATE_OPEN_LIST = "openList"
+private const val STATE_LIST_TO_OPEN = "listToOpen"
 
 private const val STATE_CHECK_IN_TIME = "checkInTime"
 private const val STATE_CUSTOM_TIME = "customTime"
@@ -159,7 +160,7 @@ class MyTimeMainActivity : ComponentActivity() {
     // screen of a list may have changed it there, or a second copy of this screen: this one is what this one shows.
     private var openList by mutableLongStateOf(TimeList.FIRST)
 
-    // The one to go to with the next look at the database, or null to stay
+    // The one that the user has just made, to go to once it has been read, or null to stay
     private var listToOpen: Long? = null
 
     // What the screen says of each list, or nothing while there is only one
@@ -252,6 +253,8 @@ class MyTimeMainActivity : ComponentActivity() {
     private val listScreen = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.resultCode == RESULT_OK) {
             changedAt = SystemClock.uptimeMillis()
+            // Before onResume(), which reads it
+            listToOpen = ListActivity.madeOf(result.data)
         }
     }
 
@@ -276,6 +279,7 @@ class MyTimeMainActivity : ComponentActivity() {
         checkInContentProvider = CheckInContentProvider.getInstance(this)
         // The one that this screen showed, also if another one is open since: what was picked was for it
         openList = preferences.openList.let { savedInstanceState?.getLong(STATE_OPEN_LIST, it) ?: it }
+        listToOpen = savedInstanceState?.getLong(STATE_LIST_TO_OPEN)?.takeIf { it != 0L }
         dailyTarget = preferences.targetOf(openList)
 
         setContent {
@@ -317,19 +321,14 @@ class MyTimeMainActivity : ComponentActivity() {
                         // It reads the check-ins as it opens. A tap here until it is there would save
                         // one that it does not have.
                         changedAt = SystemClock.uptimeMillis()
-                        // They are of the list that is open here, also if a copy of this screen beside it has another
-                        preferences.openList = openList
-                        startActivity(Intent(this, TotalsActivity::class.java))
+                        startActivity(screenFor(openList, TotalsActivity::class.java))
                     },
                     onNewList = { listScreen.launch(ListActivity.intent(this)) },
                     onEditList = { listScreen.launch(ListActivity.intent(this, openList)) },
                     onExport = ::export,
                     onImport = ::import,
-                    onSettings = {
-                        preferences.openList = openList
-                        startActivity(Intent(this, SettingsActivity::class.java))
-                    },
-                    onHelp = { startActivity(Intent(this, HelpActivity::class.java)) },
+                    onSettings = { startActivity(screenFor(openList, SettingsActivity::class.java)) },
+                    onHelp = { startActivity(screenFor(openList, HelpActivity::class.java)) },
                     onAbout = { startActivity(Intent(this, AboutActivity::class.java)) },
                     message = shownOutcome,
                     // Its collector below then shows the next in line, or none
@@ -406,6 +405,7 @@ class MyTimeMainActivity : ComponentActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putLong(STATE_OPEN_LIST, openList)
+        listToOpen?.let { outState.putLong(STATE_LIST_TO_OPEN, it) }
         outState.putString(STATE_CHECK_IN_TIME, checkInTime.toSaved())
         outState.putBundle(STATE_CUSTOM_TIME, customTime?.toSaved())
         outState.putBundle(STATE_OTHER_DAY, otherDay?.toSaved())
@@ -422,13 +422,9 @@ class MyTimeMainActivity : ComponentActivity() {
         // The user may be back from the Settings screen
         dailyTarget = preferences.targetOf(openList)
         leftHanded = preferences.leftHanded
-        // Or from the screen of a list, with another one open now. But a sheet stays with the list that it is of: the
-        // user may have opened another in a second copy of this screen, on top of this one.
-        if (daySheet != null) {
-            preferences.openList = openList
-        }
-        listToOpen = preferences.openList
-        updateCheckInList(isBehind = preferences.openList != openList)
+        // Or from the screen of a new list, which is the one to go on with. Not from a second copy of this screen: that
+        // has a list of its own. But the one that is open here may be deleted since, and is not to be saved to.
+        updateCheckInList(isBehind = listToOpen != null || preferences.openList != openList)
         if (pickedInSession != foregroundSessions.current) {
             pickedInSession = foregroundSessions.current
             pick(CheckInTime.NOW)
@@ -517,7 +513,6 @@ class MyTimeMainActivity : ComponentActivity() {
         val itsCheckIns = checkInsOfEach[list]
         if (list != openList && itsCheckIns != null && aPickerCanOpen()) {
             changedAt = SystemClock.uptimeMillis()
-            preferences.openList = list
             listToOpen = null
             // From its top, wherever it was
             showList(list, itsCheckIns.fromItsTop())
@@ -527,6 +522,8 @@ class MyTimeMainActivity : ComponentActivity() {
     private fun showList(list: Long, itsCheckIns: CheckInList) {
         if (list != openList) {
             openList = list
+            // For the next time
+            preferences.openList = list
             pick(CheckInTime.NOW)
             customTime?.let(::close)
             otherDay?.let(::close)
@@ -977,11 +974,11 @@ class MyTimeMainActivity : ComponentActivity() {
                 transferOutcomes.seen(it)
             }
             if (!isFinishing) {
-                // The one that is open stays for as long as it is there, unless the user comes back from where another
-                // was opened. Two copies of this screen can be side by side, each with its own.
+                // The one that is open stays for as long as it is there. Two copies of this screen can be side by side,
+                // each with its own.
                 val wanted = listToOpen.takeIf { daySheet == null } ?: openList
                 listToOpen = null
-                val open = read.map { it.list }.let { all -> all.firstOrNull { it.id == wanted } ?: preferences.openListOf(all) }
+                val open = preferences.openListOf(read.map { it.list }, wanted)
                 val ofEach = read.associate {
                     it.list.id to if (it.list.id == openList) {
                         CheckInList(it.days, keepsItsPlace = keepPlace, showing = showing, list = it.list.id)

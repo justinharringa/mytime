@@ -12,6 +12,7 @@ import static org.junit.Assert.assertTrue;
 import static org.robolectric.Shadows.shadowOf;
 
 import android.app.Application;
+import android.app.Activity;
 import android.content.Intent;
 import android.os.SystemClock;
 import androidx.lifecycle.Lifecycle;
@@ -31,6 +32,7 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Collectors;
 import org.junit.Before;
@@ -364,6 +366,43 @@ public class ListActivityTest {
             waitUntil("the message", () -> shows("The list could not be deleted. It is as it was."));
             assertEquals(2, provider.countIn(guitar));
         }
+    }
+
+    // It cannot be called back, so the user is not asked whether to discard it
+    @Test
+    public void backWaitsForAListThatIsBeingMade() throws Exception {
+        try (ActivityScenario<ListActivity> scenario = launch(null)) {
+            screen.tagged(TestTags.LIST_NAME).type("Guitar");
+            final CountDownLatch busy = Databases.occupyTheDatabaseThread();
+            save();
+            back(scenario);
+            screen.settle();
+            assertNull(screen.latestMessage());
+            scenario.onActivity(activity -> assertFalse(activity.isFinishing()));
+            busy.countDown();
+            waitUntilClosed(scenario);
+        }
+        assertEquals(2, provider.getLists().size());
+    }
+
+    // There can be two copies of the main screen, each with its own list
+    @Test
+    public void totalsSettingsAndHelpAreForTheListTheUserComesFrom() {
+        final long guitar = provider.addList("Guitar", "Work");
+        assertEquals(WORK, preferences.getOpenList());
+        try (ActivityScenario<TotalsActivity> scenario = ActivityScenario.launch(from(guitar, TotalsActivity.class))) {
+            waitUntil("the list", () -> shows("Totals · Guitar"));
+        }
+        try (ActivityScenario<SettingsActivity> scenario = ActivityScenario.launch(from(guitar, SettingsActivity.class))) {
+            waitUntil("the list", () -> screen.tagged(TestTags.SETTING_VALUE).text().startsWith("Guitar"));
+        }
+        try (ActivityScenario<HelpActivity> scenario = ActivityScenario.launch(from(guitar, HelpActivity.class))) {
+            assertTrue(screen.texts().stream().anyMatch(it -> it.text().contains("There is none at the moment")));
+        }
+    }
+
+    private Intent from(long list, Class<? extends Activity> screen) {
+        return new Intent(application, screen).putExtra("openList", list);
     }
 
     // It reads the title of a part of the screen that appears

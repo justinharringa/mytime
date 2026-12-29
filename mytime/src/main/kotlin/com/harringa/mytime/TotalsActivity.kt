@@ -70,7 +70,7 @@ class TotalsActivity : ComponentActivity() {
                             return@collect
                         }
                         // The one that the main screen shows
-                        val open = Preferences(this@TotalsActivity).openListOf(read.map { it.list })
+                        val open = Preferences(this@TotalsActivity).let { it.openListOf(read.map { it.list }, listItIsFor(it)) }
                         list = open.name.takeIf { read.size > 1 }
                         checkIns = CheckInList(read.first { it.list == open }.days, list = open.id)
                         readIn = clock.zone

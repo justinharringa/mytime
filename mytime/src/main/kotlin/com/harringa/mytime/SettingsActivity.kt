@@ -44,7 +44,7 @@ class SettingsActivity : ComponentActivity() {
                 SettingsScreen(
                     dailyTarget = dailyTarget,
                     onDailyTarget = {
-                        preferences.setTarget(list?.id ?: preferences.openList, it)
+                        preferences.setTarget(list?.id ?: listItIsFor(preferences), it)
                         dailyTarget = it
                     },
                     list = if (isOneOfSeveral) list?.name else null,
@@ -64,12 +64,12 @@ class SettingsActivity : ComponentActivity() {
     // The user may be back from the screen of the list, with another name or target, or without the list
     override fun onResume() {
         super.onResume()
-        dailyTarget = preferences.targetOf(preferences.openList)
+        dailyTarget = preferences.targetOf(list?.id ?: listItIsFor(preferences))
         val provider = CheckInContentProvider.getInstance(this)
         lifecycleScope.launch {
             try {
                 val lists = withContext(databaseDispatcher) { provider.getLists() }
-                val open = preferences.openListOf(lists)
+                val open = preferences.openListOf(lists, listItIsFor(preferences))
                 list = open
                 isOneOfSeveral = lists.size > 1
                 dailyTarget = preferences.targetOf(open.id)

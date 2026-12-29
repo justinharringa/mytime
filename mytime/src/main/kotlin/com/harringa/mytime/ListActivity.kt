@@ -9,6 +9,7 @@ import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -43,8 +44,8 @@ class ListActivity : ComponentActivity() {
     }
 
     internal sealed interface Result {
-        /** It is done, and there is nothing left to do here. */
-        data object Done : Result
+        /** It is done, and there is nothing left to do here. The user goes on with the list [toOpen], or where they were. */
+        data class Done(val toOpen: Long? = null) : Result
 
         data class Failed(val problem: ListProblem) : Result
 
@@ -73,6 +74,7 @@ class ListActivity : ComponentActivity() {
         toDelete = savedInstanceState?.getInt(STATE_TO_DELETE, -1)?.takeIf { it >= 0 }
         setContent {
             MyTimeTheme {
+                val isUnderWay by outcome.isUnderWay.collectAsState()
                 lists?.let { lists ->
                     val list = lists.firstOrNull { it.id == id }
                     ListScreen(
@@ -85,6 +87,7 @@ class ListActivity : ComponentActivity() {
                         onSave = { name, target, nameOfTheFirst ->
                             if (list == null) create(name, target, nameOfTheFirst) else change(id, name, target)
                         },
+                        isUnderWay,
                         toDelete,
                         onAskToDelete = { inTheDatabase(ListProblem.NOT_DELETED) { provider -> Result.ToDelete(provider.countIn(id)) } },
                         onKeep = { toDelete = null },
@@ -118,8 +121,8 @@ class ListActivity : ComponentActivity() {
         lifecycleScope.launch {
             outcome.result.collect { result ->
                 when (result) {
-                    Result.Done -> {
-                        setResult(Activity.RESULT_OK)
+                    is Result.Done -> {
+                        setResult(Activity.RESULT_OK, Intent().apply { result.toOpen?.let { putExtra(EXTRA_LIST, it) } })
                         finish()
                     }
                     is Result.Failed -> {
@@ -151,9 +154,8 @@ class ListActivity : ComponentActivity() {
                 Result.Failed(if (isFull) ListProblem.TOO_MANY else ListProblem.NAME_TAKEN)
             } else {
                 preferences.setTarget(new, target)
-                // It is what the user goes on with
                 preferences.openList = new
-                Result.Done
+                Result.Done(toOpen = new)
             }
         }
     }
@@ -163,10 +165,10 @@ class ListActivity : ComponentActivity() {
         inTheDatabase(ListProblem.NOT_SAVED) { provider ->
             if (provider.renameList(list, name)) {
                 preferences.setTarget(list, target)
-                Result.Done
+                Result.Done()
             } else if (provider.getLists().none { it.id == list }) {
                 // Deleted since, from another copy of the main screen
-                Result.Done
+                Result.Done()
             } else {
                 Result.Failed(ListProblem.NAME_TAKEN)
             }
@@ -182,9 +184,9 @@ class ListActivity : ComponentActivity() {
                 val at = lists.indexOfFirst { it.id == list }
                 preferences.openList = lists.filter { it.id != list }[maxOf(0, at - 1)].id
                 preferences.forget(list)
-                Result.Done
+                Result.Done()
             } else if (lists.none { it.id == list }) {
-                Result.Done
+                Result.Done()
             } else if (lists.size == 1) {
                 // The others are gone since, and one there always is
                 Result.Failed(ListProblem.NOT_DELETED)
@@ -198,7 +200,7 @@ class ListActivity : ComponentActivity() {
     // In the scope of the process, as a check-in: it happens in full also if this screen is gone first. One thing at a
     // time: the second tap of a double tap is for nothing.
     private fun inTheDatabase(ifItFails: ListProblem, work: (CheckInContentProvider) -> Result) {
-        if (outcome.result.value == Result.Done || !outcome.isUnderWay.compareAndSet(expect = false, update = true)) {
+        if (outcome.result.value is Result.Done || !outcome.isUnderWay.compareAndSet(expect = false, update = true)) {
             return
         }
         outcome.problem = null
@@ -213,8 +215,8 @@ class ListActivity : ComponentActivity() {
                 Log.e(TAG, "Could not change the lists", e.withoutMessages())
                 Result.Failed(ifItFails)
             }
-            outcome.isUnderWay.value = false
             outcome.result.value = result
+            outcome.isUnderWay.value = false
         }
     }
 
@@ -226,5 +228,8 @@ class ListActivity : ComponentActivity() {
         @JvmOverloads
         fun intent(context: Context, list: Long? = null): Intent =
             Intent(context, ListActivity::class.java).apply { if (list != null) putExtra(EXTRA_LIST, list) }
+
+        /** The list that was made there, from the [result] of the screen, or null if none was. */
+        internal fun madeOf(result: Intent?): Long? = result?.getLongExtra(EXTRA_LIST, NEW).takeIf { it != NEW }
     }
 }

@@ -302,7 +302,6 @@ public class MyTimeMainActivityListsTest {
             sheet.tap("Save");
             waitUntil("the change", () -> of(WORK).size() == 3);
             assertEquals(before, of(guitar));
-            assertEquals(WORK, preferences.getOpenList());
         }
     }
 
@@ -421,9 +420,9 @@ public class MyTimeMainActivityListsTest {
             screen.chooseFromMenu("New list");
             final Intent add = shadowOf(application).getNextStartedActivity();
             scenario.moveToState(Lifecycle.State.STARTED);
-            preferences.setOpenList(provider.addList("Guitar", "Work"));
+            final Intent made = new Intent().putExtra("list", provider.addList("Guitar", "Work"));
             final CountDownLatch reading = Databases.occupyTheDatabaseThread();
-            scenario.onActivity(activity -> shadowOf(activity).receiveResult(add, Activity.RESULT_OK, null));
+            scenario.onActivity(activity -> shadowOf(activity).receiveResult(add, Activity.RESULT_OK, made));
             scenario.moveToState(Lifecycle.State.RESUMED);
             // Not before it is that list that the button saves to
             screen.settle();
@@ -437,14 +436,64 @@ public class MyTimeMainActivityListsTest {
 
     // As the system does with a screen that is not in front, when the phone is turned
     @Test
-    public void whatWasPickedIsNotForTheNewListIfThePhoneIsTurnedMeanwhile() {
+    public void whatWasPickedIsNotForTheNewListIfThePhoneIsTurnedMeanwhile() throws Exception {
         try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
             screen.button("−1 min").click();
             assertEquals("Today, 5:21 PM", screen.checkInWhen());
-            preferences.setOpenList(provider.addList("Guitar", "Work"));
+            screen.chooseFromMenu("New list");
+            final Intent add = shadowOf(application).getNextStartedActivity();
+            final Intent made = new Intent().putExtra("list", provider.addList("Guitar", "Work"));
+            // Turned after the result is there, and before the list is
+            final CountDownLatch reading = Databases.occupyTheDatabaseThread();
+            scenario.onActivity(activity -> shadowOf(activity).receiveResult(add, Activity.RESULT_OK, made));
             scenario.recreate();
+            reading.countDown();
             waitUntil("the new list", () -> screen.isReadyForTheNext());
             assertEquals("Guitar · Today, 5:22 PM", screen.checkInWhen());
+            assertEquals(2, preferences.getOpenList());
+        }
+    }
+
+    // Another one is open in a second copy of this screen, and that is none of its business
+    @Test
+    public void theListAndWhatIsPickedStayThroughARotationAndAVisitToHelp() {
+        final long guitar = provider.addList("Guitar", "Work");
+        try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
+            screen.button("−1 min").click();
+            preferences.setOpenList(guitar);
+            scenario.recreate();
+            waitUntil("the list", () -> screen.isReadyForTheNext());
+            assertEquals("Work · Today, 5:21 PM", screen.checkInWhen());
+
+            for (String title : List.of("Help", "Settings", "Totals")) {
+                letADoubleTapPass();
+                screen.chooseFromMenu(title);
+                assertEquals(WORK, shadowOf(application).getNextStartedActivity().getLongExtra("openList", 0));
+                scenario.moveToState(Lifecycle.State.STARTED);
+                scenario.moveToState(Lifecycle.State.RESUMED);
+                waitUntil("the list", () -> screen.isReadyForTheNext());
+                assertEquals("Work · Today, 5:21 PM", screen.checkInWhen());
+            }
+        }
+    }
+
+    // In a second copy, on top of this one, with the sheet of one of its days open here
+    @Test
+    public void aListThatIsDeletedMeanwhileIsNotTheOpenOneAnyMore() {
+        final long guitar = provider.addList("Guitar", "Work");
+        final long reading = provider.addList("Reading", null);
+        save(reading, 1, "19:00");
+        preferences.setOpenList(reading);
+        try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
+            final DaySheetOnScreen sheet = openTheNewestDay();
+            scenario.moveToState(Lifecycle.State.STARTED);
+            assertTrue(provider.deleteList(reading, 1));
+            preferences.setOpenList(guitar);
+            scenario.moveToState(Lifecycle.State.RESUMED);
+            waitUntil("the list", () -> screen.isReadyForTheNext());
+            assertFalse(sheet.isShowing());
+            assertTrue(tab("Guitar").isSelected());
+            assertEquals(guitar, preferences.getOpenList());
         }
     }
 
@@ -536,10 +585,6 @@ public class MyTimeMainActivityListsTest {
             assertTrue(tab("Work").isSelected());
             assertNotNull(screen.saidOfTheCheckIn());
             assertEquals(2, of(WORK).size());
-
-            letADoubleTapPass();
-            screen.chooseFromMenu("Settings");
-            assertEquals(WORK, preferences.getOpenList());
         }
     }
 

@@ -77,6 +77,7 @@ enum class ListProblem(@param:StringRes val text: Int) {
  * @param problem why what the user has last asked for did not happen, or null
  * @param onChange called when they change a name: the problem may be none any more
  * @param onSave called with the name, the target and the name of the first list, or null if that is not asked for
+ * @param isUnderWay whether that is on its way. It cannot be called back, so the user stays until it is done.
  * @param toDelete how many check-ins would go with it, while the user is asked whether to delete it, or null
  * @param onAskToDelete called when they want to, and [onDelete] once they are sure
  */
@@ -89,6 +90,7 @@ fun ListScreen(
     problem: ListProblem?,
     onChange: () -> Unit,
     onSave: (name: String, target: Duration?, nameOfTheFirst: String?) -> Unit,
+    isUnderWay: Boolean,
     toDelete: Int?,
     onAskToDelete: () -> Unit,
     onKeep: () -> Unit,
@@ -114,8 +116,14 @@ fun ListScreen(
         Duration.ofMinutes(minutes).takeIf { hasATarget } != target
     var asksToDiscard by rememberSaveable { mutableStateOf(false) }
     // Unlike in Settings, nothing is saved before the button is tapped
-    val leave = { if (isChanged) asksToDiscard = true else onUp() }
-    BackHandler(enabled = isChanged) { asksToDiscard = true }
+    val leave = {
+        when {
+            isUnderWay -> {}
+            isChanged -> asksToDiscard = true
+            else -> onUp()
+        }
+    }
+    BackHandler(enabled = isChanged || isUnderWay, leave)
     val nameField = remember { FieldInView() }
     val firstField = remember { FieldInView() }
     val scope = rememberCoroutineScope()
