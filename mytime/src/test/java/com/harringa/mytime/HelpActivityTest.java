@@ -76,7 +76,7 @@ public class HelpActivityTest {
                     R.string.stillCheckedInButton,
                     R.string.missingCheckInText, R.string.addATimeButton, R.string.addABreakButton,
                     R.string.saveButton, R.string.exportTitle,
-                    R.string.importTitle, R.string.settingsTitle, R.string.leftHandedTitle}) {
+                    R.string.importTitle, R.string.totalsTitle, R.string.settingsTitle, R.string.leftHandedTitle}) {
                 final String text = resources.getString(label);
                 assertTrue(text + " in " + help, help.toString().contains(text));
             }

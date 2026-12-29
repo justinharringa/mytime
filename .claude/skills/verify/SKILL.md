@@ -88,7 +88,7 @@ rm -rf mytime/build/pictures
 
 They are in `mytime/build/pictures/`, one for each open window: the screen is `-1`, a dialog or
 a menu over it `-2`, on black. `openTimePicker(screen)`, `openDatePicker(screen)` and `screen.openMenu()`
-open those; Settings, Help and About are activities to launch themselves.
+open those; Totals, Settings, Help and About are activities to launch themselves.
 
 **Open every picture**, so draw no more than you will look at. Take each of these once, not every
 combination:

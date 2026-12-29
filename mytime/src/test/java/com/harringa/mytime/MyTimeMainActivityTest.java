@@ -207,7 +207,7 @@ public class MyTimeMainActivityTest {
     @Test
     public void theMenuIsClosedOnceAnItemIsChosen() {
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
-            assertEquals(5, screen.openMenu().size());
+            assertEquals(6, screen.openMenu().size());
 
             screen.button("About").click();
 
@@ -233,7 +233,7 @@ public class MyTimeMainActivityTest {
     private List<String> menuItemsShown() {
         final List<String> shown = new ArrayList<>();
         for (Node text : screen.texts()) {
-            if (List.of(EXPORT, IMPORT, "Settings", "Help", "About").contains(text.text())) {
+            if (List.of("Totals", EXPORT, IMPORT, "Settings", "Help", "About").contains(text.text())) {
                 shown.add(text.text());
             }
         }

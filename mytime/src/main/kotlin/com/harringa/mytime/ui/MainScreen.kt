@@ -250,8 +250,10 @@ class DayWithOneMore(
  * @param onUndoChanges called when they take those back
  * @param ignoresTaps whether a tap that begins now in the list is dropped: see
  * [ignoringTouchesThatBeginWhile]
- * @param ignoresTouch the same for a touch under the list that began at a time, on the clock of
- * [android.os.SystemClock.uptimeMillis]
+ * @param ignoresTouch the same for a touch under the list, or on the total of this week, that began at a
+ * time, on the clock of [android.os.SystemClock.uptimeMillis]
+ * @param onTotals called when the user asks for all the totals: with the one of this week in the top bar, or
+ * in the menu
  * @param message the outcome of an export or import to tell the user now, or null
  * @param onMessageRead called when the user has dismissed the message about an outcome
  * @param onOpenDay called with a day when the user taps it, or presses Enter on the row that the keys
@@ -286,6 +288,7 @@ fun MainScreen(
     onUndoChanges: (JustChanged) -> Unit,
     ignoresTaps: () -> Boolean,
     ignoresTouch: (wentDownAt: Long) -> Boolean,
+    onTotals: () -> Unit,
     onExport: () -> Unit,
     onImport: () -> Unit,
     onSettings: () -> Unit,
@@ -298,11 +301,15 @@ fun MainScreen(
     daySheetActions: DaySheetActions,
     isSavingChanges: Boolean,
 ) {
+    val weekStart = Totals.weekStart(LocalResources.current.configuration.locales[0])
+    val week = remember(checkIns, now, weekStart) {
+        checkIns?.takeIf { it.days.isNotEmpty() }?.let { Totals(it, now, weekStart).current(Period.WEEK) }
+    }
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(stringResource(R.string.app_name), Modifier.testTag(TestTags.SCREEN_TITLE)) },
-                actions = { MainMenu(onExport, onImport, onSettings, onHelp, onAbout) },
+                title = { TitleAndWeek(week, ignoresTouch, onTotals) },
+                actions = { MainMenu(onTotals, onExport, onImport, onSettings, onHelp, onAbout) },
             )
         },
         bottomBar = {
@@ -372,6 +379,7 @@ fun MainScreen(
 // About stays last.
 @Composable
 private fun MainMenu(
+    onTotals: () -> Unit,
     onExport: () -> Unit,
     onImport: () -> Unit,
     onSettings: () -> Unit,
@@ -389,6 +397,7 @@ private fun MainMenu(
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             // TalkBack reads an item's text: no contentDescription, which would replace it
             for ((title, action) in listOf(
+                R.string.totalsTitle to onTotals,
                 R.string.exportTitle to onExport,
                 R.string.importTitle to onImport,
                 R.string.settingsTitle to onSettings,

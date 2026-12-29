@@ -1,10 +1,8 @@
 package com.harringa.mytime
 
 import android.content.ActivityNotFoundException
-import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
 import android.database.sqlite.SQLiteException
 import android.net.Uri
 import android.os.Bundle
@@ -49,10 +47,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 
 private const val TAG = "MyTimeMainActivity"
 
@@ -84,7 +80,7 @@ private val IMPORT_MIME_TYPES = arrayOf("*/*")
 // One thread at a time for the whole process, so database work runs in order even across
 // activity recreation (e.g. a save started just before rotation finishes before the new activity
 // reloads the list)
-private val databaseDispatcher = Dispatchers.IO.limitedParallelism(1)
+internal val databaseDispatcher = Dispatchers.IO.limitedParallelism(1)
 
 // For saves and undos, and for exports and imports. A save belongs to the process, not to the
 // activity that started it: it still happens if the activity is destroyed first, and a failure
@@ -158,8 +154,8 @@ class MyTimeMainActivity : ComponentActivity() {
     private var messagesWaitFor: Any? = null
 
     // When what is under the user's finger last became something else at their tap, with no dialog
-    // to wait for: a message was dismissed, a check-in was saved or undone, or something about the sheet
-    // of a day has changed
+    // to wait for: a message was dismissed, a check-in was saved or undone, something about the sheet
+    // of a day has changed, or the totals are about to open
     private var changedAt: Long? = null
 
     // When the button last became one for another check-in at a save or an undo
@@ -262,6 +258,12 @@ class MyTimeMainActivity : ComponentActivity() {
                     // for.
                     ignoresTaps = { messagesWaitFor != null || somethingJustChanged() },
                     ignoresTouch = { wentDownAt -> messagesWaitFor != null || somethingJustChanged(wentDownAt) },
+                    onTotals = {
+                        // It reads the check-ins as it opens. A tap here until it is there would save
+                        // one that it does not have.
+                        changedAt = SystemClock.uptimeMillis()
+                        startActivity(Intent(this, TotalsActivity::class.java))
+                    },
                     onExport = ::export,
                     onImport = ::import,
                     onSettings = { startActivity(Intent(this, SettingsActivity::class.java)) },
@@ -284,31 +286,14 @@ class MyTimeMainActivity : ComponentActivity() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 // The button saves the time that it shows, so that has to be right at once
-                val clockIsSet = Channel<Unit>(Channel.CONFLATED)
-                val receiver = object : BroadcastReceiver() {
-                    override fun onReceive(context: Context, intent: Intent) {
-                        clockIsSet.trySend(Unit)
+                clockByTheMinute().collect { clock ->
+                    if (clock.zone != now.zone) {
+                        // Another day may have begun or ended here, and each check-in without a
+                        // zone goes with the phone
+                        phoneHasMoved = true
+                        updateCheckInList(isBehind = true)
                     }
-                }
-                val changes = IntentFilter(Intent.ACTION_TIME_CHANGED).apply { addAction(Intent.ACTION_TIMEZONE_CHANGED) }
-                registerReceiver(receiver, changes)
-                try {
-                    while (true) {
-                        // One look at the clock for both. With a second one, which can be in the
-                        // next minute already, the time would stay a minute behind until the one
-                        // after that.
-                        val clock = ZonedDateTime.now()
-                        if (clock.zone != now.zone) {
-                            // Another day may have begun or ended here, and each check-in without a
-                            // zone goes with the phone
-                            phoneHasMoved = true
-                            updateCheckInList(isBehind = true)
-                        }
-                        now = clock
-                        withTimeoutOrNull(CheckInTime.millisToTheNextMinute(clock)) { clockIsSet.receive() }
-                    }
-                } finally {
-                    unregisterReceiver(receiver)
+                    now = clock
                 }
             }
         }
@@ -363,8 +348,8 @@ class MyTimeMainActivity : ComponentActivity() {
 
     // A check-in is for now whenever the user comes back to the app, so it is one tap. While the
     // app stays in front, what the user picked stays until it is saved, and a picker if it is open: through
-    // a visit to Settings, Help or About, or to the file picker of an export or import, a rotation, and the system
-    // resuming the activity more than once in a row.
+    // a visit to Totals, Settings, Help or About, or to the file picker of an export or import, a rotation,
+    // and the system resuming the activity more than once in a row.
     override fun onResume() {
         super.onResume()
         // The user may be back from the Settings screen

@@ -9,6 +9,7 @@ A simple Android time tracking application built with Kotlin.
 - List view of the days, newest first: **Today**, Mon, Jan 5 and, for one more than half a year ago, Jan 5, 2025, in the phone's language. Each check-in is shown with the one that it pairs up with (8:58 AM – 12:04 PM), on the phone's 12 or 24 hours
 - **When you travel**, each time stays what the clock showed where you were, the days of another time zone have its name above them, and a check-out after a flight counts for the day you checked in. See [The time zone of a check-in](#the-time-zone-of-a-check-in)
 - A day's total in green with a check mark once it reaches your daily target, and in red if the day has ended below it. The target is 8 hours, or what you set in **Settings** (in the menu), to the minute
+- **Totals** by week, month and year, each with the average of its days. This week's is in the top bar, and opens the others. See [Totals](#totals)
 - **Left-handed**, in Settings, puts the minute buttons, Save and Undo closer to the left thumb
 - Material 3 design, light or dark with the system setting, in the wallpaper's colours on Android 12+. See [Theme and colours](#theme-and-colours)
 - **Change a day**: tap it in the list to see its times, and change, delete or add one, or add a break. One **Save** writes all of it, and **Undo** takes all of it back. See [Changing a day](#changing-a-day)
@@ -36,7 +37,7 @@ On a narrow screen or with large text, the five buttons take two rows. On a phon
 
 When the clocks go back, they show an hour twice. A check-in is saved at the moment it is for, so the two are an hour apart and a day's total is the time that passed. A time that you set in that hour is the one of the two that is nearest to now. The sheet of a day says which of the two each is: 01:30 EDT or 01:30 EST.
 
-What you pick stays for as long as you stay in the app, also through a rotation, and a visit to Settings, Help, About or a file picker.
+What you pick stays for as long as you stay in the app, also through a rotation, and a visit to Totals, Settings, Help, About or a file picker.
 
 ## Changing a day
 
@@ -55,6 +56,17 @@ Nothing is saved at that point. The rows show what is new, what a time was befor
 - A time cannot go where the day has one in the same minute. Two check-ins can be saved at the very same time (an old version of the app allowed it): the day then has a row for each, and deleting one leaves the other.
 - A time stays on its day. To move one to another day, delete it, and add it there. For a day that is not in the list, tap **Day** on the main screen, pick it, and set the time.
 - With TalkBack, each time and the button beside it are read as "Out, 5:15 PM, was 5:45 PM" and "Change back to 5:45 PM". With a keyboard or a D-pad, go to the day with the arrow keys and press **Enter**. In the sheet, Tab and the arrow keys go from button to button.
+
+## Totals
+
+The top bar of the main screen has the total of this week. A tap on it, or **Totals** in the menu, opens those of every **Week**, **Month** and **Year** that has a check-in, newest first. Where there is no room for the name of the app beside it, as with large text on a phone, the total is there by itself.
+
+- A total is what its days come to in the list, added up, so the same rules hold for it: a time through midnight counts for the days that it is on, a flight for the day that it began on, and the night the clocks change for the time that passed. Today counts up to now.
+- A day that is **missing a time** has no total and is left out. The total says how many there are, and the one in the top bar has a warning sign then.
+- The average is of the days that have a total and are over. Today is not in it, or it would be low every morning, and days off are not either. There is none per week in a month: a month ends in the middle of a week.
+- A week begins as the phone's region has it: on Sunday in the US, on Monday in most of Europe, or on the day that is picked in Android's own settings (from Android 14).
+
+There is no target for a week or a month.
 
 ## Undo
 
@@ -392,7 +404,7 @@ This eliminates the need for manual parsing of build.gradle files and reduces th
 ## Technical Decisions
 
 ### Current Architecture
-- **Jetpack Compose, not Views**: Material Components for Android, the Material library for Views, went into maintenance mode in 2026, and Material 3 Expressive is developed in Compose. The screens are composable functions in `ui/` (`MainScreen`, `SettingsScreen`, `HelpScreen`, `AboutScreen`; the last three are a `TextScreen`), each with an activity that gives it its state. The activities keep everything else: the database, the file pickers, the exports and imports that outlive a rotation.
+- **Jetpack Compose, not Views**: Material Components for Android, the Material library for Views, went into maintenance mode in 2026, and Material 3 Expressive is developed in Compose. The screens are composable functions in `ui/` (`MainScreen`, `TotalsScreen`, `SettingsScreen`, `HelpScreen`, `AboutScreen`; the last three are a `TextScreen`), each with an activity that gives it its state. The activities keep everything else: the database, the file pickers, the exports and imports that outlive a rotation.
 - **The list** is a `LazyColumn`, which composes the rows that are on the screen. A row is read by TalkBack as one sentence (`Day.spoken`).
 - **Keyboard and D-pad**: Compose scrolls only for Page Up and Page Down, and only while something inside has the focus. So the list takes the focus itself, as one stop for Tab, and `ui/KeyboardScroll.kt` does the rest. In the list the arrow keys go from day to day, as in a `ListView`: the day they are on has a border, Page Up and Page Down go by what is in view, **Enter** there is a tap, which opens the day's sheet. Held down it is still one tap, and does nothing in what that opens. The texts of Help and About are scrolled by the arrow keys and the Page keys: in About once its link has the focus, in Help, which has nothing else to focus, from the arrow in the top bar.
 - **The sheet of a day** (`ui/DaySheetDialog.kt`) is Material's `ModalBottomSheet`. What the user changes is in `DayChanges`, which cannot be changed itself, and belongs to the activity: another one takes its place at each step, and none is in the database before **Save**. `CheckInContentProvider.change()` writes one in one transaction, after a look at whether the rows are still what the sheet showed, and returns the rows as they were, whole, with the columns that this version does not use. `undo()` puts those back in one transaction as well, or nothing if any of them has changed since.
