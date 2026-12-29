@@ -1,6 +1,7 @@
 package com.harringa.mytime.transfer
 
 import android.app.Application
+import com.harringa.mytime.repository.SaveResult
 import java.io.File
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
@@ -86,6 +87,29 @@ class TransferOutcomes private constructor(application: Application) {
     /** How long a transfer may take before the user is told that it is still running. */
     @Volatile
     var slowAfterMillis = 60_000L
+
+    /**
+     * Called when the user has given the list [from] the name [to]. An import can have ended while they were doing that,
+     * and what they are told of it next is for them to find the list by.
+     */
+    fun listIsRenamed(from: String?, to: String?) {
+        if (from == null || to == null || from == to) {
+            return
+        }
+        fun List<String>.renamed() = map { if (it == from) to else it }
+        waiting.update { all ->
+            all.map { unseen ->
+                val outcome = unseen.outcome
+                val lists = (outcome as? TransferOutcome.Imported)?.lists ?: return@map unseen
+                val renamed = SaveResult.Lists(
+                    lists.into.renamed(),
+                    lists.new.renamed(),
+                    if (lists.firstIsNow == from) to else lists.firstIsNow,
+                )
+                Unseen(outcome.copy(lists = renamed), unseen.marks)
+            }
+        }
+    }
 
     /** Called when the user has dismissed the message about [unseen]. */
     fun seen(unseen: Unseen) {

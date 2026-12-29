@@ -19,6 +19,7 @@ import androidx.lifecycle.Lifecycle;
 import androidx.test.core.app.ActivityScenario;
 import androidx.test.core.app.ApplicationProvider;
 import com.harringa.mytime.repository.CheckInContentProvider;
+import com.harringa.mytime.repository.SaveResult;
 import com.harringa.mytime.repository.SavedCheckIn;
 import com.harringa.mytime.repository.TimeList;
 import com.harringa.mytime.testing.Databases;
@@ -26,6 +27,8 @@ import com.harringa.mytime.testing.Message;
 import com.harringa.mytime.testing.ResetCheckInContentProviderRule;
 import com.harringa.mytime.testing.Screen;
 import com.harringa.mytime.testing.TimePickerDialog;
+import com.harringa.mytime.transfer.TransferOutcome;
+import com.harringa.mytime.transfer.TransferOutcomes;
 import com.harringa.mytime.ui.TestTags;
 import java.time.Duration;
 import java.time.LocalDate;
@@ -196,6 +199,34 @@ public class ListActivityTest {
         assertEquals(List.of(new TimeList(guitar, "Practice"), new TimeList(3, "Guitar")), provider.getLists());
     }
 
+    // It is shown once the user is back on the main screen
+    @Test
+    public void whatAnImportHasToSayGoesByTheNewNames() {
+        save(WORK, 9, 17);
+        final TransferOutcomes outcomes = TransferOutcomes.of(application);
+        try (ActivityScenario<ListActivity> scenario = launch(null)) {
+            screen.tagged(TestTags.LIST_NAME).type("Piano");
+            provider.addList("Reading", "My list");
+            outcomes.add(new TransferOutcome.Imported(1, 0, new SaveResult.Lists(List.of("Reading"), List.of("Reading"), "My list")));
+            save();
+            waitUntilClosed(scenario);
+        }
+        assertEquals(List.of(new SaveResult.Lists(List.of("Reading"), List.of("Reading"), "Work")), listsIn(outcomes));
+
+        try (ActivityScenario<ListActivity> scenario = launch(2L)) {
+            screen.tagged(TestTags.LIST_NAME).type("Books");
+            save();
+            waitUntilClosed(scenario);
+        }
+        assertEquals(List.of(new SaveResult.Lists(List.of("Books"), List.of("Books"), "Work")), listsIn(outcomes));
+    }
+
+    private static List<SaveResult.Lists> listsIn(TransferOutcomes outcomes) {
+        return outcomes.getUnseen().getValue().stream()
+                .map(it -> ((TransferOutcome.Imported) it.getOutcome()).getLists())
+                .collect(Collectors.toList());
+    }
+
     // What is wrong is said at the field
     // It kept the name that the user was shown, and not one from the file
     @Test
@@ -207,6 +238,10 @@ public class ListActivityTest {
             screen.tagged(TestTags.FIRST_LIST_NAME).type("Job");
             screen.tagged(TestTags.LIST_NAME).type("Piano");
             provider.addList("Reading");
+            // Also once the phone is turned
+            scenario.recreate();
+            waitUntil("the form", () -> !screen.allTagged(TestTags.SAVE_LIST).isEmpty());
+            letADoubleTapPass();
             save();
             waitUntilClosed(scenario);
         }

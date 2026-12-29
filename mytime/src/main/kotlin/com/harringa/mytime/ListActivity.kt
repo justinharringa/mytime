@@ -42,6 +42,10 @@ class ListActivity : ComponentActivity() {
         val isUnderWay = MutableStateFlow(false)
         val result = MutableStateFlow<Result?>(null)
         var problem by mutableStateOf<ListProblem?>(null)
+
+        // All there were as the screen opened, or null until they have been read. Not read again after a rotation: an
+        // import may have made another since, and what the user has typed for the first list is still to be saved.
+        var lists by mutableStateOf<List<TimeList>?>(null)
     }
 
     internal sealed interface Result {
@@ -58,8 +62,6 @@ class ListActivity : ComponentActivity() {
     private lateinit var provider: CheckInContentProvider
     private lateinit var preferences: Preferences
 
-    // All there are, or null until they have been read
-    private var lists by mutableStateOf<List<TimeList>?>(null)
     private var toDelete by mutableStateOf<Int?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -78,7 +80,7 @@ class ListActivity : ComponentActivity() {
                 val isUnderWay by outcome.isUnderWay.collectAsState()
                 // Also before there is anything to see here, as after a rotation
                 BackHandler(enabled = isUnderWay) {}
-                lists?.let { lists ->
+                outcome.lists?.let { lists ->
                     val list = lists.firstOrNull { it.id == id }
                     ListScreen(
                         list,
@@ -104,7 +106,7 @@ class ListActivity : ComponentActivity() {
         }
         lifecycleScope.launch {
             val read = try {
-                withContext(databaseDispatcher) { provider.getLists() }
+                outcome.lists ?: withContext(databaseDispatcher) { provider.getLists() }
             } catch (e: SQLiteException) {
                 Log.e(TAG, "Could not read the lists", e.withoutMessages())
                 // The main screen says so, and has the same database to read
@@ -119,7 +121,7 @@ class ListActivity : ComponentActivity() {
                 // Deleted since, and there is nothing to change
                 finish()
             } else {
-                lists = read
+                outcome.lists = read
             }
         }
         lifecycleScope.launch {
@@ -151,15 +153,17 @@ class ListActivity : ComponentActivity() {
 
     private fun create(name: String, target: Duration?, nameOfTheFirst: String?) {
         val preferences = preferences
-        val inPlaceOf = lists?.singleOrNull()?.name ?: getString(R.string.nameForTheFirstList)
+        val inPlaceOf = outcome.lists?.singleOrNull()?.name ?: getString(R.string.nameForTheFirstList)
+        val outcomes = TransferOutcomes.of(application)
         inTheDatabase(ListProblem.NOT_SAVED) { provider ->
-            val isFull = provider.getLists().size >= TimeList.MOST
+            val before = provider.getLists()
             val new = provider.addList(name, nameOfTheFirst, inPlaceOf)
             if (new == null) {
-                Result.Failed(if (isFull) ListProblem.TOO_MANY else ListProblem.NAME_TAKEN)
+                Result.Failed(if (before.size >= TimeList.MOST) ListProblem.TOO_MANY else ListProblem.NAME_TAKEN)
             } else {
                 preferences.setTarget(new, target)
                 preferences.openList = new
+                outcomes.listIsRenamed(before.first().name, provider.getLists().first().name)
                 Result.Done(toOpen = new)
             }
         }
@@ -167,9 +171,12 @@ class ListActivity : ComponentActivity() {
 
     private fun change(list: Long, name: String, target: Duration?) {
         val preferences = preferences
+        val outcomes = TransferOutcomes.of(application)
         inTheDatabase(ListProblem.NOT_SAVED) { provider ->
+            val before = provider.getLists().firstOrNull { it.id == list }
             if (provider.renameList(list, name)) {
                 preferences.setTarget(list, target)
+                outcomes.listIsRenamed(before?.name, name)
                 Result.Done()
             } else if (provider.getLists().none { it.id == list }) {
                 // Deleted since, from another copy of the main screen

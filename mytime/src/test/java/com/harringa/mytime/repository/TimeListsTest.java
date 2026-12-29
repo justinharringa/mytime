@@ -188,6 +188,15 @@ public class TimeListsTest {
         importInto(WORK, in("Reading", 9));
         assertNotNull(provider.addList("Piano", "Job", "Work"));
         assertEquals(List.of("Job", "Reading", "Piano"), names());
+        // With one name in the file there is still one list
+        startAnew();
+        importInto(WORK, in("Office", 9));
+        assertNotNull(provider.addList("Guitar", "Work", "My list"));
+        assertEquals(List.of("Office", "Guitar"), names());
+        // Or the list that the user was asked about is gone, and the first is another one
+        assertTrue(provider.deleteList(WORK, 1));
+        assertNotNull(provider.addList("Piano", "Work", "Office"));
+        assertEquals(List.of("Guitar", "Piano"), names());
     }
 
     @Test
