@@ -551,7 +551,9 @@ public class DaySheetTest {
         assertRows("In 06:00 new", "Out 22:00");
         switchDate("06:00");
         assertRefused(Why.IS_SAVED, "06:00", "06:00");
-        assertEquals(DAY.plusDays(1), sheet.getRefused().getFrom().toLocalDate());
+        assertEquals(DAY.plusDays(1), sheet.getRefused().isOf());
+        // Also after a rotation
+        assertEquals(sheet.getRefused(), DaySheet.Companion.fromSaved(sheet.toSaved()).getRefused());
     }
 
     // Seven to seven by day, and the start of this one was forgotten. The next one began at the same time.
@@ -705,6 +707,32 @@ public class DaySheetTest {
         saveFor(DAY, at(DAY, "18:00"), at(DAY, "23:20"), at(next, "00:05"));
         change("00:05", "23:50");
         assertRows("In 18:00", "Out 23:20", "In 23:50 was 00:05");
+    }
+
+    // 2:30 is not there on the Sunday that the clocks go forward, and is on the Monday that the shift ends on
+    @Test
+    public void aTimeThatTheSheetsDateSkipsIsThereOnTheNextOne() {
+        final LocalDate sunday = LocalDate.of(2026, 3, 8);
+        now = at(sunday.plusDays(2), "12:00");
+        sheet = new DaySheet(sunday);
+        save(sunday, "18:00");
+        add("02:30");
+        assertRows("In 18:00", "Out 02:30 next new");
+
+        saved.clear();
+        sheet = new DaySheet(sunday);
+        save(sunday, "18:00", "23:50");
+        change("23:50", "02:20");
+        assertRows("In 18:00", "Out 02:20 next was 23:50");
+
+        saved.clear();
+        saveFor(sunday, at(sunday, "22:00"), at(sunday.plusDays(1), "06:00"));
+        for (String[] pause : new String[][] {{"02:15", "02:45"}, {"23:50", "02:10"}}) {
+            sheet = new DaySheet(sunday);
+            addABreak(pause[0], pause[1]);
+            assertNull(sheet.getRefused());
+            assertEquals(pause[1], shown(sheet.getChanges().getAdded().get(1).getMoment()));
+        }
     }
 
     // They came at five past, and are still at work. It is the shift of the day before all the same.

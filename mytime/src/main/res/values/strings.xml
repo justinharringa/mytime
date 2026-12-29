@@ -144,6 +144,8 @@
     <string name="breakEnds">Break ends, %1$s</string>
     <!-- Why a time that the user has set is not in the sheet. %1$s and %2$s are times. -->
     <string name="alreadySavedNotice">%1$s is already saved.</string>
+    <!-- The same where that is one of another day: 6:00 AM is already saved for Tue, Jan 6. -->
+    <string name="alreadySavedForNotice">%1$s is already saved for %2$s.</string>
     <string name="alreadyThereNotice">%1$s is already there.</string>
     <string name="notCheckedInNotice">No break added: you were not checked in at %1$s.</string>
     <string name="notABreakNotice">No break added: you were not checked in all the time from %1$s to %2$s.</string>

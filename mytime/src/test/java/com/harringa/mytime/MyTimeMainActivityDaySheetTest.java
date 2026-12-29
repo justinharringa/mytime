@@ -318,6 +318,22 @@ public class MyTimeMainActivityDaySheetTest {
         }
     }
 
+    // They tapped the button at the end of a night, and it was a check-in for the next day
+    @Test
+    public void aTimeThatIsSavedForAnotherDaySaysWhichOne() {
+        final LocalDate before = LocalDate.now().minusDays(3);
+        save(before.atTime(22, 0));
+        save(before.plusDays(1).atTime(6, 10));
+        try (ActivityScenario<MyTimeMainActivity> scenario = launch(3)) {
+            final DaySheetOnScreen sheet = open(before);
+            sheet.addATime(6, 10);
+            dateOfTheTime().click();
+            settle();
+            final String notice = "6:10 AM is already saved for " + inShort(before.plusDays(1)) + ".";
+            assertTrue(sheet.status(), sheet.status().startsWith(notice));
+        }
+    }
+
     // "8:00 AM, was 8:00 AM" would say nothing
     @Test
     public void whatATimeWasHasItsDateIfThatWasAnotherOne() {

@@ -23,6 +23,7 @@ private const val PICKS_FOR = "picksFor"
 private const val BREAK_FROM = "breakFrom"
 private const val REFUSED = "refused"
 private const val REFUSED_AT = "refusedAt"
+private const val REFUSED_FOR = "refusedFor"
 private const val ASKS = "asks"
 
 // The days that a time of the sheet can meet, with one on each side of midnight
@@ -68,8 +69,12 @@ data class DaySheet(
 
     enum class What { ANOTHER, TIME_OF, BREAK_START, BREAK_END }
 
-    /** Why a time that the user has set is not there: [from] and [to] are the two of a break, or both that one. */
-    data class Refused(val why: Why, val from: ZonedDateTime, val to: ZonedDateTime = from)
+    /**
+     * Why a time that the user has set is not there: [from] and [to] are the two of a break, or both that one.
+     *
+     * @param isOf the day that has that time already, if that is not the one of the sheet
+     */
+    data class Refused(val why: Why, val from: ZonedDateTime, val to: ZonedDateTime = from, val isOf: LocalDate? = null)
 
     enum class Why {
         /** There is one saved in that minute. */
@@ -190,8 +195,15 @@ data class DaySheet(
      * @param then the list with what they have changed
      * @param id the one that the time is of, or null for another one
      * @param time what they have set, on either date
+     * @param clock that time as they have set it: in the night that the clocks go forward, one of the dates may skip it
      */
-    private inner class NightTime(then: CheckInList, id: Long?, private val time: ZonedDateTime, private val now: ZonedDateTime) {
+    private inner class NightTime(
+        then: CheckInList,
+        id: Long?,
+        private val time: ZonedDateTime,
+        private val now: ZonedDateTime,
+        private val clock: LocalTime = time.toLocalTime(),
+    ) {
 
         private val others = then.ofDay(day).filter { it.id != id }.map { it.moment }
 
@@ -200,9 +212,9 @@ data class DaySheet(
             .map { date -> then.ofDay(date).filter { it.id != id }.map { it.moment } }.filter { it.isNotEmpty() }
 
         /** On the day of the sheet. */
-        private val here: ZonedDateTime = time.onDate(day)
+        private val here: ZonedDateTime = time.onDate(day, clock)
 
-        private val next: ZonedDateTime = time.onDate(day.plusDays(1))
+        private val next: ZonedDateTime = time.onDate(day.plusDays(1), clock)
 
         private val isOnTheNextDate = time.toLocalDate() == day.plusDays(1)
 
@@ -310,7 +322,8 @@ data class DaySheet(
 
         // To the last of the others on the next date, or to the first of them on this one. As far from both, it is the end
         // of a night: that is what a day is missing more often than its start.
-        private fun theCloser(time: ZonedDateTime): ZonedDateTime = time.onDate(if (isCloser(time)) day.plusDays(1) else day)
+        private fun theCloser(time: ZonedDateTime): ZonedDateTime =
+            time.onDate(if (isCloser(time)) day.plusDays(1) else day, if (time == this.time) clock else time.toLocalTime())
 
         // Whether that is the next date, by at least so much. As the clock shows it: seven to seven is as far from both
         // in the night that it changes as well.
@@ -340,7 +353,8 @@ data class DaySheet(
     private fun whyIsThere(moment: ZonedDateTime, checkIns: CheckInList, then: CheckInList, notCounting: Long?): Refused? =
         then.near(moment).firstOrNull { it.id != notCounting && it.moment.isInTheMinuteOf(moment) }?.let {
             val isSaved = checkIns.near(moment).any { saved -> saved.id == it.id && saved.moment.isInTheMinuteOf(moment) }
-            Refused(if (isSaved) Why.IS_SAVED else Why.IS_THERE, moment)
+            val itsDay = then.dates.firstOrNull { date -> then.ofDay(date).any { other -> other.id == it.id } }
+            Refused(if (isSaved) Why.IS_SAVED else Why.IS_THERE, moment, isOf = itsDay.takeIf { it != day })
         }
 
     /** With the time picker for another time, which is one in [zone], or null for the phone's. */
@@ -392,7 +406,7 @@ data class DaySheet(
             whyIsThere(moment, checkIns, then, notCounting)
         return when (picking.what) {
             What.ANOTHER -> {
-                val moment = NightTime(then, id = null, another(), now).added()
+                val moment = NightTime(then, id = null, another(), now, picking.picker.time).added()
                 isThere(moment)?.let(::refusedAs) ?: changes.adding(moment).let { with(it, it.added.last().id) }
             }
             What.TIME_OF -> {
@@ -406,10 +420,10 @@ data class DaySheet(
                 val isNew = changes.added.any { it.id == picking.id }
                 val moment = when {
                     time == shown || changes.staysOnTheDate(picking.id) -> time
-                    isNew -> NightTime(then, picking.id, time, now).added()
+                    isNew -> NightTime(then, picking.id, time, now, picking.picker.time).added()
                     time.toLocalTime() == saved.moment.toLocalTime().truncatedTo(ChronoUnit.MINUTES) ->
                         saved.moment.truncatedTo(ChronoUnit.MINUTES)
-                    else -> NightTime(then, picking.id, time, now).insteadOf(saved.moment)
+                    else -> NightTime(then, picking.id, time, now, picking.picker.time).insteadOf(saved.moment)
                 }
                 when {
                     moment.isInTheMinuteOf(shown) -> closed
@@ -423,7 +437,7 @@ data class DaySheet(
                     isThere(from) ?: Refused(Why.NOT_CHECKED_IN, from).takeUnless { then.isCheckedInAt(from, day) }
                 // Where the clock shows it twice, the user may have been checked in at only one of the two. And in a shift
                 // through midnight, on only one of the two dates.
-                val both = listOfNotNull(set, set.onDate(day.plusDays(1)).takeIf { then.goesOnTo(it, now) })
+                val both = listOfNotNull(set, set.onDate(day.plusDays(1), picking.picker.time).takeIf { then.goesOnTo(it, now) })
                     // The night before can have been at work at that time as well, and has a sheet of its own
                     .sortedBy { then.isOfAnotherDay(it, day) }
                 val all = both.flatMap { listOf(it, it.withEarlierOffsetAtOverlap(), it.withLaterOffsetAtOverlap()) }
@@ -450,7 +464,7 @@ data class DaySheet(
                 val to = if (sameDate.isAfter(from)) {
                     sameDate
                 } else {
-                    sameDate.onDate(from.toLocalDate().plusDays(1)).takeIf { it.toLocalDate() == day.plusDays(1) && then.goesOnTo(it, now) } ?: sameDate
+                    sameDate.onDate(from.toLocalDate().plusDays(1), picking.picker.time).takeIf { it.toLocalDate() == day.plusDays(1) && then.goesOnTo(it, now) } ?: sameDate
                 }
                 when {
                     !to.isAfter(from) -> refusedAs(Refused(Why.ENDS_TOO_EARLY, from))
@@ -496,6 +510,7 @@ data class DaySheet(
         refused?.let {
             putString(REFUSED, it.why.name)
             putStringArray(REFUSED_AT, arrayOf(it.from.toSaved(), it.to.toSaved()))
+            putString(REFUSED_FOR, it.isOf?.toString())
         }
     }
 
@@ -515,7 +530,7 @@ data class DaySheet(
             },
             refused = saved.getString(REFUSED)?.let { why ->
                 val (from, to) = checkNotNull(saved.getStringArray(REFUSED_AT)).map(::momentFromSaved)
-                Refused(Why.valueOf(why), from, to)
+                Refused(Why.valueOf(why), from, to, saved.getString(REFUSED_FOR)?.let(LocalDate::parse))
             },
             asksToDiscard = saved.getBoolean(ASKS),
         )
@@ -523,7 +538,7 @@ data class DaySheet(
         private fun CheckInList.near(moment: ZonedDateTime): List<ListedCheckIn> = near(moment.toLocalDate())
 
         // The same one where it has that date. The clock may skip the time there, or show it twice.
-        private fun ZonedDateTime.onDate(date: LocalDate): ZonedDateTime =
-            if (toLocalDate() == date) this else date.atTime(toLocalTime()).atZone(zone)
+        private fun ZonedDateTime.onDate(date: LocalDate, clock: LocalTime = toLocalTime()): ZonedDateTime =
+            if (toLocalDate() == date) this else date.atTime(clock).atZone(zone)
     }
 }

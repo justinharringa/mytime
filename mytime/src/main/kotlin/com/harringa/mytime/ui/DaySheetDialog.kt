@@ -1008,7 +1008,7 @@ private fun SheetStatus(
     val wouldBe = remember(sheet.day, sheet.changes, now, checkIns, then) {
         if (sheet.changes.isEmpty()) null else NextCheckIn.ofChanges(sheet.day, sheet.changes, now, checkIns, then)
     }
-    val refused = sheet.refused?.text(write)
+    val refused = sheet.refused?.text(today, write)
     val texts = listOfNotNull(refused, wouldBe?.text(today) { it.inShort().inOnePiece() })
     val spoken = listOfNotNull(refused, wouldBe?.text(today) { it.inWords(resources) })
     val saved = justChanged?.text(today)
@@ -1056,8 +1056,10 @@ private fun SheetStatus(
 }
 
 @Composable
-private fun DaySheet.Refused.text(write: (ZonedDateTime) -> String): String = when (why) {
-    DaySheet.Why.IS_SAVED -> stringResource(R.string.alreadySavedNotice, write(from))
+private fun DaySheet.Refused.text(today: LocalDate, write: (ZonedDateTime) -> String): String = when (why) {
+    DaySheet.Why.IS_SAVED ->
+        if (isOf == null) stringResource(R.string.alreadySavedNotice, write(from))
+        else stringResource(R.string.alreadySavedForNotice, write(from), isOf.shortDate(LocalResources.current, today))
     DaySheet.Why.IS_THERE -> stringResource(R.string.alreadyThereNotice, write(from))
     DaySheet.Why.NOT_CHECKED_IN -> stringResource(R.string.notCheckedInNotice, write(from))
     DaySheet.Why.NOT_A_BREAK -> stringResource(R.string.notABreakNotice, write(from), write(to))
