@@ -274,6 +274,49 @@ public class TimeListsTest {
         assertEquals(hours(7, 8), times(WORK));
     }
 
+    // The screen does not say that it has a name, so the message does, and an empty one does not stay beside the others
+    @Test
+    public void theOnlyListThatIsLeftGoesOnUnderItsName() {
+        startAnew();
+        final long left = provider.addList("Guitar", "Work");
+        assertTrue(provider.deleteList(WORK, 0));
+        save(left, 7, 0);
+        final SaveResult result = importInto(left, in("Office", 9), in("Piano", 18));
+        assertEquals("Guitar", ((SaveResult.Saved) result).getLists().getFirstIsNow());
+        assertEquals(List.of("Guitar", "Office", "Piano"), names());
+    }
+
+    @Test
+    public void anEmptyListThatIsLeftTakesTheNameOfTheFirstInTheFile() {
+        startAnew();
+        final long left = provider.addList("Guitar", "Work");
+        assertTrue(provider.deleteList(WORK, 0));
+        final SaveResult result = importInto(left, in("Office", 9), in("Piano", 18));
+        assertNull(((SaveResult.Saved) result).getLists().getFirstIsNow());
+        assertEquals(List.of("Office", "Piano"), names());
+        assertEquals(hours(9), times(left));
+    }
+
+    // Not if that is in the file as well
+    @Test
+    public void anEmptyListThatIsLeftGetsItsOwnCheckInsBack() {
+        startAnew();
+        final long left = provider.addList("Guitar", "Work");
+        assertTrue(provider.deleteList(WORK, 0));
+        importInto(left, in("Office", 9), in("Guitar", 18));
+        assertEquals(List.of("Guitar", "Office"), names());
+        assertEquals(hours(18), times(left));
+    }
+
+    // None that the user would have had
+    @Test
+    public void anEmptyListIsNotSaidToHaveHadCheckIns() {
+        startAnew();
+        final SaveResult result = importInto(WORK, in(null, 9), in("Piano", 18));
+        assertNull(((SaveResult.Saved) result).getLists().getFirstIsNow());
+        assertEquals(List.of("My list", "Piano"), names());
+    }
+
     @Test
     public void aFileWithoutListsLeavesTheOneListWithoutAName() {
         startAnew();
@@ -283,6 +326,20 @@ public class TimeListsTest {
     }
 
     // ---- Names ----
+
+    // What is put into a name ends where there is no more room, and what was there stays
+    @Test
+    public void thereIsRoomForFortyCharacters() {
+        final String full = "a".repeat(20) + "b".repeat(20);
+        assertEquals(full, TimeList.Companion.withRoom(full, full.substring(0, 20) + "x" + full.substring(20)));
+        assertEquals("c".repeat(40), TimeList.Companion.withRoom(full, "c".repeat(50)));
+        assertEquals("Client and, the garden in the north 1234",
+                TimeList.Companion.withRoom("Client, the garden in the north 1234", "Client and Sons, the garden in the north 1234"));
+        assertEquals("d".repeat(40), TimeList.Companion.withRoom("d".repeat(39), "d".repeat(45)));
+        // Not half of one that takes two
+        assertEquals("e".repeat(39), TimeList.Companion.withRoom("e".repeat(39), "e".repeat(39) + "\ud83c\udfb8"));
+        assertEquals("short", TimeList.Companion.withRoom("", "short"));
+    }
 
     @Test
     public void aNameIsWhatCanBeSeenOfIt() {

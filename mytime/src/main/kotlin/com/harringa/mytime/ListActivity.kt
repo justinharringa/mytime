@@ -39,6 +39,7 @@ class ListActivity : ComponentActivity() {
     internal class Outcome : ViewModel() {
         val isUnderWay = MutableStateFlow(false)
         val result = MutableStateFlow<Result?>(null)
+        var problem by mutableStateOf<ListProblem?>(null)
     }
 
     internal sealed interface Result {
@@ -57,7 +58,6 @@ class ListActivity : ComponentActivity() {
 
     // All there are, or null until they have been read
     private var lists by mutableStateOf<List<TimeList>?>(null)
-    private var problem by mutableStateOf<ListProblem?>(null)
     private var toDelete by mutableStateOf<Int?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -80,7 +80,8 @@ class ListActivity : ComponentActivity() {
                         target = if (list == null) null else preferences.targetOf(id),
                         first = if (list == null) lists.singleOrNull() else null,
                         canBeDeleted = list != null && lists.size > 1,
-                        problem,
+                        outcome.problem,
+                        onChange = { outcome.problem = null },
                         onSave = { name, target, nameOfTheFirst ->
                             if (list == null) create(name, target, nameOfTheFirst) else change(id, name, target)
                         },
@@ -123,7 +124,7 @@ class ListActivity : ComponentActivity() {
                     }
                     is Result.Failed -> {
                         toDelete = null
-                        problem = result.problem
+                        outcome.problem = result.problem
                         outcome.result.value = null
                     }
                     is Result.ToDelete -> {
@@ -192,7 +193,7 @@ class ListActivity : ComponentActivity() {
         if (outcome.result.value == Result.Done || !outcome.isUnderWay.compareAndSet(expect = false, update = true)) {
             return
         }
-        problem = null
+        outcome.problem = null
         // Locals, so the work does not hold on to the activity
         val outcome = outcome
         val provider = provider

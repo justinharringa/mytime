@@ -32,6 +32,8 @@ import com.harringa.mytime.testing.ResetCheckInContentProviderRule;
 import com.harringa.mytime.testing.Screen;
 import com.harringa.mytime.testing.TimePickerDialog;
 import com.harringa.mytime.testing.TimeZoneRule;
+import com.harringa.mytime.transfer.TransferOutcome;
+import com.harringa.mytime.transfer.TransferOutcomes;
 import com.harringa.mytime.ui.TestTags;
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
@@ -300,6 +302,29 @@ public class MyTimeMainActivityListsTest {
             waitUntil("the change", () -> of(WORK).size() == 3);
             assertEquals(before, of(guitar));
             assertEquals(WORK, preferences.getOpenList());
+        }
+    }
+
+    // The one behind reads the check-ins again as well when something is saved
+    @Test
+    public void norIsItLostWhenTheOtherCopySaves() {
+        final long guitar = provider.addList("Guitar", "Work");
+        save(WORK, 1, "09:00", "12:00");
+        save(guitar, 1, "19:00");
+        try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
+            final DaySheetOnScreen sheet = openTheNewestDay();
+            sheet.addATime(13, 0);
+            scenario.moveToState(Lifecycle.State.CREATED);
+            preferences.setOpenList(guitar);
+            // As the other copy does it
+            TransferOutcomes.of(application).add(new TransferOutcome.Imported(1, 0));
+            waitUntil("nothing", () -> true);
+            waitUntil("nothing", () -> true);
+            scenario.moveToState(Lifecycle.State.RESUMED);
+            screen.settle();
+            assertTrue(sheet.isShowing());
+            assertTrue(tab("Work").isSelected());
+            assertEquals(3, sheet.times().size());
         }
     }
 

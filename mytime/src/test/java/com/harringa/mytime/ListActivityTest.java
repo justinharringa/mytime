@@ -14,6 +14,7 @@ import static org.robolectric.Shadows.shadowOf;
 import android.app.Application;
 import android.content.Intent;
 import android.os.SystemClock;
+import androidx.lifecycle.Lifecycle;
 import androidx.test.core.app.ActivityScenario;
 import androidx.test.core.app.ApplicationProvider;
 import com.harringa.mytime.repository.CheckInContentProvider;
@@ -137,6 +138,11 @@ public class ListActivityTest {
             waitUntil("the message", () -> shows("Another list has this name"));
             scenario.onActivity(activity -> assertFalse(activity.isFinishing()));
             assertEquals(2, provider.getLists().size());
+            // It is there for as long as it is so
+            scenario.recreate();
+            waitUntil("the message", () -> shows("Another list has this name"));
+            screen.tagged(TestTags.LIST_NAME).type("Garden");
+            assertFalse(shows("Another list has this name"));
         }
     }
 
@@ -161,7 +167,9 @@ public class ListActivityTest {
         try (ActivityScenario<ListActivity> scenario = launch(null)) {
             screen.tagged(TestTags.LIST_NAME).type("Reading");
             screen.tagged(TestTags.SAVE_LIST).scrollIntoView();
-            screen.tagged(TestTags.SAVE_LIST).clickTwice();
+            // Neither is one that the screen drops because it has just opened
+            final Runnable tap = screen.tagged(TestTags.SAVE_LIST).whenClicked();
+            screen.atOnce(tap, tap);
             waitUntilClosed(scenario);
         }
         assertEquals(3, provider.getLists().size());
@@ -375,9 +383,11 @@ public class ListActivityTest {
     @Test
     public void settingsDoesNotSpeakOfListsOnceThereIsOne() {
         final long guitar = provider.addList("Guitar", "Work");
-        assertTrue(provider.deleteList(guitar, 0));
         try (ActivityScenario<SettingsActivity> scenario = ActivityScenario.launch(SettingsActivity.class)) {
-            waitUntil("nothing", () -> true);
+            waitUntil("the list", () -> screen.tagged(TestTags.SETTING_VALUE).text().equals("Work: 8 hours"));
+            assertTrue(provider.deleteList(guitar, 0));
+            scenario.moveToState(Lifecycle.State.STARTED);
+            scenario.moveToState(Lifecycle.State.RESUMED);
             waitUntil("the target", () -> screen.tagged(TestTags.SETTING_VALUE).text().equals("8 hours"));
             assertFalse(shows("Each list has its own, or none."));
             letADoubleTapPass();

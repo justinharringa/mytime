@@ -260,7 +260,7 @@ class MyTimeMainActivity : ComponentActivity() {
 
         checkInContentProvider = CheckInContentProvider.getInstance(this)
         // The one that this screen showed, also if another one is open since: what was picked was for it
-        openList = savedInstanceState?.getLong(STATE_OPEN_LIST) ?: preferences.openList
+        openList = preferences.openList.let { savedInstanceState?.getLong(STATE_OPEN_LIST, it) ?: it }
         dailyTarget = preferences.targetOf(openList)
 
         setContent {
@@ -950,7 +950,9 @@ class MyTimeMainActivity : ComponentActivity() {
                 transferOutcomes.seen(it)
             }
             if (!isFinishing) {
-                val open = preferences.openListOf(read.map { it.list })
+                // An open sheet keeps its list for as long as that is there: see onResume()
+                val open = read.map { it.list }.firstOrNull { daySheet != null && it.id == openList }
+                    ?: preferences.openListOf(read.map { it.list })
                 val ofEach = read.associate {
                     it.list.id to if (it.list.id == openList) {
                         CheckInList(it.days, keepsItsPlace = keepPlace, showing = showing, list = it.list.id)

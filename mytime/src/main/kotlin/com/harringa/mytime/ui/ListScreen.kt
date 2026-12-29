@@ -76,6 +76,7 @@ enum class ListProblem(@param:StringRes val text: Int) {
  * able to tell them apart. It can have one from before the others were deleted, which nothing has said since.
  * @param canBeDeleted not the only one
  * @param problem why what the user has last asked for did not happen, or null
+ * @param onChange called when they change a name: the problem may be none any more
  * @param onSave called with the name, the target and the name of the first list, or null if that is not asked for
  * @param toDelete how many check-ins would go with it, while the user is asked whether to delete it, or null
  * @param onAskToDelete called when they want to, and [onDelete] once they are sure
@@ -87,6 +88,7 @@ fun ListScreen(
     first: TimeList?,
     canBeDeleted: Boolean,
     problem: ListProblem?,
+    onChange: () -> Unit,
     onSave: (name: String, target: Duration?, nameOfTheFirst: String?) -> Unit,
     toDelete: Int?,
     onAskToDelete: () -> Unit,
@@ -132,7 +134,10 @@ fun ListScreen(
             NameField(
                 R.string.listName,
                 name,
-                onName = { name = it },
+                onName = {
+                    name = it
+                    onChange()
+                },
                 error = when {
                     isAsked && saved == null -> R.string.listNameMissing
                     isAsked && areTheSame -> R.string.listNameTaken
@@ -173,7 +178,10 @@ fun ListScreen(
                 NameField(
                     R.string.listName,
                     nameOfTheFirst,
-                    onName = { nameOfTheFirst = it },
+                    onName = {
+                        nameOfTheFirst = it
+                        onChange()
+                    },
                     error = if (isAsked && savedFirst == null) R.string.listNameMissing else null,
                     side.then(firstField.modifier).testTag(TestTags.FIRST_LIST_NAME),
                 )
@@ -273,11 +281,7 @@ private class FieldInView {
 private fun NameField(@StringRes label: Int, name: String, onName: (String) -> Unit, @StringRes error: Int?, modifier: Modifier) {
     OutlinedTextField(
         name,
-        // What is typed in the middle of a name that is as long as it can be does not push out its end
-        onValueChange = { typed ->
-            val cut = TimeList.cut(typed)
-            if (cut == typed || typed.startsWith(name) || cut.length > name.length) onName(cut)
-        },
+        onValueChange = { onName(TimeList.withRoom(name, it)) },
         modifier.fillMaxWidth(),
         label = { Text(stringResource(label)) },
         supportingText = error?.let { { Text(stringResource(it)) } },

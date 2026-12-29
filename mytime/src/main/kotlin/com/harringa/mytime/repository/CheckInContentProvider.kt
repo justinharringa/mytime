@@ -111,9 +111,9 @@ class CheckInContentProvider private constructor(context: Context) {
      * ever adds: no saved check-in is changed or removed.
      *
      * Each goes into the list whose name it has, which is made if there is none. One without a name goes into
-     * [openList]. If the user has only had one list so far, that has no name, and gets one when a second is made:
-     * the first that the file has if it is empty, as on a new phone, and otherwise [nameForTheFirst], for nothing of
-     * what is saved to be mixed with another list.
+     * [openList]. If there is only one list so far, the user sees no name of it, and it gets one when a second is made:
+     * the first that the file has if it is empty, as on a new phone. Otherwise it is the one that it had when there were
+     * others, or [nameForTheFirst], for nothing of what is saved to be mixed with another list.
      *
      * A duplicate is a check-in in a minute that had one saved in its list before this call, and has it
      * still: the minute of a check-in that was deleted since is free again. The
@@ -149,18 +149,20 @@ class CheckInContentProvider private constructor(context: Context) {
             val names = checkIns.mapNotNull { it.list }.distinctBy(TimeList::key)
             val newNames = names.filter { name -> lists.none { it.name != null && TimeList.isSameName(it.name, name) } }
             // Nothing is written before it is known that all of it can be
-            val unnamed = lists.singleOrNull()?.takeIf { it.name == null && newNames.isNotEmpty() }
-            val isToTakeAName = unnamed != null && saved.isEmpty() && checkIns.all { it.list != null }
-            val nameOfTheUnnamed = when {
-                unnamed == null -> null
+            val only = lists.singleOrNull()?.takeIf { newNames.isNotEmpty() }
+            val isToTakeAName = only != null && saved.isEmpty() && checkIns.all { it.list != null } &&
+                // Not if it is one of those in the file
+                names.size == newNames.size
+            val nameOfTheOnly = when {
+                only == null -> null
                 isToTakeAName -> newNames.first()
-                else -> freeName(nameForTheFirst, names)
+                else -> only.name ?: freeName(nameForTheFirst, names)
             }
             val toMake = if (isToTakeAName) newNames.drop(1) else newNames
             val savedBefore = saved.groupBy({ it.list }, { it.moment.toEpochMilli() }).mapValues { (_, millis) -> TreeSet(millis) }
             val ids = lists.filter { it.name != null }.associateTo(HashMap()) { TimeList.key(it.name!!) to it.id }
             if (isToTakeAName) {
-                ids[TimeList.key(newNames.first())] = unnamed.id
+                ids[TimeList.key(newNames.first())] = only.id
             }
             fun listOf(checkIn: CheckIn): Long? = if (checkIn.list == null) openList else ids[TimeList.key(checkIn.list)]
             val toSave = checkIns.filterNot { savedBefore[listOf(it)]?.hasOneInTheMinuteOf(it.moment.toEpochMilli()) == true }
@@ -184,8 +186,8 @@ class CheckInContentProvider private constructor(context: Context) {
                     return@transaction SaveResult.TooManyOnOneDay(fullDay)
                 }
             }
-            if (unnamed != null) {
-                rename(unnamed.id, checkNotNull(nameOfTheUnnamed))
+            if (only != null) {
+                rename(only.id, checkNotNull(nameOfTheOnly))
             }
             toMake.forEach { ids[TimeList.key(it)] = insertList(it) }
             toSave.forEach { insert(it, checkNotNull(listOf(it))) }
@@ -201,7 +203,7 @@ class CheckInContentProvider private constructor(context: Context) {
                     SaveResult.Lists(
                         into = into.map { id -> checkNotNull(listsNow.first { it.id == id }.name) },
                         new = newNames,
-                        firstIsNow = nameOfTheUnnamed.takeUnless { isToTakeAName },
+                        firstIsNow = nameOfTheOnly.takeIf { saved.isNotEmpty() },
                     )
                 },
             )
@@ -636,7 +638,7 @@ sealed interface SaveResult {
     /**
      * @param into the names of the lists that the check-ins are in, also those of duplicates
      * @param new which of them the user has had none of before
-     * @param firstIsNow what the list that had no name is called now, if it has got one that is not from the check-ins
+     * @param firstIsNow what the list is called that has the check-ins from before, if it was the only one until now
      */
     data class Lists @JvmOverloads constructor(val into: List<String>, val new: List<String>, val firstIsNow: String? = null)
 

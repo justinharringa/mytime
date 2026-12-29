@@ -166,6 +166,10 @@ object CheckInCsv {
     @Throws(IOException::class)
     fun write(checkIns: List<CheckIn>, zone: ZoneId, output: OutputStream) {
         val writer = output.bufferedWriter(Charsets.UTF_8)
+        // Without it, Excel takes the file for one in the encoding of the computer, and shows and saves other letters
+        if (checkIns.any { checkIn -> checkIn.list.orEmpty().any { it.code > 127 } }) {
+            writer.append(BYTE_ORDER_MARK)
+        }
         writer.append(HEADER).append(LINE_END)
         for (checkIn in checkIns) {
             writer.append(format(checkIn, zone)).append(LINE_END)
@@ -259,7 +263,9 @@ object CheckInCsv {
                     CsvProblem.NotACheckIn(line.number, text, withZone = format == Format.V2, withDay = !values?.getOrNull(2).isNullOrEmpty())
                 }
             if (checkIn.list == null && !values.getOrNull(3).isNullOrEmpty()) {
-                return CsvProblem.NotAListName(line.number)
+                // In the middle of a letter that takes several bytes
+                val isHalfAName = line.isCut && values.getOrNull(3)?.last() == TimeList.DAMAGED
+                return if (isHalfAName) CsvProblem.CutShort(lineBefore) else CsvProblem.NotAListName(line.number)
             }
             if (checkIns.size == MAX_CHECK_INS) {
                 return CsvProblem.TooManyCheckIns
