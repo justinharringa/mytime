@@ -118,7 +118,9 @@ private fun ScrollingTabs(lists: List<ListTab>, widths: List<Dp>, room: Dp, toda
     val margin = minOf(with(density) { NextToIt.toPx() }, (inView - (place.endInclusive - place.start)) / 2).coerceAtLeast(0f)
     val most = (place.start - margin).toInt().coerceAtLeast(0)
     // Of one that has no room, its start
-    val least = (place.endInclusive + margin - inView).toInt().coerceIn(0, most)
+    // Not further than the row goes, where each tab may be laid out up to a pixel wider
+    val end = places.last().endInclusive + lists.size
+    val least = (minOf(place.endInclusive + margin, end) - inView).toInt().coerceIn(0, most)
     val scroll = remember { ScrollState(least) }
     // Those that the user is checked in to, and cannot see that they are
     val outOfSight by remember(lists, places, inView) {

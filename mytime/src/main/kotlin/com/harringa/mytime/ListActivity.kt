@@ -151,9 +151,10 @@ class ListActivity : ComponentActivity() {
 
     private fun create(name: String, target: Duration?, nameOfTheFirst: String?) {
         val preferences = preferences
+        val madeUp = getString(R.string.nameForTheFirstList)
         inTheDatabase(ListProblem.NOT_SAVED) { provider ->
             val isFull = provider.getLists().size >= TimeList.MOST
-            val new = provider.addList(name, nameOfTheFirst)
+            val new = provider.addList(name, nameOfTheFirst, madeUp)
             if (new == null) {
                 Result.Failed(if (isFull) ListProblem.TOO_MANY else ListProblem.NAME_TAKEN)
             } else {

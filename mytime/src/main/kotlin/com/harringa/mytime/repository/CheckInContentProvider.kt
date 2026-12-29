@@ -474,17 +474,22 @@ class CheckInContentProvider private constructor(context: Context) {
      * Makes a list with this [name], and returns its number. Or returns null, and changes nothing, if two would have one
      * name then, or there are [TimeList.MOST].
      *
-     * @param nameOfTheFirst what the first list is called from now on, or null for the name that it has. The user is asked
-     * while it is the only one, and an import may have made others since. Both are done, or neither.
+     * @param nameOfTheFirst what the only list there is so far is called from now on, or null for the name that it has.
+     * Both are done, or neither.
+     * @param madeUp what an import calls the first list where it has to make up a name. The user is asked for
+     * [nameOfTheFirst] while there is one list, and an import may have made others since: then it is only for a list of
+     * that name, and not for one that has its name from the file.
      */
     @JvmOverloads
-    fun addList(name: String, nameOfTheFirst: String? = null): Long? = database.transaction {
+    fun addList(name: String, nameOfTheFirst: String? = null, madeUp: String? = null): Long? = database.transaction {
         val lists = lists()
-        val nameOfEach = listOf(checkNotNull(nameOfTheFirst ?: lists.first().name)) + lists.drop(1).map { checkNotNull(it.name) }
+        val first = lists.first()
+        val newName = nameOfTheFirst?.takeIf { lists.size == 1 || first.name == madeUp }
+        val nameOfEach = listOf(checkNotNull(newName ?: first.name)) + lists.drop(1).map { checkNotNull(it.name) }
         if (lists.size >= TimeList.MOST || (nameOfEach + name).distinctBy(TimeList::key).size <= lists.size) {
             return@transaction null
         }
-        rename(lists.first().id, nameOfEach.first())
+        rename(first.id, nameOfEach.first())
         insertList(name)
     }
 

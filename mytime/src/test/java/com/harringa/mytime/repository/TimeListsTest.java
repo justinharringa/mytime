@@ -172,9 +172,14 @@ public class TimeListsTest {
         save(WORK, 9, 0);
         importInto(WORK, in("Reading", 9));
         assertEquals("My list", provider.getLists().get(0).getName());
-        assertNull(provider.addList("Guitar", "reading"));
-        assertNotNull(provider.addList("Guitar", "Work"));
-        assertEquals(List.of("Work", "Reading", "Guitar"), provider.getLists().stream().map(TimeList::getName).collect(Collectors.toList()));
+        assertNull(provider.addList("Guitar", "reading", "My list"));
+        assertNotNull(provider.addList("Guitar", "Work", "My list"));
+        assertEquals(List.of("Work", "Reading", "Guitar"), names());
+        // Or it has named the first one as the file does: that stays
+        startAnew();
+        importInto(WORK, in("Office", 9), in("Piano", 9));
+        assertNotNull(provider.addList("Guitar", "Work", "My list"));
+        assertEquals(List.of("Office", "Piano", "Guitar"), names());
     }
 
     @Test
