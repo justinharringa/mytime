@@ -13,6 +13,7 @@ import android.net.Uri;
 
 import androidx.test.core.app.ApplicationProvider;
 
+import com.harringa.mytime.repository.TimeList;
 import com.harringa.mytime.repository.CheckIn;
 import com.harringa.mytime.repository.CheckInContentProvider;
 import com.harringa.mytime.repository.DatabaseHelper;
@@ -797,6 +798,37 @@ public class CheckInTransferTest {
         assertEquals(exported, CheckIns.allOf(provider));
     }
 
+    // The same minute in each of two lists, a name that a CSV file needs quotes for, and a list that is empty
+    @Test
+    public void eachListComesBackWithItsOwnCheckIns() {
+        final long second = provider.addList("Guitar, \"loud\"", "Work");
+        provider.addList("Empty", null);
+        final List<CheckIn> work = List.of(
+                new CheckIn(Instant.parse("2026-01-05T14:00:00Z"), "America/New_York"),
+                new CheckIn(Instant.parse("2026-01-05T22:00:00Z"), "America/New_York"));
+        final List<CheckIn> guitar = List.of(
+                new CheckIn(Instant.parse("2026-01-05T14:00:00Z"), "America/New_York"),
+                new CheckIn(Instant.parse("2026-01-05T15:00:00Z"), "Europe/London"));
+        provider.saveCheckIns(work, TimeList.FIRST);
+        provider.saveCheckIns(guitar, second);
+        assertEquals(new TransferOutcome.Exported(4), exportTo(documentToWrite()));
+        final String file = text(DocumentsContentResolver.written);
+        assertTrue(file, file.contains("\r\n2026-01-05T17:00-05:00,America/New_York,,Work\r\n"));
+        assertTrue(file, file.contains("\r\n2026-01-05T15:00Z,Europe/London,,\"Guitar, \"\"loud\"\"\"\r\n"));
+
+        for (String zone : List.of("Asia/Kolkata", "America/New_York")) {
+            startWithAnEmptyDatabase();
+            timeZone.moveTo(zone);
+            final TransferOutcome.Imported imported = (TransferOutcome.Imported) importing(file);
+            assertEquals(4, imported.getAdded());
+            assertEquals(List.of("Work", "Guitar, \"loud\""), provider.getLists().stream().map(TimeList::getName).toList());
+            assertEquals(new TransferOutcome.Exported(4), exportTo(documentToWrite()));
+            assertEquals(file, text(DocumentsContentResolver.written));
+            // Into itself, it adds nothing
+            assertEquals(0, ((TransferOutcome.Imported) importing(file)).getAdded());
+        }
+    }
+
     // ---- Import ----
 
     // An offset is not a zone: -05:00 is New York in winter, and Chicago in summer
@@ -983,8 +1015,8 @@ public class CheckInTransferTest {
         assertRejected(new CsvProblem.NotAnExport(1), "check-ins\r\n" + newCheckIns);
         assertRejected(new CsvProblem.NewerFormat("3"), "mytime-check-ins-v3\r\n" + newCheckIns);
         final String withAList = written("2026-01-06T09:00-05:00", "2026-01-06T17:00-05:00")
-                .replace("17:00-05:00,America/New_York,,", "17:00-05:00,America/New_York,,Guitar");
-        assertRejected(new CsvProblem.NewerValue(3), withAList);
+                .replace("17:00-05:00,America/New_York,,", "17:00-05:00,America/New_York,," + "g".repeat(41));
+        assertRejected(new CsvProblem.NotAListName(3), withAList);
         assertRejected(
                 new CsvProblem.NotACheckIn(2, "2026-02-30T09:00"), HEADER + "2026-02-30T09:00\r\n" + newCheckIns);
         assertRejected(new CsvProblem.NotACheckIn(4, "17:00"), HEADER + newCheckIns + "17:00\r\n");
@@ -1290,7 +1322,7 @@ public class CheckInTransferTest {
     }
 
     private TransferOutcome importFrom(Uri document) {
-        return await(continuation -> transfer.importFrom(document, continuation));
+        return await(continuation -> transfer.importFrom(document, TimeList.FIRST, continuation));
     }
 
     /** Calls a Kotlin suspending function, and waits on this thread for what it returns. */

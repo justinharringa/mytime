@@ -35,6 +35,7 @@ import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import com.harringa.mytime.Preferences
 import com.harringa.mytime.R
 import com.harringa.mytime.view.inWords
 import java.time.Duration
@@ -42,16 +43,20 @@ import java.time.Duration
 /**
  * What the user can set. Few things on purpose: only what somebody does want to change.
  *
- * @param dailyTarget the total at which a day has reached its target
+ * @param dailyTarget the total at which a day has reached its target, or null for none
  * @param onDailyTarget called when the user has set another one
+ * @param list what the list is called that it is of, or null while there has only been one
+ * @param onEditList called when the user wants to change the target of [list], which is with the rest of that
  * @param leftHanded whether the minute buttons, Undo and Save are near the left thumb
  * @param onLeftHanded called when the user has switched it on or off
  * @param onUp called for the arrow in the top bar
  */
 @Composable
 fun SettingsScreen(
-    dailyTarget: Duration,
+    dailyTarget: Duration?,
     onDailyTarget: (Duration) -> Unit,
+    list: String?,
+    onEditList: () -> Unit,
     leftHanded: Boolean,
     onLeftHanded: (Boolean) -> Unit,
     onUp: () -> Unit,
@@ -77,9 +82,11 @@ fun SettingsScreen(
         ) {
             Setting(
                 title = stringResource(R.string.dailyTargetTitle),
-                value = dailyTarget.inWords(LocalResources.current),
-                explanation = stringResource(R.string.dailyTargetExplanation),
-                onChange = { settingTheTarget = true },
+                value = (dailyTarget?.inWords(LocalResources.current) ?: stringResource(R.string.noTarget)).let {
+                    if (list == null) it else stringResource(R.string.targetOfList, list, it)
+                },
+                explanation = stringResource(if (list == null) R.string.dailyTargetExplanation else R.string.targetOfListExplanation),
+                onChange = { if (list == null) settingTheTarget = true else onEditList() },
                 modifier = Modifier.testTag(TestTags.DAILY_TARGET),
             )
             SwitchedSetting(
@@ -93,7 +100,7 @@ fun SettingsScreen(
     }
     if (settingTheTarget) {
         DailyTargetDialog(
-            dailyTarget,
+            dailyTarget ?: Preferences.DEFAULT_DAILY_TARGET,
             onSet = {
                 onDailyTarget(it)
                 close()
@@ -105,7 +112,7 @@ fun SettingsScreen(
 
 // The whole row is the switch: to tap, and for TalkBack, which says whether it is on
 @Composable
-private fun SwitchedSetting(
+internal fun SwitchedSetting(
     title: String,
     explanation: String,
     on: Boolean,
@@ -137,7 +144,7 @@ private fun SwitchedSetting(
 
 // TalkBack reads the three texts as one, and that a double tap changes it
 @Composable
-private fun Setting(title: String, value: String, explanation: String, onChange: () -> Unit, modifier: Modifier) {
+internal fun Setting(title: String, value: String, explanation: String, onChange: () -> Unit, modifier: Modifier) {
     Column(
         modifier
             .fillMaxWidth()
@@ -189,7 +196,7 @@ private val LengthSaver = listSaver<TimePickerState, Int>(
 // Hours and minutes, which many a working day has: 7 hours 36 minutes. The two fields that a time is
 // typed in with Time, without the dial: this is a length of time, and a dial would show a time of day.
 @Composable
-private fun DailyTargetDialog(target: Duration, onSet: (Duration) -> Unit, onClose: () -> Unit) {
+internal fun DailyTargetDialog(target: Duration, onSet: (Duration) -> Unit, onClose: () -> Unit) {
     val state = rememberSaveable(saver = LengthSaver) {
         lengthOf(target.toHours().toInt(), (target.toMinutes() % 60).toInt())
     }

@@ -4,6 +4,7 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteException
 import android.util.Log
 import androidx.core.database.sqlite.transaction
 import java.time.Instant
@@ -32,24 +33,31 @@ class CheckInContentProvider private constructor(context: Context) {
      * What is saved is the moment, not what the clock shows then: when the clocks go back, that is
      * the same for two moments, an hour apart. With it goes the time zone, see [zoneFor].
      *
+     * @param list the list to save it in. Whatever the other lists have changes nothing about it.
      * @param now what time it is for the user, on the phone's clock: that of the check-in, if it is
      * for now
      * @param day the day that it counts for, or null for the one that follows from its time
      * @param withThese the rows of that day. Those that have no [day] yet get it as well, in the same
      * transaction: a shift is of one day as a whole, or not at all.
+     * @throws SQLiteException if there is no such list any more
      */
     @JvmOverloads
     fun saveNew(
+        list: Long,
         moment: ZonedDateTime,
         now: ZonedDateTime,
         day: LocalDate? = null,
         withThese: List<Long> = emptyList(),
     ): NewCheckIn? = database.transaction {
-        if (TreeSet(savedMillis()).hasOneInTheMinuteOf(moment.toInstant().toEpochMilli())) {
+        if (lists().none { it.id == list }) {
+            // Nobody would ever see it
+            throw SQLiteException("No list $list")
+        }
+        if (TreeSet(millisOfRows(list).values).hasOneInTheMinuteOf(moment.toInstant().toEpochMilli())) {
             Log.d(TAG, "Not saving: a duplicate")
             null
         } else {
-            val new = insert(CheckIn(moment.toInstant(), zoneFor(moment, now, withThese), day))
+            val new = insert(CheckIn(moment.toInstant(), zoneFor(list, moment, now, withThese), day), list)
             NewCheckIn(new, gotADay = if (day == null) emptyList() else withThese.filter { setDay(it, day) })
         }
     }
@@ -70,23 +78,24 @@ class CheckInContentProvider private constructor(context: Context) {
      *
      * @param withThese the rows of the day that it counts for, if that need not be its date
      */
-    private fun SQLiteDatabase.zoneFor(moment: ZonedDateTime, now: ZonedDateTime, withThese: List<Long>): String? {
+    private fun SQLiteDatabase.zoneFor(list: Long, moment: ZonedDateTime, now: ZonedDateTime, withThese: List<Long>): String? {
         val date = moment.toLocalDate()
         val isHere = moment.zone == now.zone
         val others = when {
             !isHere || !date.isBefore(now.toLocalDate()) -> emptyList()
-            withThese.isEmpty() -> checkInsOn(date, moment.zone)
+            withThese.isEmpty() -> checkInsOn(list, date, moment.zone)
             else -> withThese.mapNotNull { row(it) }
                 .map { CheckIn(Instant.ofEpochMilli(it.getAsLong(DatabaseHelper.CHECKIN_DATETIME)), it.getAsString(DatabaseHelper.CHECKIN_ZONE)) }
         }
         return if (others.isNotEmpty() && others.all { it.knownZone() == null }) others.last().zone else moment.zone.id
     }
 
-    private fun SQLiteDatabase.checkInsOn(day: LocalDate, zone: ZoneId): List<CheckIn> = query(
+    private fun SQLiteDatabase.checkInsOn(list: Long, day: LocalDate, zone: ZoneId): List<CheckIn> = query(
         DatabaseHelper.CHECKIN_TABLE,
         arrayOf(DatabaseHelper.CHECKIN_DATETIME, DatabaseHelper.CHECKIN_ZONE),
-        "${DatabaseHelper.CHECKIN_DATETIME} >= ? AND ${DatabaseHelper.CHECKIN_DATETIME} < ?",
-        arrayOf(day, day.plusDays(1)).map { it.atStartOfDay(zone).toInstant().toEpochMilli().toString() }.toTypedArray(),
+        "$OF_LIST AND ${DatabaseHelper.CHECKIN_DATETIME} >= ? AND ${DatabaseHelper.CHECKIN_DATETIME} < ?",
+        arrayOf(list.toString()) +
+            listOf(day, day.plusDays(1)).map { it.atStartOfDay(zone).toInstant().toEpochMilli().toString() },
         null,
         null,
         DatabaseHelper.CHECKIN_DATETIME,
@@ -101,7 +110,12 @@ class CheckInContentProvider private constructor(context: Context) {
      * Saves each of [checkIns] that is not a duplicate, and returns how many it saved. Only
      * ever adds: no saved check-in is changed or removed.
      *
-     * A duplicate is a check-in in a minute that had one saved before this call, and has it
+     * Each goes into the list whose name it has, which is made if there is none. One without a name goes into
+     * [openList]. If the user has only had one list so far, that has no name, and gets one when a second is made:
+     * the first that the file has if it is empty, as on a new phone, and otherwise [nameForTheFirst], for nothing of
+     * what is saved to be mixed with another list.
+     *
+     * A duplicate is a check-in in a minute that had one saved in its list before this call, and has it
      * still: the minute of a check-in that was deleted since is free again. The
      * check-ins of the list are not held against each other: a list is an exported file,
      * and what was in the database it came from is to come back as it was. Before the app had
@@ -112,23 +126,48 @@ class CheckInContentProvider private constructor(context: Context) {
      *
      * All in one transaction. If anything fails, this throws and none of them is saved.
      */
-    fun saveCheckIns(checkIns: List<CheckIn>): Int =
-        (save(checkIns, limits = null) as SaveResult.Saved).count
+    @JvmOverloads
+    fun saveCheckIns(checkIns: List<CheckIn>, openList: Long = TimeList.FIRST, nameForTheFirst: String = "1"): Int =
+        (save(checkIns, limits = null, openList, nameForTheFirst) as SaveResult.Saved).count
 
     /**
-     * As [saveCheckIns], unless that would leave more check-ins saved than [limits] allow:
+     * As [saveCheckIns], unless that would leave more check-ins or lists saved than [limits] and [TimeList.MOST] allow:
      * then it saves none of them, and returns which limit it was.
      */
-    fun saveCheckIns(checkIns: List<CheckIn>, limits: CheckInLimits): SaveResult =
-        save(checkIns, limits)
+    fun saveCheckIns(checkIns: List<CheckIn>, limits: CheckInLimits, openList: Long, nameForTheFirst: String): SaveResult =
+        save(checkIns, limits, openList, nameForTheFirst)
 
-    private fun save(checkIns: List<CheckIn>, limits: CheckInLimits?): SaveResult =
+    private fun save(checkIns: List<CheckIn>, limits: CheckInLimits?, openList: Long, nameForTheFirst: String): SaveResult =
         database.transaction {
+            val lists = lists()
+            if (lists.none { it.id == openList }) {
+                return@transaction SaveResult.NoSuchList
+            }
             // Read once: a query per check-in would read the whole table (it has no index) for
             // each line of an imported file
             val saved = savedCheckIns()
-            val savedBefore = saved.mapTo(TreeSet()) { it.moment.toEpochMilli() }
-            val toSave = checkIns.filterNot { savedBefore.hasOneInTheMinuteOf(it.moment.toEpochMilli()) }
+            val names = checkIns.mapNotNull { it.list }.distinctBy(TimeList::key)
+            val newNames = names.filter { name -> lists.none { it.name != null && TimeList.isSameName(it.name, name) } }
+            // Nothing is written before it is known that all of it can be
+            val unnamed = lists.singleOrNull()?.takeIf { it.name == null && newNames.isNotEmpty() }
+            val isToTakeAName = unnamed != null && saved.isEmpty() && checkIns.all { it.list != null }
+            val nameOfTheUnnamed = when {
+                unnamed == null -> null
+                isToTakeAName -> newNames.first()
+                else -> freeName(nameForTheFirst, names)
+            }
+            val toMake = if (isToTakeAName) newNames.drop(1) else newNames
+            val savedBefore = saved.groupBy({ it.list }, { it.moment.toEpochMilli() }).mapValues { (_, millis) -> TreeSet(millis) }
+            val ids = lists.filter { it.name != null }.associateTo(HashMap()) { TimeList.key(it.name!!) to it.id }
+            if (isToTakeAName) {
+                ids[TimeList.key(newNames.first())] = unnamed.id
+            }
+            fun listOf(checkIn: CheckIn): Long? = if (checkIn.list == null) openList else ids[TimeList.key(checkIn.list)]
+            val toSave = checkIns.filterNot { savedBefore[listOf(it)]?.hasOneInTheMinuteOf(it.moment.toEpochMilli()) == true }
+            if (lists.size + toMake.size > TimeList.MOST) {
+                Log.d(TAG, "Not saving ${toSave.size}: ${toMake.size} lists on top of ${lists.size}")
+                return@transaction SaveResult.TooManyLists
+            }
             // Nothing to save is never too much, whatever is saved already
             if (limits != null && toSave.isNotEmpty()) {
                 // Rows, not savedBefore.size: two saved at the same moment are one there
@@ -136,41 +175,68 @@ class CheckInContentProvider private constructor(context: Context) {
                     Log.d(TAG, "Not saving ${toSave.size} on top of ${saved.size}: over ${limits.inAll}")
                     return@transaction SaveResult.TooManyInAll
                 }
-                val fullDay = firstDayOver(limits.onOneDay, saved, toSave)
+                // A list that is still to be made has only its name
+                val fullDay = toSave.groupBy { listOf(it) ?: TimeList.key(checkNotNull(it.list)) }.firstNotNullOfOrNull { (list, itsOwn) ->
+                    firstDayOver(limits.onOneDay, saved.filter { it.list == list }, itsOwn)
+                }
                 if (fullDay != null) {
                     Log.d(TAG, "Not saving ${toSave.size}: over ${limits.onOneDay} on $fullDay")
                     return@transaction SaveResult.TooManyOnOneDay(fullDay)
                 }
             }
-            toSave.forEach { insert(it) }
+            if (unnamed != null) {
+                rename(unnamed.id, checkNotNull(nameOfTheUnnamed))
+            }
+            toMake.forEach { ids[TimeList.key(it)] = insertList(it) }
+            toSave.forEach { insert(it, checkNotNull(listOf(it))) }
             Log.d(TAG, "Saved ${toSave.size}, skipped ${checkIns.size - toSave.size} as duplicates")
-            SaveResult.Saved(toSave.size)
+            val listsNow = lists()
+            val into = checkIns.mapTo(LinkedHashSet()) { listOf(it) }
+            SaveResult.Saved(
+                toSave.size,
+                // With one list, there is nothing to say about it
+                if (listsNow.size == 1) {
+                    null
+                } else {
+                    SaveResult.Lists(
+                        into = into.map { id -> checkNotNull(listsNow.first { it.id == id }.name) },
+                        new = toMake,
+                        firstIsNow = nameOfTheUnnamed.takeUnless { isToTakeAName },
+                    )
+                },
+            )
         }
 
-    private fun SQLiteDatabase.insert(checkIn: CheckIn): SavedCheckIn {
+    // [name], or that with a number, if one of [names] or the check-ins of the file have that
+    private fun freeName(name: String, names: List<String>): String =
+        (sequenceOf(name) + generateSequence(2) { it + 1 }.map { "$name $it" })
+            .first { free -> names.none { TimeList.isSameName(it, free) } }
+
+    private fun SQLiteDatabase.insert(checkIn: CheckIn, list: Long): SavedCheckIn {
         val millis = checkIn.moment.toEpochMilli()
         val contentValues = ContentValues()
         contentValues.put(DatabaseHelper.CHECKIN_DATETIME, millis)
         contentValues.put(DatabaseHelper.CHECKIN_ZONE, checkIn.zone)
         contentValues.put(DatabaseHelper.CHECKIN_DAY, checkIn.day?.toString())
+        contentValues.put(DatabaseHelper.CHECKIN_LIST, list)
         // insert() would only log a failure and carry on
         val id = insertOrThrow(DatabaseHelper.CHECKIN_TABLE, null, contentValues)
-        return SavedCheckIn(id, Instant.ofEpochMilli(millis), checkIn.zone, checkIn.day)
+        return SavedCheckIn(id, Instant.ofEpochMilli(millis), checkIn.zone, checkIn.day, list)
     }
 
-    // The first day that would have more than [most] check-ins with [toSave] on top of [saved]. Where a
+    // The first day of one list that would have more than [most] check-ins with [toSave] on top of [saved]. Where a
     // check-in does not say which day it counts for, that is as the phone's time zone divides the days: much the
     // days that the list shows, where some can be those of another zone
-    private fun firstDayOver(most: Int, saved: List<CheckIn>, toSave: List<CheckIn>): LocalDate? {
+    private fun firstDayOver(most: Int, saved: List<SavedCheckIn>, toSave: List<CheckIn>): LocalDate? {
         val zone = ZoneId.systemDefault()
-        fun dayOf(checkIn: CheckIn) = checkIn.day ?: checkIn.moment.atZone(zone).toLocalDate()
+        fun dayOf(day: LocalDate?, moment: Instant) = day ?: moment.atZone(zone).toLocalDate()
         val onEachDay = HashMap<LocalDate, Int>()
         for (checkIn in toSave) {
-            onEachDay.merge(dayOf(checkIn), 1, Int::plus)
+            onEachDay.merge(dayOf(checkIn.day, checkIn.moment), 1, Int::plus)
         }
         // Only the days that get a check-in can go over
         for (checkIn in saved) {
-            onEachDay.computeIfPresent(dayOf(checkIn)) { _, count -> count + 1 }
+            onEachDay.computeIfPresent(dayOf(checkIn.day, checkIn.moment)) { _, count -> count + 1 }
         }
         return onEachDay.filterValues { it > most }.keys.minOrNull()
     }
@@ -186,24 +252,6 @@ class CheckInContentProvider private constructor(context: Context) {
         val minuteStartMillis = Math.floorDiv(millis, ONE_MINUTE_IN_MILLIS) * ONE_MINUTE_IN_MILLIS
         val firstFromThere = ceiling(minuteStartMillis)
         return firstFromThere != null && firstFromThere < minuteStartMillis + ONE_MINUTE_IN_MILLIS
-    }
-
-    private fun SQLiteDatabase.savedMillis(): List<Long> = savedCheckIns().map { it.moment.toEpochMilli() }
-
-    // Every row, so two check-ins saved at the same moment are two
-    private fun SQLiteDatabase.savedCheckIns(): List<CheckIn> = query(
-        DatabaseHelper.CHECKIN_TABLE,
-        arrayOf(DatabaseHelper.CHECKIN_DATETIME, DatabaseHelper.CHECKIN_ZONE, DatabaseHelper.CHECKIN_DAY),
-        null,
-        null,
-        null,
-        null,
-        null,
-    ).use { cursor ->
-        List(cursor.count) {
-            cursor.moveToNext()
-            CheckIn(Instant.ofEpochMilli(cursor.getLong(0)), cursor.getString(1), cursor.getString(2)?.let(CheckIn::dayOrNull))
-        }
     }
 
     /**
@@ -245,7 +293,8 @@ class CheckInContentProvider private constructor(context: Context) {
      * @param now as in [saveNew]
      */
     fun change(changes: CheckInChanges, now: ZonedDateTime): ChangedCheckIns? = database.transaction {
-        val saved = millisOfRows()
+        // Of its own list alone: one that is not in there is not as seen
+        val saved = millisOfRows(changes.list)
         val isAsSeen = changes.seen.all { (id, moment) -> saved[id] == moment.toEpochMilli() } &&
             changes.days.keys.all { it in saved } &&
             saved.none { (id, millis) -> id !in changes.seen && changes.span?.contains(Instant.ofEpochMilli(millis)) == true }
@@ -263,7 +312,7 @@ class CheckInContentProvider private constructor(context: Context) {
             taken += moment.toEpochMilli()
         }
         // By what the day was to the user who added them
-        val new = changes.added.map { CheckIn(it.moment.toInstant(), zoneFor(it.moment, now, it.withThese), it.day) }
+        val new = changes.added.map { CheckIn(it.moment.toInstant(), zoneFor(changes.list, it.moment, now, it.withThese), it.day) }
         changes.deleted.forEach { deleteRow(it) }
         changes.moved.forEach { (id, moment) ->
             val time = ContentValues().apply { put(DatabaseHelper.CHECKIN_DATETIME, moment.toEpochMilli()) }
@@ -273,14 +322,15 @@ class CheckInContentProvider private constructor(context: Context) {
             val counts = ContentValues().apply { put(DatabaseHelper.CHECKIN_DAY, day?.toString()) }
             check(update(DatabaseHelper.CHECKIN_TABLE, counts, BY_ID, arrayOf(id.toString())) == 1) { "Row $id is gone" }
         }
-        val added = new.map { insert(it) }
+        val added = new.map { insert(it, changes.list) }
         ChangedCheckIns(
             before,
             after = changes.days.keys.associateWith { saved.getValue(it) } +
                 changes.moved.mapValues { (_, moment) -> moment.toEpochMilli() } +
                 added.associate { it.id to it.moment.toEpochMilli() },
             added = added.map { it.id },
-            lastRow = millisOfRows().keys.maxOrNull() ?: 0,
+            lastRow = millisOfRows(changes.list).keys.maxOrNull() ?: 0,
+            list = changes.list,
         )
     }
 
@@ -292,7 +342,10 @@ class CheckInContentProvider private constructor(context: Context) {
      * since, or another check-in has been saved for the minute of one that would come back.
      */
     fun undo(changed: ChangedCheckIns): Boolean = database.transaction {
-        val saved = millisOfRows()
+        if (lists().none { it.id == changed.list }) {
+            return@transaction false
+        }
+        val saved = millisOfRows(changed.list)
         val before = changed.before.associateBy { it.getAsLong(DatabaseHelper.CHECKIN_ID) }
         val isAsItWasLeft = changed.after.all { (id, millis) -> saved[id] == millis } &&
             before.keys.none { it !in changed.after && it in saved }
@@ -329,11 +382,11 @@ class CheckInContentProvider private constructor(context: Context) {
             }
         }
 
-    private fun SQLiteDatabase.millisOfRows(): Map<Long, Long> = query(
+    private fun SQLiteDatabase.millisOfRows(list: Long): Map<Long, Long> = query(
         DatabaseHelper.CHECKIN_TABLE,
         arrayOf(DatabaseHelper.CHECKIN_ID, DatabaseHelper.CHECKIN_DATETIME),
-        null,
-        null,
+        OF_LIST,
+        arrayOf(list.toString()),
         null,
         null,
         null,
@@ -348,7 +401,7 @@ class CheckInContentProvider private constructor(context: Context) {
     private fun SQLiteDatabase.deleteRow(id: Long): Boolean =
         delete(DatabaseHelper.CHECKIN_TABLE, BY_ID, arrayOf(id.toString())) > 0
 
-    /** Every check-in, newest first, as the local time it is in the phone's time zone now. */
+    /** Every check-in of every list, newest first, as the local time it is in the phone's time zone now. */
     fun getAll(): List<LocalDateTime> {
         val zone = ZoneId.systemDefault()
         return getAllInstants().map { it.atZone(zone).toLocalDateTime() }
@@ -358,34 +411,119 @@ class CheckInContentProvider private constructor(context: Context) {
     fun getAllInstants(): List<Instant> = getAllSaved().map { it.moment }
 
     /**
-     * Every check-in with the row it is saved in, newest first. Of two saved at the same
+     * Every check-in of every list with the row it is saved in, newest first. Of two saved at the same
      * moment, the one saved later comes first, every time.
      */
     fun getAllSaved(): List<SavedCheckIn> {
         Log.d(TAG, "getAllSaved()")
-        return database.query(
-            DatabaseHelper.CHECKIN_TABLE,
-            arrayOf(
-                DatabaseHelper.CHECKIN_ID, DatabaseHelper.CHECKIN_DATETIME, DatabaseHelper.CHECKIN_ZONE, DatabaseHelper.CHECKIN_DAY,
-            ),
-            null,
-            null,
-            null,
-            null,
-            "${DatabaseHelper.CHECKIN_DATETIME} DESC, ${DatabaseHelper.CHECKIN_ID} DESC",
-        ).use { cursor ->
-            val id = cursor.getColumnIndexOrThrow(DatabaseHelper.CHECKIN_ID)
-            val dateTime = cursor.getColumnIndexOrThrow(DatabaseHelper.CHECKIN_DATETIME)
-            val zone = cursor.getColumnIndexOrThrow(DatabaseHelper.CHECKIN_ZONE)
-            val day = cursor.getColumnIndexOrThrow(DatabaseHelper.CHECKIN_DAY)
-            val saved = ArrayList<SavedCheckIn>(cursor.count)
-            while (cursor.moveToNext()) {
-                val moment = Instant.ofEpochMilli(cursor.getLong(dateTime))
-                saved.add(
-                    SavedCheckIn(cursor.getLong(id), moment, cursor.getString(zone), cursor.getString(day)?.let(CheckIn::dayOrNull)),
-                )
-            }
-            saved
+        return database.savedCheckIns()
+    }
+
+    // Every row, so two check-ins saved at the same moment are two
+    private fun SQLiteDatabase.savedCheckIns(): List<SavedCheckIn> = query(
+        DatabaseHelper.CHECKIN_TABLE,
+        arrayOf(
+            DatabaseHelper.CHECKIN_ID, DatabaseHelper.CHECKIN_DATETIME, DatabaseHelper.CHECKIN_ZONE, DatabaseHelper.CHECKIN_DAY,
+            DatabaseHelper.CHECKIN_LIST,
+        ),
+        null,
+        null,
+        null,
+        null,
+        "${DatabaseHelper.CHECKIN_DATETIME} DESC, ${DatabaseHelper.CHECKIN_ID} DESC",
+    ).use { cursor ->
+        List(cursor.count) {
+            cursor.moveToNext()
+            SavedCheckIn(
+                cursor.getLong(0),
+                Instant.ofEpochMilli(cursor.getLong(1)),
+                cursor.getString(2),
+                cursor.getString(3)?.let(CheckIn::dayOrNull),
+                cursor.getLong(4),
+            )
+        }
+    }
+
+    // ---- The lists ----
+
+    /** Every list, in the order in which they were made. There is always one. */
+    fun getLists(): List<TimeList> = database.lists()
+
+    private fun SQLiteDatabase.lists(): List<TimeList> = query(
+        DatabaseHelper.LIST_TABLE,
+        arrayOf(DatabaseHelper.LIST_ID, DatabaseHelper.LIST_NAME),
+        null,
+        null,
+        null,
+        null,
+        DatabaseHelper.LIST_ID,
+    ).use { cursor ->
+        List(cursor.count) {
+            cursor.moveToNext()
+            TimeList(cursor.getLong(0), cursor.getString(1))
+        }
+    }
+
+    /**
+     * Makes a list with this [name], and returns its number. Or returns null, and changes nothing, if there is one with
+     * that name, or there are [TimeList.MOST].
+     *
+     * @param nameOfTheFirst what the only list there is so far is called from now on. Both are done, or neither.
+     */
+    @JvmOverloads
+    fun addList(name: String, nameOfTheFirst: String? = null): Long? = database.transaction {
+        val lists = lists()
+        val first = lists.singleOrNull()
+        val names = if (first != null) listOf(checkNotNull(nameOfTheFirst ?: first.name)) else lists.map { checkNotNull(it.name) }
+        if (lists.size >= TimeList.MOST || names.any { TimeList.isSameName(it, name) }) {
+            return@transaction null
+        }
+        if (first != null) {
+            rename(first.id, names.single())
+        }
+        insertList(name)
+    }
+
+    /** Gives [list] another name. Returns false, and changes nothing, if another one has that, or there is no such list. */
+    fun renameList(list: Long, name: String): Boolean = database.transaction {
+        val lists = lists()
+        if (lists.none { it.id == list } || lists.any { it.id != list && it.name != null && TimeList.isSameName(it.name, name) }) {
+            false
+        } else {
+            rename(list, name)
+            true
+        }
+    }
+
+    /** How many check-ins go with [list] when it is deleted. */
+    fun countIn(list: Long): Int = database.countIn(list)
+
+    private fun SQLiteDatabase.countIn(list: Long): Int = compileStatement(
+        "SELECT COUNT(*) FROM ${DatabaseHelper.CHECKIN_TABLE} WHERE ${DatabaseHelper.CHECKIN_LIST} = $list",
+    ).use { it.simpleQueryForLong().toInt() }
+
+    /**
+     * Deletes [list] and all of its check-ins, or nothing: if anything fails, this throws. No other list changes.
+     *
+     * Returns false, and deletes nothing, if it does not have the [count] check-ins that the user has been told of any
+     * more, or if it is the only one.
+     */
+    fun deleteList(list: Long, count: Int): Boolean = database.transaction {
+        if (lists().size < 2 || countIn(list) != count) {
+            return@transaction false
+        }
+        delete(DatabaseHelper.CHECKIN_TABLE, OF_LIST, arrayOf(list.toString()))
+        delete(DatabaseHelper.LIST_TABLE, "${DatabaseHelper.LIST_ID} = ?", arrayOf(list.toString()))
+        true
+    }
+
+    private fun SQLiteDatabase.insertList(name: String): Long =
+        insertOrThrow(DatabaseHelper.LIST_TABLE, null, ContentValues().apply { put(DatabaseHelper.LIST_NAME, name) })
+
+    private fun SQLiteDatabase.rename(list: Long, name: String) {
+        val values = ContentValues().apply { put(DatabaseHelper.LIST_NAME, name) }
+        check(update(DatabaseHelper.LIST_TABLE, values, "${DatabaseHelper.LIST_ID} = ?", arrayOf(list.toString())) == 1) {
+            "List $list is gone"
         }
     }
 
@@ -393,6 +531,8 @@ class CheckInContentProvider private constructor(context: Context) {
         private const val TAG = "CheckInContentProvider"
         private const val ONE_MINUTE_IN_MILLIS = 60_000L
         private const val BY_ID = "${DatabaseHelper.CHECKIN_ID} = ?"
+        private const val OF_LIST = "${DatabaseHelper.CHECKIN_LIST} = ?"
+
         // ResetCheckInContentProviderRule clears this field by name between tests.
         private var instance: CheckInContentProvider? = null
 
@@ -408,13 +548,14 @@ class CheckInContentProvider private constructor(context: Context) {
 
 /**
  * A saved check-in: the [id] of its row, which is its alone for good, and the [moment], the
- * [zone] and the [day] that a [CheckIn] has. Two check-ins can have the same moment, but never the same row.
+ * [zone] and the [day] that a [CheckIn] has, and the number of the [list] that it is in. Two check-ins can have the same moment, but never the same row.
  */
 data class SavedCheckIn @JvmOverloads constructor(
     val id: Long,
     val moment: Instant,
     val zone: String?,
     val day: LocalDate? = null,
+    val list: Long = TimeList.FIRST,
 )
 
 /**
@@ -425,8 +566,9 @@ data class SavedCheckIn @JvmOverloads constructor(
 class NewCheckIn(val checkIn: SavedCheckIn, val gotADay: List<Long>)
 
 /**
- * Changes to the saved check-ins that belong together: see [CheckInContentProvider.change].
+ * Changes to the saved check-ins of one list that belong together: see [CheckInContentProvider.change].
  *
+ * @param list the list that all of them are in
  * @param seen each row that is to change or to go, with the moment that the user has seen for it. And
  * all others that they have seen in [span].
  * @param moved the rows that are to have another moment, with that
@@ -437,6 +579,7 @@ class NewCheckIn(val checkIn: SavedCheckIn, val gotADay: List<Long>)
  * @param days the rows that are to count for another day than they have saved, with that
  */
 class CheckInChanges @JvmOverloads constructor(
+    val list: Long,
     val seen: Map<Long, Instant>,
     val moved: Map<Long, Instant>,
     val deleted: Set<Long>,
@@ -463,16 +606,18 @@ class CheckInChanges @JvmOverloads constructor(
  * @param before the rows as they were
  * @param after the moments of the rows that were moved or added
  * @param lastRow the last row that there was then: a later one has been saved since
+ * @param list the list that all of them are in
  */
 class ChangedCheckIns internal constructor(
     internal val before: List<ContentValues>,
     internal val after: Map<Long, Long>,
     internal val added: List<Long>,
     internal val lastRow: Long,
+    internal val list: Long,
 )
 
 /**
- * The most check-ins an import may leave saved: [inAll], and [onOneDay] for any one day. That is the one
+ * The most check-ins an import may leave saved: [inAll], and [onOneDay] for any one day of a list. That is the one
  * that a check-in counts for, or else as the phone's time zone divides the days.
  */
 data class CheckInLimits(val inAll: Int, val onOneDay: Int)
@@ -480,11 +625,28 @@ data class CheckInLimits(val inAll: Int, val onOneDay: Int)
 /** How [CheckInContentProvider.saveCheckIns] with limits ended. */
 sealed interface SaveResult {
 
-    /** [count] of the check-ins were saved. The others were duplicates. */
-    data class Saved(val count: Int) : SaveResult
+    /**
+     * [count] of the check-ins were saved. The others were duplicates.
+     *
+     * @param lists where they are, if there is more than one list now
+     */
+    data class Saved @JvmOverloads constructor(val count: Int, val lists: Lists? = null) : SaveResult
+
+    /**
+     * @param into the names of the lists that the check-ins are in, also those of duplicates
+     * @param new which of them there were none of before
+     * @param firstIsNow what the list that had no name is called now, if it has got one that is not from the check-ins
+     */
+    data class Lists @JvmOverloads constructor(val into: List<String>, val new: List<String>, val firstIsNow: String? = null)
 
     /** None was saved: there would have been more in all than the limits allow. */
     data object TooManyInAll : SaveResult
+
+    /** None was saved: there would have been more lists than [TimeList.MOST]. */
+    data object TooManyLists : SaveResult
+
+    /** None was saved: the list that was open is not there any more. */
+    data object NoSuchList : SaveResult
 
     /** None was saved: [day] would have had more than the limits allow, and is the first such. */
     data class TooManyOnOneDay(val day: LocalDate) : SaveResult

@@ -398,7 +398,7 @@ public class ThemeTest {
 
             // The menu, which opens on a surface of its own
             final List<Node> menu = screen.openMenu();
-            assertEquals(6, menu.size());
+            assertEquals(7, menu.size());
             for (Node item : menu) {
                 final Node label = item.texts().get(0);
                 assertReadable(label.text(), label.textColor(), label.backgroundColor());
@@ -742,7 +742,26 @@ public class ThemeTest {
         }
     }
 
+    // For a moment after a tap, a ripple goes over the button. That goes by the real clock, so on a busy
+    // computer it can still be there: what counts is what is left.
     private void assertStandOut(String mode, Node... picked) {
+        final AssertionError[] wrong = new AssertionError[1];
+        try {
+            waitUntil("the ripple to go", () -> {
+                try {
+                    assertStandOutNow(mode, picked);
+                    return true;
+                } catch (AssertionError e) {
+                    wrong[0] = e;
+                    return false;
+                }
+            });
+        } catch (AssertionError e) {
+            throw wrong[0];
+        }
+    }
+
+    private void assertStandOutNow(String mode, Node... picked) {
         final Set<String> labels = new HashSet<>();
         for (Node button : picked) {
             labels.add(button.text());

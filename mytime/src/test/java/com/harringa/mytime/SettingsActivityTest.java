@@ -19,6 +19,7 @@ import androidx.lifecycle.Lifecycle;
 import androidx.test.core.app.ActivityScenario;
 import androidx.test.core.app.ApplicationProvider;
 
+import com.harringa.mytime.repository.TimeList;
 import com.harringa.mytime.repository.CheckInContentProvider;
 import com.harringa.mytime.testing.CheckIns;
 import com.harringa.mytime.testing.Node;
@@ -58,7 +59,7 @@ public class SettingsActivityTest {
 
     @Test
     public void theTargetIsEightHoursUntilTheUserSetsAnother() {
-        assertEquals(Duration.ofHours(8), new Preferences(application).getDailyTarget());
+        assertEquals(Duration.ofHours(8), new Preferences(application).targetOf(TimeList.FIRST));
         try (ActivityScenario<SettingsActivity> scenario = ActivityScenario.launch(SettingsActivity.class)) {
             assertEquals("Settings", screen.tagged(TestTags.SCREEN_TITLE).text());
             scenario.onActivity(activity -> assertEquals("Settings", activity.getTitle().toString()));
@@ -81,7 +82,7 @@ public class SettingsActivityTest {
 
             assertFalse(dialog.isShowing());
             assertEquals("7 hours 36 minutes", shownTarget());
-            assertEquals(Duration.ofMinutes(7 * 60 + 36), new Preferences(application).getDailyTarget());
+            assertEquals(Duration.ofMinutes(7 * 60 + 36), new Preferences(application).targetOf(TimeList.FIRST));
         }
         // Also the next time, where the dialog starts from it
         try (ActivityScenario<SettingsActivity> scenario = ActivityScenario.launch(SettingsActivity.class)) {
@@ -107,7 +108,7 @@ public class SettingsActivityTest {
             dialog.back();
             assertFalse(dialog.isShowing());
             assertEquals("8 hours", shownTarget());
-            assertEquals(Duration.ofHours(8), new Preferences(application).getDailyTarget());
+            assertEquals(Duration.ofHours(8), new Preferences(application).targetOf(TimeList.FIRST));
         }
     }
 
@@ -370,7 +371,7 @@ public class SettingsActivityTest {
             screen.button("+1 min").click();
 
             scenario.moveToState(Lifecycle.State.STARTED);
-            new Preferences(application).setDailyTarget(Duration.ofMinutes(7 * 60 + 30));
+            new Preferences(application).setTarget(TimeList.FIRST, Duration.ofMinutes(7 * 60 + 30));
             scenario.moveToState(Lifecycle.State.RESUMED);
 
             waitUntil("the check mark", () -> screen.allTagged(TestTags.TARGET_REACHED).size() == 1);
@@ -378,7 +379,7 @@ public class SettingsActivityTest {
 
             // And a minute more is a minute too much
             scenario.moveToState(Lifecycle.State.STARTED);
-            new Preferences(application).setDailyTarget(Duration.ofMinutes(7 * 60 + 31));
+            new Preferences(application).setTarget(TimeList.FIRST, Duration.ofMinutes(7 * 60 + 31));
             scenario.moveToState(Lifecycle.State.RESUMED);
             waitUntil("no check mark", () -> screen.allTagged(TestTags.TARGET_REACHED).isEmpty());
         }

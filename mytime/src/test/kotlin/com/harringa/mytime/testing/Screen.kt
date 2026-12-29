@@ -227,8 +227,11 @@ class Screen : TestRule {
     /** Opens the main screen's menu and returns its items, first to last. */
     fun openMenu(): List<Node> {
         icon(MORE_OPTIONS).click()
-        return all(isMenuItem)
+        return menuItems()
     }
+
+    /** The items of the menu that is open, first to last. */
+    fun menuItems(): List<Node> = all(isMenuItem)
 
     /** Opens the main screen's menu and taps the item called [title]. */
     fun chooseFromMenu(title: String) {

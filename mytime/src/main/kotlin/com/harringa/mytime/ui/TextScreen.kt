@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -45,6 +46,7 @@ import com.harringa.mytime.R
  * once that has the focus. Otherwise the arrow is all there is to have it, and the keys scroll
  * the text from there.
  * @param margins around the text
+ * @param isTypedIn whether there is something to type in it: then it ends where the keyboard begins
  */
 @Composable
 internal fun TextScreen(
@@ -56,6 +58,7 @@ internal fun TextScreen(
         horizontal = dimensionResource(R.dimen.activity_horizontal_margin),
         vertical = dimensionResource(R.dimen.activity_vertical_margin),
     ),
+    isTypedIn: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val scrollState = rememberScrollState()
@@ -94,6 +97,7 @@ internal fun TextScreen(
                 // by a key or because it has the focus, can be seen
                 .padding(top = padding.calculateTopPadding())
                 .testTag(contentTag)
+                .then(if (isTypedIn) Modifier.imePadding() else Modifier)
                 .then(if (canTakeTheFocus) scrolledByKeys else Modifier)
                 .verticalScroll(scrollState)
                 // Inside the scrolling, so the text runs on under the navigation bar and its

@@ -7,6 +7,7 @@ import android.content.res.Resources;
 import androidx.test.core.app.ApplicationProvider;
 
 import com.harringa.mytime.R;
+import com.harringa.mytime.repository.SaveResult;
 import com.harringa.mytime.testing.TimeZoneRule;
 
 import org.junit.Rule;
@@ -21,6 +22,8 @@ import java.time.ZonedDateTime;
 import java.time.ZoneId;
 
 /** What the user is told, word for word: TalkBack reads these out. */
+import java.util.List;
+
 @RunWith(RobolectricTestRunner.class)
 public class TransferMessagesTest {
 
@@ -64,6 +67,22 @@ public class TransferMessagesTest {
         assertEquals(
                 "All 12,345 check-ins in the file are saved already, so nothing was added.",
                 describe(new TransferOutcome.Imported(0, 12_345)));
+    }
+
+    @Test
+    public void anImportIntoOneOfSeveralListsNamesThem() {
+        assertEquals("Imported 7 check-ins. List: Guitar.",
+                describe(new TransferOutcome.Imported(7, 0, new SaveResult.Lists(List.of("Guitar"), List.of()))));
+        assertEquals("All 5 check-ins in the file are saved already, so nothing was added. Lists: Work, Guitar.",
+                describe(new TransferOutcome.Imported(0, 5, new SaveResult.Lists(List.of("Work", "Guitar"), List.of()))));
+        assertEquals(
+                "Imported 7 check-ins. Lists: Work, Guitar (new). The check-ins that you had are in the list \u201cMy list\u201d now. "
+                        + "To give it another name, open it and tap Edit list in the menu.",
+                describe(new TransferOutcome.Imported(7, 0,
+                        new SaveResult.Lists(List.of("Work", "Guitar"), List.of("Guitar"), "My list"))));
+        assertEquals("With this file, My Time would have more than 50 lists, which is more than it can keep. "
+                        + "Nothing was imported, and your check-ins are unchanged.",
+                describe(TransferOutcome.ImportTooManyLists.INSTANCE));
     }
 
     // As the limits in the other messages are: 100,000, not 100000
@@ -285,9 +304,9 @@ public class TransferMessagesTest {
                 describe(new TransferOutcome.ImportRejected(
                         new CsvProblem.NotACheckIn(3, "2026-01-05T09:00-05:00,New York,,", true))));
         assertEquals(
-                "Line 7 has something in its last column, which this version of My Time cannot read yet."
-                        + " Update My Time, then import the file again." + NOTHING_IMPORTED,
-                describe(new TransferOutcome.ImportRejected(new CsvProblem.NewerValue(7))));
+                "Line 7 has a name for its list that My Time cannot use. A name can have up to 40 characters."
+                        + NOTHING_IMPORTED,
+                describe(new TransferOutcome.ImportRejected(new CsvProblem.NotAListName(7))));
         assertEquals(
                 "Line 5 is too long to be a check-in time." + NOTHING_IMPORTED,
                 describe(new TransferOutcome.ImportRejected(new CsvProblem.LineTooLong(5))));

@@ -26,6 +26,7 @@ import androidx.lifecycle.Lifecycle;
 import androidx.test.core.app.ActivityScenario;
 import androidx.test.core.app.ApplicationProvider;
 
+import com.harringa.mytime.repository.TimeList;
 import com.harringa.mytime.repository.CheckIn;
 import com.harringa.mytime.repository.CheckInContentProvider;
 import com.harringa.mytime.testing.CheckIns;
@@ -677,7 +678,7 @@ public class MyTimeMainActivityUndoTest {
         clock.moveToWhereItIs(LocalTime.of(2, 20));
         final LocalDate night = LocalDate.now().minusDays(1);
         assertTrue(CheckIns.save(provider, night.atTime(20, 0)));
-        assertNotNull(provider.saveNew(night.plusDays(1).atTime(2, 0).atZone(ZoneId.systemDefault()), ZonedDateTime.now(), night,
+        assertNotNull(provider.saveNew(TimeList.FIRST, night.plusDays(1).atTime(2, 0).atZone(ZoneId.systemDefault()), ZonedDateTime.now(), night,
                 List.of(provider.getAllSaved().get(0).getId())));
         for (String size : List.of(PickerScreens.PHONE, PickerScreens.SMALL, PickerScreens.LOW)) {
             for (float text : new float[] {1f, 2f}) {

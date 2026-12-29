@@ -31,6 +31,7 @@ private const val TAG = "TotalsActivity"
 class TotalsActivity : ComponentActivity() {
 
     private var checkIns by mutableStateOf<CheckInList?>(null)
+    private var list by mutableStateOf<String?>(null)
     private var now by mutableStateOf(ZonedDateTime.now())
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -40,7 +41,7 @@ class TotalsActivity : ComponentActivity() {
         setContent {
             MyTimeTheme {
                 // Up goes back to the main screen as it was, like Back
-                TotalsScreen(checkIns, now, onUp = ::finish)
+                TotalsScreen(checkIns, list, now, onUp = ::finish)
             }
         }
         val outcomes = TransferOutcomes.of(application)
@@ -68,7 +69,10 @@ class TotalsActivity : ComponentActivity() {
                             finish()
                             return@collect
                         }
-                        checkIns = CheckInList(read)
+                        // The one that the main screen shows
+                        val open = Preferences(this@TotalsActivity).openListOf(read.map { it.list })
+                        list = open.name.takeIf { read.size > 1 }
+                        checkIns = CheckInList(read.first { it.list == open }.days, list = open.id)
                         readIn = clock.zone
                         readAfter = imported
                     }

@@ -93,14 +93,14 @@ public class MyTimeMainActivityTransferTest {
     // ---- The menu ----
 
     @Test
-    public void menuOffersTotalsThenExportThenImportThenSettingsThenHelpThenAbout() {
+    public void menuOffersTotalsThenNewListThenExportThenImportThenSettingsThenHelpThenAbout() {
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
             final List<String> items = new ArrayList<>();
             for (Node item : screen.openMenu()) {
                 items.add(item.text());
             }
 
-            assertEquals(List.of("Totals", EXPORT, IMPORT, "Settings", "Help", "About"), items);
+            assertEquals(List.of("Totals", "New list", EXPORT, IMPORT, "Settings", "Help", "About"), items);
         }
     }
 
@@ -110,8 +110,8 @@ public class MyTimeMainActivityTransferTest {
             final List<Node> menu = screen.openMenu();
 
             // TalkBack reads a menu item's text
-            assertEquals("Export check-ins", menu.get(1).text());
-            assertEquals("Import check-ins", menu.get(2).text());
+            assertEquals("Export check-ins", menu.get(2).text());
+            assertEquals("Import check-ins", menu.get(3).text());
             for (Node item : menu) {
                 assertNull(item.contentDescription());
                 assertTrue(item.isEnabled());

@@ -22,6 +22,13 @@
             android:label="@string/totalsTitle"
             android:exported="false"
             android:launchMode="singleTop" />
+        <!-- What is typed in moves up above the keyboard -->
+        <activity
+            android:name=".ListActivity"
+            android:label="@string/editListTitle"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:windowSoftInputMode="adjustResize" />
         <activity
             android:name=".SettingsActivity"
             android:label="@string/settingsTitle"

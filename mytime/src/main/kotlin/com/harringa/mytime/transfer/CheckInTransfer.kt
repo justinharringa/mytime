@@ -5,11 +5,13 @@ import android.content.Context
 import android.database.sqlite.SQLiteException
 import android.net.Uri
 import android.util.Log
+import com.harringa.mytime.R
 import com.harringa.mytime.withoutMessages
 import com.harringa.mytime.repository.CheckIn
 import com.harringa.mytime.repository.CheckInContentProvider
 import com.harringa.mytime.repository.CheckInLimits
 import com.harringa.mytime.repository.SaveResult
+import com.harringa.mytime.repository.TimeList
 import java.io.ByteArrayOutputStream
 import java.io.Closeable
 import java.io.FileOutputStream
@@ -49,8 +51,11 @@ class CheckInTransfer @JvmOverloads constructor(
     // Of the application, as a transfer may outlive the screen that started it
     private val contentResolver: ContentResolver = context.applicationContext.contentResolver
 
+    private val nameForTheFirst = context.applicationContext.getString(R.string.nameForTheFirstList)
+
     /**
-     * Writes every check-in to [document], oldest first, replacing what the document held.
+     * Writes every check-in to [document], replacing what the document held: one list after another, and each
+     * oldest first. They have the names of their lists if there are several.
      * Calls [beforeOpening] right before it opens the document, which may empty it.
      */
     suspend fun exportTo(document: Uri, beforeOpening: () -> Unit): TransferOutcome =
@@ -59,8 +64,13 @@ class CheckInTransfer @JvmOverloads constructor(
     private suspend fun exportNow(document: Uri, beforeOpening: () -> Unit): TransferOutcome {
         // Before the document is opened, which empties it: the document may be an older
         // export the user is replacing, and must not be lost to a database that cannot be read
-        val oldestFirst = try {
-            withContext(databaseDispatcher) { checkIns.getAllSaved() }.asReversed().map { CheckIn(it.moment, it.zone, it.day) }
+        val written = try {
+            val (lists, newestFirst) = withContext(databaseDispatcher) { checkIns.getLists() to checkIns.getAllSaved() }
+            val ofEach = newestFirst.asReversed().groupBy { it.list }
+            lists.flatMap { list ->
+                val name = list.name.takeIf { lists.size > 1 }
+                ofEach[list.id].orEmpty().map { CheckIn(it.moment, it.zone, it.day, name) }
+            }
         } catch (e: SQLiteException) {
             Log.e(TAG, "Could not read the check-ins to export", e.withoutMessages())
             return TransferOutcome.ExportNotStarted
@@ -68,7 +78,7 @@ class CheckInTransfer @JvmOverloads constructor(
         val zone = ZoneId.systemDefault()
         // In memory first, to compare with what the document gives back: at most a few
         // megabytes
-        val file = ByteArrayOutputStream().also { CheckInCsv.write(oldestFirst, zone, it) }.toByteArray()
+        val file = ByteArrayOutputStream().also { CheckInCsv.write(written, zone, it) }.toByteArray()
         beforeOpening()
         val output = openToReplace(document) ?: return TransferOutcome.ExportNotOpened
         try {
@@ -80,9 +90,9 @@ class CheckInTransfer @JvmOverloads constructor(
         // Not for ever: a provider can block, say on a connection that is gone, and the user
         // has yet to be told of an export that is written. A blocked read cannot be stopped,
         // so it is left to itself.
-        val check = CoroutineScope(Dispatchers.IO).async { readBack(document, oldestFirst, file, zone) }
+        val check = CoroutineScope(Dispatchers.IO).async { readBack(document, written, file, zone) }
         return withTimeoutOrNull(readBackMillis) { check.await() }
-            ?: TransferOutcome.ExportUnchecked(oldestFirst.size)
+            ?: TransferOutcome.ExportUnchecked(written.size)
     }
 
     // An export is only as good as the import it allows, and the user finds out which when
@@ -120,11 +130,13 @@ class CheckInTransfer @JvmOverloads constructor(
      * Adds the check-ins in [document] that are not saved yet. The whole file is read and
      * checked first: a file with anything wrong in it changes nothing. Saved check-ins are
      * never changed or removed.
+     *
+     * @param openList the list for those that do not say which one they are in
      */
-    suspend fun importFrom(document: Uri): TransferOutcome =
-        turnOf(document).withLock { importNow(document) }
+    suspend fun importFrom(document: Uri, openList: Long): TransferOutcome =
+        turnOf(document).withLock { importNow(document, openList) }
 
-    private suspend fun importNow(document: Uri): TransferOutcome {
+    private suspend fun importNow(document: Uri, openList: Long): TransferOutcome {
         val input = open(document, contentResolver::openInputStream)
             ?: return TransferOutcome.ImportUnreadable
         val contents = try {
@@ -139,13 +151,16 @@ class CheckInTransfer @JvmOverloads constructor(
                 // With what is saved already, no more than one file may hold, in all and for
                 // any one day: or the next export could not be imported
                 val result = withContext(databaseDispatcher) {
-                    checkIns.saveCheckIns(contents.checkIns, LIMITS)
+                    checkIns.saveCheckIns(contents.checkIns, LIMITS, openList, nameForTheFirst)
                 }
                 when (result) {
                     is SaveResult.Saved -> TransferOutcome.Imported(
-                        added = result.count, duplicates = contents.checkIns.size - result.count,
+                        added = result.count, duplicates = contents.checkIns.size - result.count, result.lists,
                     )
                     SaveResult.TooManyInAll -> TransferOutcome.ImportTooManyInAll
+                    SaveResult.TooManyLists -> TransferOutcome.ImportTooManyLists
+                    // Deleted while the file was being read
+                    SaveResult.NoSuchList -> TransferOutcome.ImportNotSaved
                     is SaveResult.TooManyOnOneDay -> TransferOutcome.ImportTooManyOnOneDay(result.day)
                 }
             } catch (e: SQLiteException) {
@@ -259,8 +274,14 @@ sealed interface TransferOutcome {
     /**
      * The file's check-ins are all saved now: [added] new ones, and [duplicates] that were in a
      * minute that already had one.
+     *
+     * @param lists where they are, if there is more than one list now
      */
-    data class Imported(val added: Int, val duplicates: Int) : TransferOutcome
+    data class Imported @JvmOverloads constructor(
+        val added: Int,
+        val duplicates: Int,
+        val lists: SaveResult.Lists? = null,
+    ) : TransferOutcome
 
     /** The file is not a valid export, because of [problem]. Nothing was imported. */
     data class ImportRejected(val problem: CsvProblem) : TransferOutcome
@@ -270,6 +291,9 @@ sealed interface TransferOutcome {
      * ([CheckInCsv.MAX_CHECK_INS]). Nothing was imported.
      */
     data object ImportTooManyInAll : TransferOutcome
+
+    /** With the lists of the file, there would be more than [TimeList.MOST]. Nothing was imported. */
+    data object ImportTooManyLists : TransferOutcome
 
     /**
      * With the file's check-ins, [day] would have more than a file may hold for one day

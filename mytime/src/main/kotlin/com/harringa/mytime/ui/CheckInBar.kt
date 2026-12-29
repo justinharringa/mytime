@@ -85,6 +85,7 @@ import androidx.compose.ui.unit.toSize
 import com.harringa.mytime.JustChanged
 import com.harringa.mytime.JustSaved
 import com.harringa.mytime.R
+import com.harringa.mytime.repository.TimeList
 import com.harringa.mytime.view.inOnePiece
 import com.harringa.mytime.view.inShort
 import com.harringa.mytime.view.isOnTheClockOf
@@ -104,12 +105,14 @@ import kotlinx.coroutines.delay
  * @param leftHanded whether what is on the right is on the left. The button spans the bar, and is
  * at that side where the screen is too low for that.
  * @param enabled whether the button does what it says
+ * @param openList what the list is called that it saves to, or null while there is only one
  */
 @Composable
 internal fun CheckInBar(
     leftHanded: Boolean,
     next: NextCheckIn,
     today: LocalDate,
+    openList: String?,
     onNow: () -> Unit,
     onMoveBy: (Long) -> Unit,
     onTime: () -> Unit,
@@ -149,7 +152,7 @@ internal fun CheckInBar(
             verticalArrangement = Arrangement.spacedBy(if (isTight) 4.dp else Gap),
         ) {
             if (isTiny) {
-                CheckInButton(next, today, enabled, onCheckIn, buttonFocus, isTight = true, isAlone = true)
+                CheckInButton(next, today, openList, enabled, onCheckIn, buttonFocus, isTight = true, isAlone = true)
                 return@Column
             }
             val most = if (isTight) {
@@ -178,7 +181,7 @@ internal fun CheckInBar(
                 StatusLines(next, today, leftHanded, room, most, enabled, onInstead, onUndo, onUndoChanges, buttonFocus)
             }
             val controls = controls(next, today, onNow, onMoveBy, onTime, onDay)
-            val button = @Composable { CheckInButton(next, today, enabled, onCheckIn, buttonFocus, isTight) }
+            val button = @Composable { CheckInButton(next, today, openList, enabled, onCheckIn, buttonFocus, isTight) }
             if (isTight) {
                 TightControls(controls, button, leftHanded)
             } else {
@@ -576,7 +579,7 @@ internal fun ZonedDateTime.timeInOnePiece(): String {
 
 /** Without the day if that is [today]: 5:22 PM, 10:00 PM yesterday, or Tue, Jan 6, 11:00 AM PT after a flight. */
 @Composable
-private fun ZonedDateTime.timeAndDay(today: LocalDate): String {
+internal fun ZonedDateTime.timeAndDay(today: LocalDate): String {
     val time = timeInOnePiece()
     val date = toLocalDate()
     return when {
@@ -1026,6 +1029,7 @@ internal data class FullSizeOrSmaller(private val full: TextUnit) : TextAutoSize
 private fun CheckInButton(
     next: NextCheckIn,
     today: LocalDate,
+    openList: String?,
     enabled: Boolean,
     onCheckIn: (next: NextCheckIn, byTouch: Boolean) -> Unit,
     focus: FocusRequester,
@@ -1100,10 +1104,12 @@ private fun CheckInButton(
                     Text(label, style = style)
                 }
             }
+            val time = goesOnWith?.let { stringResource(R.string.timeForDay, next.moment.timeInOnePiece(), it.asText(today)) }
+                ?: stringResource(R.string.dayAndTime, next.moment.day(today), next.moment.timeInOnePiece())
             Text(
                 next.freeFrom?.let { stringResource(R.string.freeFrom, it.timeInOnePiece()) }
-                    ?: goesOnWith?.let { stringResource(R.string.timeForDay, next.moment.timeInOnePiece(), it.asText(today)) }
-                    ?: stringResource(R.string.dayAndTime, next.moment.day(today), next.moment.timeInOnePiece()),
+                    ?: openList?.let { stringResource(R.string.listAndTime, it.shortened(), time) }
+                    ?: time,
                 Modifier.testTag(TestTags.CHECK_IN_WHEN),
                 textAlign = TextAlign.Center,
                 style = MaterialTheme.typography.bodyMedium,
@@ -1111,3 +1117,9 @@ private fun CheckInButton(
         }
     }
 }
+
+// The start of a long name says which it is, and what comes after it is what the button is for
+private fun String.shortened(): String =
+    if (length <= LONGEST_ON_THE_BUTTON) this else TimeList.cut(this, LONGEST_ON_THE_BUTTON - 1).trimEnd() + "…"
+
+private const val LONGEST_ON_THE_BUTTON = 20

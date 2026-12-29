@@ -139,16 +139,15 @@ public class ChangeCheckInsTest {
         assertEquals("Asia/Tokyo", saved.get(saved.size() - 1).getZone());
     }
 
-    // Later versions fill these. This one does not know what is in them, and must not lose it.
     @Test
-    public void anUndoBringsBackTheColumnsThatThisVersionDoesNotUse() {
-        execute("UPDATE " + DatabaseHelper.CHECKIN_TABLE + " SET day = '2026-01-04', list = 7 WHERE "
+    public void anUndoBringsBackEveryColumn() {
+        execute("UPDATE " + DatabaseHelper.CHECKIN_TABLE + " SET day = '2026-01-04' WHERE "
                 + DatabaseHelper.CHECKIN_DATETIME + " IN (" + at(12, 0).toInstant().toEpochMilli() + ", "
                 + at(17, 0).toInstant().toEpochMilli() + ")");
         final List<String> before = everything();
 
         final ChangedCheckIns changed = change(Map.of(at(17, 0), at(18, 30)), Set.of(at(12, 0)));
-        assertTrue(everything().toString(), everything().toString().contains("list=7"));
+        assertTrue(everything().toString(), everything().toString().contains("day=2026-01-04"));
         assertTrue(provider.undo(changed));
 
         assertEquals(before, everything());
@@ -250,7 +249,7 @@ public class ChangeCheckInsTest {
         assertEquals(2, both.size());
         for (long id : both) {
             final ChangedCheckIns changed = provider.change(
-                    new CheckInChanges(Map.of(id, eight), Map.of(), Set.of(id), List.of()), now());
+                    new CheckInChanges(TimeList.FIRST, Map.of(id, eight), Map.of(), Set.of(id), List.of()), now());
 
             assertNotNull(changed);
             assertEquals(5, provider.getAll().size());
@@ -266,7 +265,7 @@ public class ChangeCheckInsTest {
         for (SavedCheckIn saved : provider.getAllSaved()) {
             seen.put(saved.getId(), saved.getMoment());
         }
-        final CheckInChanges changes = new CheckInChanges(seen, Map.of(), Set.of(), List.of(new CheckInChanges.Added(at(15, 0)), new CheckInChanges.Added(at(15, 20))),
+        final CheckInChanges changes = new CheckInChanges(TimeList.FIRST, seen, Map.of(), Set.of(), List.of(new CheckInChanges.Added(at(15, 0)), new CheckInChanges.Added(at(15, 20))),
                 RangesKt.rangeTo(at(0, 0).toInstant(), at(23, 59).toInstant()));
         provider.saveCheckIns(List.of(new CheckIn(at(14, 30).toInstant(), null)));
         final List<String> before = everything();
@@ -283,7 +282,7 @@ public class ChangeCheckInsTest {
         final List<String> before = everything();
         final ZonedDateTime night = at(0, 0).plusDays(1).plusHours(1);
 
-        final ChangedCheckIns changed = provider.change(new CheckInChanges(
+        final ChangedCheckIns changed = provider.change(new CheckInChanges(TimeList.FIRST,
                 Map.of(in, at(17, 0).toInstant()), Map.of(), Set.of(),
                 List.of(new CheckInChanges.Added(night, DAY, List.of(in))), null, Collections.singletonMap(in, DAY)), now());
 
@@ -299,11 +298,11 @@ public class ChangeCheckInsTest {
     public void aTimeThatIsMovedCanGetADayAndLoseIt() {
         final long out = idAt(at(17, 0));
         final Instant night = at(17, 0).plusHours(8).toInstant();
-        assertNotNull(provider.change(new CheckInChanges(Map.of(out, at(17, 0).toInstant()), Map.of(out, night), Set.of(), List.of(),
+        assertNotNull(provider.change(new CheckInChanges(TimeList.FIRST, Map.of(out, at(17, 0).toInstant()), Map.of(out, night), Set.of(), List.of(),
                 null, Map.of(out, DAY)), now()));
         assertEquals(DAY, provider.getAllSaved().get(0).getDay());
 
-        assertNotNull(provider.change(new CheckInChanges(Map.of(out, night), Map.of(out, at(17, 0).toInstant()), Set.of(), List.of(),
+        assertNotNull(provider.change(new CheckInChanges(TimeList.FIRST, Map.of(out, night), Map.of(out, at(17, 0).toInstant()), Set.of(), List.of(),
                 null, Collections.singletonMap(out, null)), now()));
         assertNull(provider.getAllSaved().get(0).getDay());
     }
@@ -328,7 +327,7 @@ public class ChangeCheckInsTest {
             seen.put(idAt(moment), moment.toInstant());
             gone.add(idAt(moment));
         }
-        return new CheckInChanges(seen, to, gone,
+        return new CheckInChanges(TimeList.FIRST, seen, to, gone,
                 Arrays.stream(added).map(CheckInChanges.Added::new).collect(Collectors.toList()));
     }
 

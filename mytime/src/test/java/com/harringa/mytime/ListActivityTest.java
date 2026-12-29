@@ -1,0 +1,326 @@
+package com.harringa.mytime;
+
+import static com.harringa.mytime.testing.TimePickerDialogKt.letADoubleTapPass;
+import static com.harringa.mytime.testing.TimePickerDialogKt.timePicker;
+import static com.harringa.mytime.testing.Waits.waitUntil;
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
+import static org.robolectric.Shadows.shadowOf;
+
+import android.app.Application;
+import android.content.Intent;
+import androidx.test.core.app.ActivityScenario;
+import androidx.test.core.app.ApplicationProvider;
+import com.harringa.mytime.repository.CheckInContentProvider;
+import com.harringa.mytime.repository.SavedCheckIn;
+import com.harringa.mytime.repository.TimeList;
+import com.harringa.mytime.testing.Databases;
+import com.harringa.mytime.testing.Message;
+import com.harringa.mytime.testing.ResetCheckInContentProviderRule;
+import com.harringa.mytime.testing.Screen;
+import com.harringa.mytime.testing.TimePickerDialog;
+import com.harringa.mytime.ui.TestTags;
+import java.time.Duration;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.ZonedDateTime;
+import java.util.List;
+import org.junit.Before;
+import org.junit.Rule;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.annotation.Config;
+import org.robolectric.annotation.GraphicsMode;
+
+/** The screen for a new list, and to change or delete one. */
+@RunWith(RobolectricTestRunner.class)
+@Config(sdk = {28, 36}, qualifiers = PickerScreens.PHONE)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+public class ListActivityTest {
+
+    private static final long WORK = TimeList.FIRST;
+
+    @Rule
+    public final ResetCheckInContentProviderRule resetProvider = new ResetCheckInContentProviderRule();
+
+    @Rule
+    public final Screen screen = new Screen();
+
+    private final Application application = ApplicationProvider.getApplicationContext();
+    private Preferences preferences;
+    private CheckInContentProvider provider;
+
+    @Before
+    public void openTheDatabase() {
+        provider = CheckInContentProvider.getInstance(application);
+        preferences = new Preferences(application);
+    }
+
+    // ---- A new one ----
+
+    @Test
+    public void theSecondListAlsoNamesTheFirst() {
+        save(WORK, 9, 17);
+        final List<SavedCheckIn> before = provider.getAllSaved();
+        try (ActivityScenario<ListActivity> scenario = launch(null)) {
+            assertEquals("New list", screen.tagged(TestTags.SCREEN_TITLE).text());
+            assertEquals("Work", screen.tagged(TestTags.FIRST_LIST_NAME).typed());
+            assertFalse(screen.tagged(TestTags.HAS_A_TARGET).isSelected());
+            assertEquals(List.of(), screen.allTagged(TestTags.DAILY_TARGET));
+            assertEquals(List.of(), screen.allTagged(TestTags.DELETE_LIST));
+
+            screen.tagged(TestTags.LIST_NAME).type(" Guitar ");
+            save();
+            waitUntilClosed(scenario);
+        }
+        final List<TimeList> lists = provider.getLists();
+        assertEquals(List.of(new TimeList(WORK, "Work"), new TimeList(2, "Guitar")), lists);
+        assertEquals(2, preferences.getOpenList());
+        assertNull(preferences.targetOf(2));
+        // The first is as it was
+        assertEquals(Duration.ofHours(8), preferences.targetOf(WORK));
+        assertEquals(before, provider.getAllSaved());
+    }
+
+    @Test
+    public void aThirdOneAsksForItsOwnNameOnlyAndCanHaveATarget() {
+        provider.addList("Guitar", "Work");
+        try (ActivityScenario<ListActivity> scenario = launch(null)) {
+            assertEquals(List.of(), screen.allTagged(TestTags.FIRST_LIST_NAME));
+            screen.tagged(TestTags.LIST_NAME).type("Reading");
+            tap(TestTags.HAS_A_TARGET);
+            assertEquals("8 hours", screen.tagged(TestTags.SETTING_VALUE).text());
+            tap(TestTags.DAILY_TARGET);
+            letADoubleTapPass();
+            final TimePickerDialog dialog = timePicker(screen);
+            dialog.set(0, 45);
+            dialog.ok();
+            assertEquals("45 minutes", screen.tagged(TestTags.SETTING_VALUE).text());
+
+            // The phone is turned
+            scenario.recreate();
+            waitUntil("the form", () -> !screen.allTagged(TestTags.SAVE_LIST).isEmpty());
+            letADoubleTapPass();
+            assertEquals("Reading", screen.tagged(TestTags.LIST_NAME).typed());
+            save();
+            waitUntilClosed(scenario);
+        }
+        assertEquals("Reading", provider.getLists().get(2).getName());
+        assertEquals(Duration.ofMinutes(45), preferences.targetOf(3));
+    }
+
+    @Test
+    public void aNameIsNeededAndNoneThatThereIs() {
+        try (ActivityScenario<ListActivity> scenario = launch(null)) {
+            save();
+            assertShows("Type a name");
+            screen.tagged(TestTags.LIST_NAME).type("work");
+            assertShows("Another list has this name");
+            save();
+            assertEquals(1, provider.getLists().size());
+            screen.tagged(TestTags.FIRST_LIST_NAME).type("  ");
+            assertShows("Type a name");
+            save();
+            screen.settle();
+            assertEquals(List.of(new TimeList(WORK, null)), provider.getLists());
+        }
+        provider.addList("Guitar", "Work");
+        try (ActivityScenario<ListActivity> scenario = launch(null)) {
+            screen.tagged(TestTags.LIST_NAME).type("GUITAR");
+            save();
+            waitUntil("the message", () -> shows("Another list has this name"));
+            scenario.onActivity(activity -> assertFalse(activity.isFinishing()));
+            assertEquals(2, provider.getLists().size());
+        }
+    }
+
+    @Test
+    public void whatCannotBeSavedSaysSoAndStays() {
+        // It is made when it is first used
+        provider.getLists();
+        Databases.refuseLists(application);
+        try (ActivityScenario<ListActivity> scenario = launch(null)) {
+            screen.tagged(TestTags.LIST_NAME).type("Guitar");
+            save();
+            waitUntil("the message", () -> shows("The list could not be saved. The phone may be out of space."));
+            assertEquals("Guitar", screen.tagged(TestTags.LIST_NAME).typed());
+            assertEquals(List.of(new TimeList(WORK, null)), provider.getLists());
+            assertEquals(WORK, preferences.getOpenList());
+        }
+    }
+
+    @Test
+    public void aDoubleTapMakesOne() {
+        provider.addList("Guitar", "Work");
+        try (ActivityScenario<ListActivity> scenario = launch(null)) {
+            screen.tagged(TestTags.LIST_NAME).type("Reading");
+            screen.tagged(TestTags.SAVE_LIST).scrollIntoView();
+            screen.tagged(TestTags.SAVE_LIST).clickTwice();
+            waitUntilClosed(scenario);
+        }
+        assertEquals(3, provider.getLists().size());
+    }
+
+    // ---- One that there is ----
+
+    @Test
+    public void aListGetsAnotherNameAndLosesItsTarget() {
+        provider.addList("Guitar", "Work");
+        save(WORK, 9, 17);
+        final List<SavedCheckIn> before = provider.getAllSaved();
+        try (ActivityScenario<ListActivity> scenario = launch(WORK)) {
+            assertEquals("Edit list", screen.tagged(TestTags.SCREEN_TITLE).text());
+            assertEquals("Work", screen.tagged(TestTags.LIST_NAME).typed());
+            assertEquals("8 hours", screen.tagged(TestTags.SETTING_VALUE).text());
+            screen.tagged(TestTags.LIST_NAME).type("Office");
+            tap(TestTags.HAS_A_TARGET);
+            save();
+            waitUntilClosed(scenario);
+        }
+        assertEquals("Office", provider.getLists().get(0).getName());
+        assertNull(preferences.targetOf(WORK));
+        assertEquals(before, provider.getAllSaved());
+    }
+
+    @Test
+    public void deletingSaysHowManyCheckInsGoWithIt() {
+        final long guitar = provider.addList("Guitar", "Work");
+        save(WORK, 9, 17);
+        save(guitar, 18, 19);
+        preferences.setOpenList(guitar);
+        preferences.setTarget(guitar, Duration.ofHours(1));
+        try (ActivityScenario<ListActivity> scenario = launch(guitar)) {
+            Message question = askToDelete();
+            question.button("Cancel").click();
+            assertFalse(question.isShowing());
+            assertEquals(4, provider.getAllSaved().size());
+
+            // And one more while the user is asked
+            letADoubleTapPass();
+            question = askToDelete();
+            save(guitar, 20);
+            letADoubleTapPass();
+            question.button("Delete 2 check-ins").click();
+            waitUntil("the question again", () -> shows("Delete 3 check-ins"));
+            assertEquals(5, provider.getAllSaved().size());
+            letADoubleTapPass();
+            screen.latestMessage().button("Delete 3 check-ins").click();
+            waitUntilClosed(scenario);
+        }
+        assertEquals(List.of(new TimeList(WORK, "Work")), provider.getLists());
+        assertEquals(2, provider.getAllSaved().size());
+        assertEquals(WORK, preferences.getOpenList());
+        assertNull(preferences.targetOf(guitar));
+    }
+
+    @Test
+    public void theQuestionStaysThroughARotation() {
+        final long guitar = provider.addList("Guitar", "Work");
+        save(guitar, 18, 19);
+        try (ActivityScenario<ListActivity> scenario = launch(guitar)) {
+            askToDelete();
+            scenario.recreate();
+            waitUntil("the question", () -> shows("Delete 2 check-ins"));
+            assertEquals(2, provider.getAllSaved().size());
+        }
+    }
+
+    @Test
+    public void whatCannotBeDeletedSaysSo() {
+        final long guitar = provider.addList("Guitar", "Work");
+        save(guitar, 18, 19);
+        Databases.refuseToDelete(application);
+        try (ActivityScenario<ListActivity> scenario = launch(guitar)) {
+            final Message question = askToDelete();
+            letADoubleTapPass();
+            question.button("Delete 2 check-ins").click();
+            waitUntil("the message", () -> shows("The list could not be deleted. It is as it was."));
+            assertEquals(2, provider.countIn(guitar));
+        }
+    }
+
+    // The last one: there is always one to check in to
+    @Test
+    public void theOnlyListCannotBeDeleted() {
+        final long guitar = provider.addList("Guitar", "Work");
+        assertTrue(provider.deleteList(WORK, 0));
+        try (ActivityScenario<ListActivity> scenario = launch(guitar)) {
+            assertEquals(List.of(), screen.allTagged(TestTags.DELETE_LIST));
+        }
+    }
+
+    // ---- From Settings ----
+
+    @Test
+    public void settingsHasTheTargetOfTheOpenListAndOpensIt() {
+        final long guitar = provider.addList("Guitar", "Work");
+        preferences.setOpenList(guitar);
+        try (ActivityScenario<SettingsActivity> scenario = ActivityScenario.launch(SettingsActivity.class)) {
+            waitUntil("the list", () -> screen.tagged(TestTags.SETTING_VALUE).text().equals("Guitar: None"));
+            letADoubleTapPass();
+            screen.tagged(TestTags.DAILY_TARGET).click();
+            final Intent edit = shadowOf(application).getNextStartedActivity();
+            assertEquals(guitar, edit.getLongExtra("list", 0));
+
+            preferences.setTarget(guitar, Duration.ofHours(1));
+            scenario.recreate();
+            waitUntil("the target", () -> screen.tagged(TestTags.SETTING_VALUE).text().equals("Guitar: 1 hour"));
+        }
+    }
+
+    private Message askToDelete() {
+        tap(TestTags.DELETE_LIST);
+        waitUntil("the question", () -> {
+            screen.settle();
+            return screen.latestMessage() != null && screen.latestMessage().isShowing();
+        });
+        final Message question = screen.latestMessage();
+        assertTrue(shows("Delete Guitar?"));
+        assertTrue(shows("Its 2 check-ins are deleted with it. This cannot be undone. To keep a copy, export your check-ins first."));
+        return question;
+    }
+
+    private void save() {
+        tap(TestTags.SAVE_LIST);
+    }
+
+    private void tap(String tag) {
+        screen.tagged(tag).scrollIntoView();
+        screen.tagged(tag).click();
+        screen.settle();
+    }
+
+    private boolean shows(String text) {
+        return screen.texts().stream().anyMatch(it -> it.text().equals(text));
+    }
+
+    private void assertShows(String text) {
+        assertTrue(text, shows(text));
+    }
+
+    private ActivityScenario<ListActivity> launch(Long list) {
+        final ActivityScenario<ListActivity> scenario = ActivityScenario.launch(ListActivity.intent(application, list));
+        waitUntil("the form", () -> !screen.allTagged(TestTags.SAVE_LIST).isEmpty());
+        letADoubleTapPass();
+        return scenario;
+    }
+
+    private static void waitUntilClosed(ActivityScenario<ListActivity> scenario) {
+        final boolean[] isFinishing = new boolean[1];
+        waitUntil("the screen to close", () -> {
+            scenario.onActivity(activity -> isFinishing[0] = activity.isFinishing());
+            return isFinishing[0];
+        });
+    }
+
+    private void save(long list, int... hours) {
+        for (int hour : hours) {
+            assertNotNull(provider.saveNew(
+                    list, LocalDate.of(2026, 1, 5).atTime(hour, 0).atZone(ZoneId.systemDefault()), ZonedDateTime.now()));
+        }
+    }
+}

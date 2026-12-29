@@ -184,7 +184,7 @@ private val SheetValues = setOf(SheetValue.Hidden, SheetValue.Expanded)
 internal fun DaySheetDialog(
     sheet: DaySheet,
     checkIns: CheckInList,
-    dailyTarget: Duration,
+    dailyTarget: Duration?,
     leftHanded: Boolean,
     now: ZonedDateTime,
     justChanged: JustChanged?,
@@ -315,7 +315,7 @@ private fun DiscardQuestion(actions: DaySheetActions, onDiscard: () -> Unit) {
 private fun ColumnScope.SheetContent(
     sheet: DaySheet,
     checkIns: CheckInList,
-    dailyTarget: Duration,
+    dailyTarget: Duration?,
     leftHanded: Boolean,
     now: ZonedDateTime,
     justChanged: JustChanged?,
@@ -763,7 +763,7 @@ private fun ColumnScope.Handle(height: Dp, modifier: Modifier, onClick: () -> Un
 private fun Title(
     sheet: DaySheet,
     checkIns: CheckInList,
-    dailyTarget: Duration,
+    dailyTarget: Duration?,
     now: ZonedDateTime,
     focus: FocusRequester?,
     isTight: Boolean,

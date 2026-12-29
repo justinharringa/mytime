@@ -1,5 +1,6 @@
 package com.harringa.mytime.testing;
 
+import com.harringa.mytime.repository.TimeList;
 import com.harringa.mytime.repository.CheckIn;
 import com.harringa.mytime.repository.CheckInContentProvider;
 import com.harringa.mytime.repository.SavedCheckIn;
@@ -19,7 +20,7 @@ public final class CheckIns {
 
     /** As the big button does. Returns whether it was saved. */
     public static boolean save(CheckInContentProvider provider, LocalDateTime checkIn) {
-        return provider.saveNew(checkIn.atZone(ZoneId.systemDefault()), ZonedDateTime.now()) != null;
+        return provider.saveNew(TimeList.FIRST, checkIn.atZone(ZoneId.systemDefault()), ZonedDateTime.now()) != null;
     }
 
     /** Check-ins at these moments as older versions of the app saved them. */

@@ -43,7 +43,8 @@ private const val BETWEEN_SPANS = "    "
  * their zones, if the user was in more than one.
  * @param total the time between the check-ins, or that the day is missing a check-in
  * @param isMissingACheckIn whether the day is over and a check-in has no pair: there is one to add
- * @param reachedTarget whether [total] is a total of at least the target
+ * @param reachedTarget whether [total] is a total of at least the target. Without a target there is none to reach.
+ * @param isBelowTarget whether the day has ended with less than the target, or is missing a check-in
  * @param isOver whether the day is before today, and the user is not checked in on it any more. The total of today is still on its way.
  * @param spokenTotal [total] in words
  * @param spoken the whole row as one sentence. The visible texts do not read aloud well
@@ -57,6 +58,7 @@ class Day(
     val total: String,
     val isMissingACheckIn: Boolean,
     val reachedTarget: Boolean,
+    val isBelowTarget: Boolean,
     val isOver: Boolean,
     val spokenTotal: String,
     val spoken: String,
@@ -65,7 +67,7 @@ class Day(
 
         /**
          * @param checkIns the check-ins of one day, earliest first, and at least one
-         * @param target the total at which the day has reached its target
+         * @param target the total at which the day has reached its target, or null for none
          * @param resources for the texts, in the language of their configuration
          * @param clock for the times
          * @param isOpen whether the user is still checked in on that day: see [dayTotal]
@@ -75,7 +77,7 @@ class Day(
         @JvmOverloads
         fun of(
             checkIns: List<ZonedDateTime>,
-            target: Duration,
+            target: Duration?,
             resources: Resources,
             clock: PhoneClock,
             isOpen: Boolean = false,
@@ -84,6 +86,7 @@ class Day(
             val today = LocalDate.now()
             val totalTime = dayTotal(checkIns, today, isOpen, date)
             val goesOn = date == today || isOpen
+            val isOver = date.isBefore(today) && !isOpen
             val zone = ZoneOfDay.of(checkIns, goesOn, ZoneId.systemDefault(), clock)
             val namesZones = zone == ZoneOfDay.Several
             return Day(
@@ -92,8 +95,9 @@ class Day(
                 times = checkIns.chunked(2).joinToString(BETWEEN_SPANS) { it.span(goesOn, namesZones, resources, clock) },
                 total = totalTime?.inShort() ?: resources.getString(R.string.missingCheckInText),
                 isMissingACheckIn = totalTime == null,
-                reachedTarget = totalTime != null && totalTime >= target,
-                isOver = date.isBefore(today) && !isOpen,
+                reachedTarget = totalTime != null && target != null && totalTime >= target,
+                isBelowTarget = isOver && (totalTime == null || target != null && totalTime < target),
+                isOver = isOver,
                 spokenTotal = totalTime?.let { resources.getString(R.string.totalDescription, it.inWords(resources)) }
                     ?: resources.getString(R.string.missingCheckInText),
                 spoken = describe(date, checkIns, totalTime, goesOn, zone, resources, clock),

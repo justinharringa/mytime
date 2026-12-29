@@ -13,6 +13,9 @@
     <string name="alreadySavedButton">Already saved</string>
     <!-- %1$s is a time as the phone shows it: 5:23 PM -->
     <string name="freeFrom">Next from %1$s</string>
+    <!-- While there is more than one list, the name of the one that it saves to, and dayAndTime or timeForDay:
+         Work · Today, 5:22 PM -->
+    <string name="listAndTime">%1$s · %2$s</string>
     <!-- Under them, what they save. %1$s is the day, Today or Mon, Jan 5, and %2$s the time -->
     <string name="dayAndTime">%1$s, %2$s</string>
     <!-- The same after a check-out past midnight, while a check-in goes on with that shift. %1$s is the time, and
@@ -99,6 +102,8 @@
     <string name="checkInNotSavedOnDayMessage">The check-in at %1$s on %2$s could not be saved.</string>
     <!-- In place of the list while there is no check-in. "Check In" is the button's label. -->
     <string name="noCheckInsYet">No check-ins yet. Tap Check In when you start, and Check Out when you stop.</string>
+    <!-- The same for one of several lists. %1$s is its name: Guitar -->
+    <string name="noCheckInsInListYet">No check-ins in %1$s yet. Tap Check In when you start, and Check Out when you stop.</string>
     <string name="checkInListDescription">List of check-in times grouped by date</string>
 
     <!-- In a day's row: %1$s is the time of the check-in that is still open -->
@@ -229,6 +234,15 @@
         <item quantity="one">The file\'s only check-in is saved already, so nothing was added.</item>
         <item quantity="other">All %,d check-ins in the file are saved already, so nothing was added.</item>
     </plurals>
+    <!-- After any of those, while there is more than one list. %1$s is the names of those that the check-ins are in:
+         Work, Guitar (new) -->
+    <plurals name="importedIntoLists">
+        <item quantity="one">List: %1$s.</item>
+        <item quantity="other">Lists: %1$s.</item>
+    </plurals>
+    <string name="newListInMessage">%1$s (new)</string>
+    <!-- When the import has made the second list, and the first had no name so far. %1$s is nameForTheFirstList. -->
+    <string name="importNamedTheFirst">The check-ins that you had are in the list “%1$s” now. To give it another name, open it and tap Edit list in the menu.</string>
     <string name="importedNoCheckIns">The file has no check-ins in it, so there was nothing to import.</string>
     <!-- %1$s is one of the sentences below, which says what is wrong with the file -->
     <string name="importNothingImported">%1$s Nothing was imported, and your check-ins are unchanged.</string>
@@ -241,8 +255,11 @@
          as the file writes one: 2026-01-05T09:00-05:00, 2026-01-05T09:00-05:00,America/New_York,
          or 2026-01-05T09:00-05:00,America/New_York,2026-01-05 -->
     <string name="importNotACheckIn">Line %1$s is not a check-in time: %2$s. A check-in time looks like %3$s.</string>
-    <!-- %1$s is a line number -->
-    <string name="importNewerValue">Line %1$s has something in its last column, which this version of My Time cannot read yet. Update My Time, then import the file again.</string>
+    <!-- %1$s is a line number, and %2$d the most characters that the name of a list can have: 40 -->
+    <plurals name="importNotAListName">
+        <item quantity="one">Line %1$s has a name for its list that My Time cannot use. A name can have up to %2$d character.</item>
+        <item quantity="other">Line %1$s has a name for its list that My Time cannot use. A name can have up to %2$d characters.</item>
+    </plurals>
     <string name="importLineTooLong">Line %1$s is too long to be a check-in time.</string>
     <!-- %,d is the most check-ins a file may hold: 100,000 -->
     <plurals name="importTooManyCheckIns">
@@ -265,6 +282,11 @@
         <item quantity="one">With this file, My Time would hold more than %,d check-in, which is more than it can export and import again.</item>
         <item quantity="other">With this file, My Time would hold more than %,d check-ins, which is more than it can export and import again.</item>
     </plurals>
+    <!-- %d is the most lists there can be: 50 -->
+    <plurals name="importTooManyLists">
+        <item quantity="one">With this file, My Time would have more than %d list, which is more than it can keep.</item>
+        <item quantity="other">With this file, My Time would have more than %d lists, which is more than it can keep.</item>
+    </plurals>
     <!-- %1$s is a line number -->
     <string name="importCutShort">The file stops after line %1$s, before the last line of an export, so part of it is missing.</string>
     <!-- %1$s is a line number, %2$,d the number of check-ins that line says the file holds,
@@ -284,8 +306,54 @@
     <string name="moreOptions">More options</string>
     <string name="navigateUp">Navigate up</string>
 
+    <!-- The lists of the user: one for work, one for guitar. While there is more than one, each has a tab under the top
+         bar. This is what TalkBack reads for that of a list that the user is checked in to, which has a clock on it. -->
+    <string name="listCheckedIn">%1$s, checked in</string>
+    <!-- The button at the end of the tabs, where they do not all fit. It opens a menu of all lists. Short. -->
+    <string name="allListsButton">All</string>
+    <!-- What TalkBack reads for it, and with the names of the lists that the user is checked in to and whose tabs are out
+         of sight: All lists, checked in to Side project -->
+    <string name="allLists">All lists</string>
+    <string name="allListsCheckedIn">%1$s, checked in to %2$s</string>
+    <!-- The two screens for a list, and the menu entries that open them. The second is for the one that is open. -->
+    <string name="newListTitle">New list</string>
+    <string name="editListTitle">Edit list</string>
+    <!-- What a list is called: the field for it, and what is wrong with what is in there -->
+    <string name="listName">Name</string>
+    <string name="listNameMissing">Type a name</string>
+    <string name="listNameTaken">Another list has this name</string>
+    <!-- Under dailyTargetTitle there, with a switch. While that is on, targetTitle is under it, with the target. -->
+    <string name="listTargetExplanation">A day\'s total is green once it gets there, and red if the day has ended below it. Without one, it is neither.</string>
+    <string name="targetTitle">Target</string>
+    <string name="targetExplanation">Hours and minutes a day</string>
+    <!-- With the second list, the one that the user had all along gets a name too. usualFirstList is filled in. -->
+    <string name="firstListTitle">The list you have now</string>
+    <string name="firstListExplanation">It needs a name too, so that you can tell the two apart. Its check-ins stay as they are.</string>
+    <string name="usualFirstList">Work</string>
+    <!-- What it is called when an import brings the second one, and the user has not been asked -->
+    <string name="nameForTheFirstList">My list</string>
+    <string name="createListButton">Create list</string>
+    <string name="deleteListButton">Delete list</string>
+    <!-- %1$s is its name -->
+    <string name="deleteListTitle">Delete %1$s?</string>
+    <plurals name="deleteListQuestion">
+        <item quantity="one">Its %,d check-in is deleted with it. This cannot be undone. To keep a copy, export your check-ins first.</item>
+        <item quantity="other">Its %,d check-ins are deleted with it. This cannot be undone. To keep a copy, export your check-ins first.</item>
+    </plurals>
+    <string name="deleteEmptyList">It has no check-ins.</string>
+    <plurals name="deleteCheckInsButton">
+        <item quantity="one">Delete %,d check-in</item>
+        <item quantity="other">Delete %,d check-ins</item>
+    </plurals>
+    <!-- %1$d is the most lists there can be: 50 -->
+    <string name="tooManyLists">My Time can keep %1$d lists, and you have that many. Delete one to make room.</string>
+    <string name="listNotSaved">The list could not be saved. The phone may be out of space.</string>
+    <string name="listNotDeleted">The list could not be deleted. It is as it was.</string>
+
     <!-- The totals by week, month and year, and the menu entry that opens them -->
     <string name="totalsTitle">Totals</string>
+    <!-- Of one of several lists: %1$s is its name -->
+    <string name="totalsOfList">Totals · %1$s</string>
     <!-- In the top bar of the main screen, a button that opens them. %1$s is the total: 30h 53m, and for
          TalkBack 30 hours 53 minutes -->
     <string name="thisWeekTotal">This week %1$s</string>
@@ -324,6 +392,10 @@
     <!-- What a day's total is measured by. Also the title of the dialog that sets
          it. Its value is shown as durationHours, durationMinutes or both. -->
     <string name="dailyTargetTitle">Daily target</string>
+    <!-- Its value while there is more than one list: the name of the one that is open, and its target or noTarget -->
+    <string name="targetOfList">%1$s: %2$s</string>
+    <string name="noTarget">None</string>
+    <string name="targetOfListExplanation">Each list has its own, or none.</string>
     <string name="dailyTargetExplanation">A day\'s total is green with a check mark once it gets there. A day that has ended below it is red.</string>
     <!-- A switch, off at first: they are on the right then, or as wide as the screen -->
     <string name="leftHandedTitle">Left-handed</string>
@@ -335,13 +407,16 @@
          their labels above: checkInButton, checkOutButton, dayButton, timeButton,
          minuteBefore, minuteAfter, now, checkInInsteadButton,
          checkOutInsteadButton, undoButton, missingCheckInText, addATimeButton, addABreakButton, saveButton, exportTitle,
-         importTitle, settingsTitle, leftHandedTitle and totalsTitle.
+         importTitle, settingsTitle, leftHandedTitle, newListTitle, editListTitle and totalsTitle.
          &#160; keeps a label on one line. -->
     <string name="helpTitle">Help</string>
     <string name="helpCheckingInTitle">Checking in and out</string>
     <string name="helpCheckingIn">Tap Check In when you start, and Check Out when you stop, as often as you like in a day. My Time adds up the time between. While you are checked in, today\'s total goes up to now.</string>
+    <!-- %1$s is one of the two below it -->
+    <string name="helpTotals">A day\'s total is green with a check mark once it reaches your daily target. A day that has ended below it is red. %1$s To change it, go to Settings in the menu. Left-handed, also there, puts the minute buttons, Save and Undo closer to your left thumb.</string>
     <!-- %1$s is the daily target: 8 hours -->
-    <string name="helpTotals">A day\'s total is green with a check mark once it reaches your daily target. A day that has ended below it is red. The target is %1$s. To change it, go to Settings in the menu. Left-handed, also there, puts the minute buttons, Save and Undo closer to your left thumb.</string>
+    <string name="helpTarget">The target is %1$s.</string>
+    <string name="helpNoTarget">The list that is open has none.</string>
     <string name="helpPeriods">This week\'s total is at the top. Tap it, or Totals in the menu, for every week, month and year. Their averages leave out today.</string>
     <string name="helpAnotherTimeTitle">Another time</string>
     <string name="helpAnotherTime">Time sets any time, and Day any day up to tomorrow. −1&#160;min and +1&#160;min go back or on by a minute with each tap, and Now goes back to now. The big button says what it saves, and nothing is saved before you tap it.</string>
@@ -351,8 +426,10 @@
     <string name="helpMissing">A day that you forgot to check out of says Missing a time. Tap the day, then Add a time.</string>
     <string name="helpInAndOut">In and out take turns, by the clock. So a time that you add before others changes what those are: a Check In after it becomes a Check Out. My Time says what would come of it, before you save.</string>
     <string name="helpMidnight">If you work past midnight, the whole shift counts for the day it began on. If you forgot to check out and are starting a new day, tap Check in instead. After 14 hours, the big button says Check In again, and Check out instead still ends the shift. If you travel, each time stays what the clock showed where you were, and a check-out after a flight counts for the day you checked in.</string>
+    <string name="helpListsTitle">Separate lists</string>
+    <string name="helpLists">To keep other hours apart, such as those for guitar, tap New list in the menu. Each list has its own days, totals and daily target, or none. Tap its name at the top to open it. You can be checked in to more than one. Edit list in the menu changes its name or target, or deletes it.</string>
     <string name="helpFilesTitle">A backup, or a new phone</string>
-    <string name="helpFiles">In the menu, Export check-ins saves them all to a file, and Import check-ins adds the ones in a file to those you have. Importing never changes or deletes a check-in.</string>
+    <string name="helpFiles">In the menu, Export check-ins saves them all to a file, and Import check-ins adds the ones in a file to those you have. Each goes to the list of its name, or else to the one that is open. Importing never changes or deletes a check-in.</string>
 
     <!-- The About screen, and the menu entry that opens it -->
     <string name="aboutTitle">About</string>
