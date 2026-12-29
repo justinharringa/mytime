@@ -34,7 +34,7 @@ class Preferences(context: Context) {
     // The first has the one from before there were others
     private fun targetKey(list: Long) = if (list == TimeList.FIRST) DAILY_TARGET_MINUTES else "$DAILY_TARGET_MINUTES-$list"
 
-    /** The number of the list that the main screen shows. It may be deleted by now. */
+    /** The number of the list that was opened last. It may be deleted by now. */
     var openList: Long
         get() = saved.getLong(OPEN_LIST, TimeList.FIRST)
         set(value) = saved.edit().putLong(OPEN_LIST, value).apply()

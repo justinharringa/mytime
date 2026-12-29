@@ -100,7 +100,7 @@ object CheckInCsv {
      */
     private const val MAX_DAYS_FROM_ITS_DATE = 3
 
-    /** The longest line [read] takes in. A check-in that this version writes has fewer than 200. */
+    /** The longest line [read] takes in. A check-in that this version writes has fewer than 300. */
     const val MAX_LINE_LENGTH = 1_000
 
     // What a spreadsheet expects of a .csv file (RFC 4180)

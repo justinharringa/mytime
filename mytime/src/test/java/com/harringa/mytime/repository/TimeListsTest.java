@@ -167,6 +167,14 @@ public class TimeListsTest {
 
         assertNull(provider.addList("Same", "same"));
         assertEquals(List.of(new TimeList(WORK, null)), provider.getLists());
+
+        // An import has made one while the user was asked for both names
+        save(WORK, 9, 0);
+        importInto(WORK, in("Reading", 9));
+        assertEquals("My list", provider.getLists().get(0).getName());
+        assertNull(provider.addList("Guitar", "reading"));
+        assertNotNull(provider.addList("Guitar", "Work"));
+        assertEquals(List.of("Work", "Reading", "Guitar"), provider.getLists().stream().map(TimeList::getName).collect(Collectors.toList()));
     }
 
     @Test

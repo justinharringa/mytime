@@ -42,6 +42,7 @@ import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
@@ -548,7 +549,55 @@ public class MyTimeMainActivityListsTest {
                 assertTrue(name + " " + Arrays.toString(place), place[2] - place[0] >= RuntimeEnvironment.getApplication().getResources().getDisplayMetrics().density * 56);
             }
             assertEquals("All lists, checked in to Work", screen.tagged(TestTags.ALL_LISTS).contentDescription());
+
+            // And the open one comes back for who picks it, though it is open already
+            assertEquals(List.of(), tabsInView("Work"));
+            screen.tagged(TestTags.ALL_LISTS).click();
+            screen.menuItems().get(0).click();
+            waitUntil("the menu to close", () -> screen.menuItems().isEmpty());
+            assertEquals(1, tabsInView("Work").size());
         }
+    }
+
+    // The clock of "All" comes because the row goes there
+    @Test
+    @Config(sdk = {28, 36}, qualifiers = PickerScreens.PHONE)
+    public void theLastTabIsInViewWhenItIsOpen() {
+        long last = 0;
+        for (String name : List.of("Guitar", "Volunteering", "Running", "Reading", "Garden", "Spanish", "Side project")) {
+            last = provider.addList(name, "Work");
+        }
+        save(WORK, 0, "09:00");
+        preferences.setOpenList(last);
+        try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
+            assertEquals("All lists, checked in to Work", screen.tagged(TestTags.ALL_LISTS).contentDescription());
+            assertFalse(tab("Side project").isPartlyHidden());
+        }
+    }
+
+    // Or the tabs beside it would move with each clock that comes or goes, and take it away again
+    @Test
+    @Config(sdk = 36)
+    public void theButtonForAllListsIsAsWideWithAClock() {
+        for (String name : List.of("Guitar", "Volunteering", "Running", "Reading", "Garden", "Spanish", "Side project")) {
+            provider.addList(name, "Work");
+        }
+        final List<String> without = new ArrayList<>();
+        final List<String> with = new ArrayList<>();
+        for (List<String> places : List.of(without, with)) {
+            for (float text : new float[] {1f, 1.5f, 1.8f, 2f}) {
+                RuntimeEnvironment.setFontScale(text);
+                try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
+                    final Node all = screen.tagged(TestTags.ALL_LISTS);
+                    assertEquals(places == with ? "All lists, checked in to Side project" : "All lists", all.contentDescription());
+                    places.add(Arrays.toString(all.bounds()));
+                }
+            }
+            if (places == without) {
+                save(provider.getLists().get(7).getId(), 0, "09:00");
+            }
+        }
+        assertEquals(without, with);
     }
 
     // Its end is cut off, but not its clock and the start of its name
@@ -699,6 +748,11 @@ public class MyTimeMainActivityListsTest {
         try (ActivityScenario<MyTimeMainActivity> scenario = launch()) {
             assertEquals("Client Miller Team Delta Phase 2 · Today, 5:22 PM", screen.checkInWhen());
         }
+    }
+
+    private List<Node> tabsInView(String name) {
+        return screen.allTagged(TestTags.LIST_TAB).stream()
+                .filter(tab -> tab.bounds()[2] > tab.bounds()[0] && tab.texts().get(0).text().equals(name)).collect(Collectors.toList());
     }
 
     private Node tab(String name) {

@@ -25,6 +25,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -94,13 +95,13 @@ internal fun ListTabs(
             }
         } else {
             // Not so wide that the one beside it cannot be seen: a long name ends in dots
-            ScrollingTabs(lists, natural.map { minOf(it, room * MOST_OF_THE_ROW) }, room, today, onList)
+            ScrollingTabs(lists, natural.map { minOf(it, room * MOST_OF_THE_ROW) }, today, onList)
         }
     }
 }
 
 @Composable
-private fun ScrollingTabs(lists: List<ListTab>, widths: List<Dp>, room: Dp, today: LocalDate, onList: (Long) -> Unit) {
+private fun ScrollingTabs(lists: List<ListTab>, widths: List<Dp>, today: LocalDate, onList: (Long) -> Unit) {
     val scroll = rememberScrollState()
     val density = LocalDensity.current
     // Where each begins and ends, in pixels
@@ -120,15 +121,11 @@ private fun ScrollingTabs(lists: List<ListTab>, widths: List<Dp>, room: Dp, toda
             }
         }
     }
-    val isMeasured = scroll.viewportSize > 0
-    // Not by the size of what is in view: that changes with the clock of the button beside it, while the user scrolls, and
-    // the row would go back to where it was
-    LaunchedEffect(open, places, room, isMeasured) {
+    val inView = scroll.viewportSize
+    var picks by remember { mutableIntStateOf(0) }
+    LaunchedEffect(open, places, inView, picks) {
         val place = places.getOrNull(open)
-        if (place != null && isMeasured) {
-            // That clock may still come
-            val clock = if (outOfSight.isEmpty()) with(density) { (ClockSize + ClockGap).roundToPx() } else 0
-            val inView = scroll.viewportSize - clock
+        if (place != null && inView > 0) {
             // With some of the one beside it, for that to be seen to be there
             val margin = minOf(with(density) { NextToIt.toPx() }, (inView - (place.endInclusive - place.start)) / 2).coerceAtLeast(0f)
             val most = place.start - margin
@@ -150,7 +147,16 @@ private fun ScrollingTabs(lists: List<ListTab>, widths: List<Dp>, room: Dp, toda
         ) {
             lists.forEachIndexed { index, list -> Tab(list, index, lists.lastIndex, Modifier.width(widths[index]), onList) }
         }
-        AllLists(lists, outOfSight, today, onList)
+        AllLists(
+            lists,
+            outOfSight,
+            today,
+            onList = {
+                // Its tab comes into view, also if it is the one that is open
+                picks++
+                onList(it)
+            },
+        )
     }
 }
 
@@ -204,10 +210,22 @@ private fun AllLists(lists: List<ListTab>, outOfSight: List<ListTab>, today: Loc
     val all = stringResource(R.string.allLists)
     val names = outOfSight.joinToString(", ") { it.name }
     val spoken = if (outOfSight.isEmpty()) all else stringResource(R.string.allListsCheckedIn, all, names)
+    val isLarge = LocalDensity.current.fontScale >= 1.5f
+    // The same with the clock and without: the tabs beside it would move, and one more or less of them be out of sight
+    val measurer = rememberTextMeasurer()
+    val style = MaterialTheme.typography.labelLarge
+    val density = LocalDensity.current
+    val shown = stringResource(R.string.allListsButton)
+    val width = remember(shown, style, density) {
+        val word = with(density) { (measurer.measure(shown, style, maxLines = 1, softWrap = false).size.width + 1).toDp() }
+        val clock = ClockSize + ClockGap
+        TabPadding + (if (isLarge) maxOf(word, clock) else word + clock) + ExpandSize + AfterExpand
+    }
     Box {
         Surface(
             onClick = { open = true },
             Modifier
+                .width(width)
                 .heightIn(min = 48.dp)
                 .testTag(TestTags.ALL_LISTS)
                 .semantics(mergeDescendants = true) {
@@ -218,8 +236,7 @@ private fun AllLists(lists: List<ListTab>, outOfSight: List<ListTab>, today: Loc
             color = colors.surfaceContainerHighest,
             contentColor = colors.onSurface,
         ) {
-            Row(Modifier.padding(start = TabPadding, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                val isLarge = LocalDensity.current.fontScale >= 1.5f
+            Row(Modifier.padding(start = TabPadding, end = AfterExpand), Arrangement.Center, Alignment.CenterVertically) {
                 if (outOfSight.isNotEmpty()) {
                     Icon(painterResource(R.drawable.ic_clock), contentDescription = null, Modifier.size(ClockSize), tint = colors.primary)
                     Spacer(Modifier.width(ClockGap))
@@ -227,13 +244,13 @@ private fun AllLists(lists: List<ListTab>, outOfSight: List<ListTab>, today: Loc
                 // The tabs need the room more. What TalkBack reads has it all the same.
                 if (!isLarge || outOfSight.isEmpty()) {
                     Text(
-                        stringResource(R.string.allListsButton),
+                        shown,
                         Modifier.clearAndSetSemantics {},
                         maxLines = 1,
-                        style = MaterialTheme.typography.labelLarge,
+                        style = style,
                     )
                 }
-                Icon(painterResource(R.drawable.ic_expand), contentDescription = null, Modifier.size(24.dp))
+                Icon(painterResource(R.drawable.ic_expand), contentDescription = null, Modifier.size(ExpandSize))
             }
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
@@ -284,4 +301,6 @@ private val TabPadding = 14.dp
 private val TabGap = 2.dp
 private val ClockSize = 20.dp
 private val ClockGap = 6.dp
+private val ExpandSize = 24.dp
+private val AfterExpand = 8.dp
 private val NextToIt = 24.dp

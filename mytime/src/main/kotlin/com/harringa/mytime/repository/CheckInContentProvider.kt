@@ -370,7 +370,7 @@ class CheckInContentProvider private constructor(context: Context) {
         true
     }
 
-    // With every column, also those that this version does not use, for an undo to bring all of it back
+    // With every column, also any that this version does not use, for an undo to bring all of it back
     private fun SQLiteDatabase.row(id: Long): ContentValues? =
         query(DatabaseHelper.CHECKIN_TABLE, null, BY_ID, arrayOf(id.toString()), null, null, null).use { cursor ->
             if (!cursor.moveToFirst()) {
@@ -471,23 +471,20 @@ class CheckInContentProvider private constructor(context: Context) {
     }
 
     /**
-     * Makes a list with this [name], and returns its number. Or returns null, and changes nothing, if there is one with
-     * that name, or there are [TimeList.MOST].
+     * Makes a list with this [name], and returns its number. Or returns null, and changes nothing, if two would have one
+     * name then, or there are [TimeList.MOST].
      *
-     * @param nameOfTheFirst what the only list there is so far is called from now on, or null for the name that it has.
-     * Both are done, or neither.
+     * @param nameOfTheFirst what the first list is called from now on, or null for the name that it has. The user is asked
+     * while it is the only one, and an import may have made others since. Both are done, or neither.
      */
     @JvmOverloads
     fun addList(name: String, nameOfTheFirst: String? = null): Long? = database.transaction {
         val lists = lists()
-        val first = lists.singleOrNull()
-        val names = if (first != null) listOf(checkNotNull(nameOfTheFirst ?: first.name)) else lists.map { checkNotNull(it.name) }
-        if (lists.size >= TimeList.MOST || names.any { TimeList.isSameName(it, name) }) {
+        val nameOfEach = listOf(checkNotNull(nameOfTheFirst ?: lists.first().name)) + lists.drop(1).map { checkNotNull(it.name) }
+        if (lists.size >= TimeList.MOST || (nameOfEach + name).distinctBy(TimeList::key).size <= lists.size) {
             return@transaction null
         }
-        if (first != null) {
-            rename(first.id, names.single())
-        }
+        rename(lists.first().id, nameOfEach.first())
         insertList(name)
     }
 

@@ -156,8 +156,8 @@ class MyTimeMainActivity : ComponentActivity() {
     private var leftHanded by mutableStateOf(false)
     private var checkInEnabled by mutableStateOf(true)
 
-    // The number of the list that is open. Preferences has it as well, for the other screens and for the next time. The
-    // screen of a list may have changed it there, or a second copy of this screen: this one is what this one shows.
+    // The number of the list that is open. Preferences has it as well, for the next time. The screen of a list may have
+    // changed it there, or a second copy of this screen: this one is what this one shows.
     private var openList by mutableLongStateOf(TimeList.FIRST)
 
     // The one that the user has just made, to go to once it has been read, or null to stay
@@ -510,9 +510,10 @@ class MyTimeMainActivity : ComponentActivity() {
 
     // Shows another list. What was picked for a check-in was for the one that was open, and so was the day.
     private fun goTo(list: Long) {
+        // Also if it is that one: the menu of all lists has closed, and the button may have been under it
+        changedAt = SystemClock.uptimeMillis()
         val itsCheckIns = checkInsOfEach[list]
         if (list != openList && itsCheckIns != null && aPickerCanOpen()) {
-            changedAt = SystemClock.uptimeMillis()
             listToOpen = null
             // From its top, wherever it was
             showList(list, itsCheckIns.fromItsTop())

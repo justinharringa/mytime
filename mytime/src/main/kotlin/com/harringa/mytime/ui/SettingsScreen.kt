@@ -45,7 +45,7 @@ import java.time.Duration
  *
  * @param dailyTarget the total at which a day has reached its target, or null for none
  * @param onDailyTarget called when the user has set another one
- * @param list what the list is called that it is of, or null while there has only been one
+ * @param list what the list is called that it is of, or null while there is only one
  * @param onEditList called when the user wants to change the target of [list], which is with the rest of that
  * @param leftHanded whether the minute buttons, Undo and Save are near the left thumb
  * @param onLeftHanded called when the user has switched it on or off
