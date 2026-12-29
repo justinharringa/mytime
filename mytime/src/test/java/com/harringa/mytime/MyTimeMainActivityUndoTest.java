@@ -247,7 +247,8 @@ public class MyTimeMainActivityUndoTest {
                 screen.checkInButton().click();
                 undo();
             }
-            waitUntil("the next one", () -> said() != null && said().equals("Checked out at 6:05 PM"));
+            // For a moment there is none: it is saved, and the list has yet to be read again. So look once.
+            waitUntil("the next one", () -> "Checked out at 6:05 PM".equals(said()));
             assertEquals(3, provider.getAll().size());
         }
     }
