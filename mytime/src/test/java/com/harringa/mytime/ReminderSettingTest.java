@@ -411,6 +411,37 @@ public class ReminderSettingTest {
         }
     }
 
+    // It was opened for the list that was the first, which is gone by then
+    @Test
+    @Config(sdk = 36)
+    public void whatIsAllowedAfterARotationIsForTheListThatIsLeft() throws Exception {
+        final long guitar = provider.addList("Guitar", "Work");
+        preferences.setTarget(guitar, Duration.ofHours(1));
+        try (ActivityScenario<SettingsActivity> scenario = settings()) {
+            scenario.moveToState(Lifecycle.State.CREATED);
+            assertTrue(provider.deleteList(WORK, 0));
+            preferences.forget(WORK);
+            scenario.moveToState(Lifecycle.State.RESUMED);
+            waitUntil("the reminder", () -> !screen.allTagged(TestTags.REMINDER).isEmpty());
+            readTheScreen();
+            tap(TestTags.REMINDER);
+            answer(scenario, false);
+            tap(TestTags.NOT_ALLOWED);
+            allow(true);
+            final CountDownLatch release = Databases.occupyTheDatabaseThread();
+            try {
+                scenario.recreate();
+                readTheScreen();
+            } finally {
+                release.countDown();
+            }
+            phone.letTheAppFinish();
+            waitUntil("the switch", this::isOn);
+        }
+        assertTrue(preferences.reminderOf(guitar).isOn());
+        assertFalse(preferences.reminderOf(WORK).isOn());
+    }
+
     @Test
     @Config(sdk = 36, qualifiers = PickerScreens.SMALL)
     public void aRotationLeavesTheScreenWhereItWas() {
