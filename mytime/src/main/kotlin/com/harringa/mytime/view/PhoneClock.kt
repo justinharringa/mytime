@@ -7,6 +7,8 @@ import android.icu.util.DateInterval
 import android.icu.util.TimeZone
 import android.icu.util.ULocale
 import android.text.format.DateFormat
+import com.harringa.mytime.R
+import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.ZoneOffset
@@ -63,6 +65,24 @@ class PhoneClock(private val context: Context) {
     /** With its zone where the phone's clock, in [phone], shows another time then: 9:00 AM PT. */
     fun timeThere(moment: ZonedDateTime, phone: ZoneId = ZoneId.systemDefault()): String =
         if (moment.isOnTheClockOf(phone)) time(moment) else timeAndZone(moment).toSpeak()
+
+    /** The same, with as much of it as fits on a line of its own: the name of a zone can be long. */
+    fun timeInOnePiece(moment: ZonedDateTime): String =
+        if (moment.isOnTheClockOf(ZoneId.systemDefault())) time(moment).inOnePiece() else timeAndZone(moment)
+
+    /** Without the day if that is [today]: 5:22 PM, 10:00 PM yesterday, or Tue, Jan 6, 11:00 AM PT after a flight. */
+    fun timeAndDay(moment: ZonedDateTime, today: LocalDate): String {
+        val resources = context.resources
+        val time = timeInOnePiece(moment)
+        val date = moment.toLocalDate()
+        return when {
+            date == today -> time
+            // Yesterday here need not be yesterday there
+            date == today.minusDays(1) && moment.isOnTheClockOf(ZoneId.systemDefault()) ->
+                resources.getString(R.string.timeYesterday, time)
+            else -> resources.getString(R.string.dayAndTime, date.asText(resources, today), time)
+        }
+    }
 
     /** 9:00 AM PT, and 9:00 AM Japan Time. A line can only end in the name of the zone. */
     fun timeAndZone(moment: ZonedDateTime): String = time(moment).withZone(zoneInShort(moment))

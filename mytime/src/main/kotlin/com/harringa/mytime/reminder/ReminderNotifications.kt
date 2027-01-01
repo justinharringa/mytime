@@ -10,6 +10,7 @@ import android.os.SystemClock
 import android.provider.Settings
 import android.service.notification.StatusBarNotification
 import com.harringa.mytime.R
+import com.harringa.mytime.launcherIntent
 import com.harringa.mytime.view.PhoneClock
 import com.harringa.mytime.view.inWords
 import java.time.Duration
@@ -112,12 +113,6 @@ internal class ReminderNotifications(private val context: Context) {
         }
     }
 
-    // As the launcher does: to the app as the user left it, if it is still open. With the package in it, as this one comes,
-    // Android 10 and older take it for another intent than the launcher's, and open a second main screen.
-    private fun openTheApp(): PendingIntent = PendingIntent.getActivity(
-        context,
-        0,
-        checkNotNull(context.packageManager.getLaunchIntentForPackage(context.packageName)).setPackage(null),
-        PendingIntent.FLAG_IMMUTABLE,
-    )
+    private fun openTheApp(): PendingIntent =
+        PendingIntent.getActivity(context, 0, context.launcherIntent(), PendingIntent.FLAG_IMMUTABLE)
 }

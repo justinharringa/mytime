@@ -3,7 +3,7 @@
 
     <!-- Only for the reminder before the daily target, and Android asks the user for it when they switch that on -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <!-- To set the reminder again after a restart, which takes every alarm away. Nobody is asked for it. -->
+    <!-- To set the reminder again after a restart, which takes every alarm away, and to draw the widget again. Nobody is asked for it. -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <application
@@ -49,6 +49,51 @@
             android:label="@string/aboutTitle"
             android:exported="false"
             android:launchMode="singleTop" />
+        <!-- The home screen widget. Only Android itself tells it something, and the widget's own buttons do. -->
+        <receiver
+            android:name=".widget.CheckInWidget"
+            android:exported="false"
+            android:label="@string/app_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/check_in_widget" />
+        </receiver>
+        <!-- Asks which list a widget is for. The home screen opens it as the widget is put there. -->
+        <activity
+            android:name=".widget.WidgetListActivity"
+            android:label="@string/widgetListTitle"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:taskAffinity=""
+            android:theme="@style/DialogTheme">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
+        <!-- Shows nothing: it opens the app with the list of the widget -->
+        <activity
+            android:name=".widget.OpenFromWidgetActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.NoDisplay" />
+        <!-- Off until there is a widget, as below -->
+        <receiver
+            android:name=".widget.WidgetClockReceiver"
+            android:enabled="false"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.intent.action.LOCALE_CHANGED" />
+            </intent-filter>
+        </receiver>
         <!-- Off until a reminder is on: Android has nothing to start then -->
         <receiver
             android:name=".reminder.ReminderReceiver"

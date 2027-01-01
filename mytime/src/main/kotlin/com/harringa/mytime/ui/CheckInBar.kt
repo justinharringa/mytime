@@ -86,11 +86,11 @@ import com.harringa.mytime.JustChanged
 import com.harringa.mytime.JustSaved
 import com.harringa.mytime.R
 import com.harringa.mytime.repository.TimeList
+import com.harringa.mytime.view.asText
 import com.harringa.mytime.view.inOnePiece
 import com.harringa.mytime.view.inShort
 import com.harringa.mytime.view.isOnTheClockOf
 import com.harringa.mytime.view.inWords
-import com.harringa.mytime.view.shortDate
 import com.harringa.mytime.view.toSpeak
 import java.time.Duration
 import java.time.LocalDate
@@ -570,32 +570,18 @@ internal fun NextCheckIn.Line.WouldBe.text(today: LocalDate, write: (Duration) -
 @Composable
 private fun ZonedDateTime.time(): String = phoneClock().timeThere(this)
 
-// As much of it as fits on a line of its own: the name of a zone can be long
 @Composable
-internal fun ZonedDateTime.timeInOnePiece(): String {
-    val clock = phoneClock()
-    return if (isOnTheClockOf(ZoneId.systemDefault())) clock.time(this).inOnePiece() else clock.timeAndZone(this)
-}
+internal fun ZonedDateTime.timeInOnePiece(): String = phoneClock().timeInOnePiece(this)
 
-/** Without the day if that is [today]: 5:22 PM, 10:00 PM yesterday, or Tue, Jan 6, 11:00 AM PT after a flight. */
+/** See [com.harringa.mytime.view.PhoneClock.timeAndDay]. */
 @Composable
-internal fun ZonedDateTime.timeAndDay(today: LocalDate): String {
-    val time = timeInOnePiece()
-    val date = toLocalDate()
-    return when {
-        date == today -> time
-        // Yesterday here need not be yesterday there
-        date == today.minusDays(1) && isOnTheClockOf(ZoneId.systemDefault()) -> stringResource(R.string.timeYesterday, time)
-        else -> stringResource(R.string.dayAndTime, day(today), time)
-    }
-}
+internal fun ZonedDateTime.timeAndDay(today: LocalDate): String = phoneClock().timeAndDay(this, today)
 
 @Composable
 private fun ZonedDateTime.day(today: LocalDate): String = toLocalDate().asText(today)
 
 @Composable
-internal fun LocalDate.asText(today: LocalDate): String =
-    if (this == today) stringResource(R.string.today) else shortDate(LocalResources.current, today)
+internal fun LocalDate.asText(today: LocalDate): String = asText(LocalResources.current, today)
 
 // ---- What changes the day and the time ----
 

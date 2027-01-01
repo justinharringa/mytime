@@ -22,6 +22,7 @@ import androidx.test.core.app.ApplicationProvider;
 import com.harringa.mytime.repository.CheckInContentProvider;
 import com.harringa.mytime.testing.CheckIns;
 import com.harringa.mytime.testing.Databases;
+import com.harringa.mytime.testing.HomeScreen;
 import com.harringa.mytime.testing.DaySheetOnScreen;
 import com.harringa.mytime.testing.Node;
 import com.harringa.mytime.testing.ResetCheckInContentProviderRule;
@@ -44,6 +45,7 @@ import org.robolectric.annotation.GraphicsMode;
 import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.LocalTime;
+import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.stream.Collectors;
@@ -320,6 +322,23 @@ public class TotalsActivityTest {
             // No other test is told of it
             final TransferOutcomes outcomes = TransferOutcomes.of(application);
             outcomes.getUnseen().getValue().forEach(outcomes::seen);
+        }
+    }
+
+    // On a screen that has both, as with a window over the home screen
+    @Test
+    public void followsWhatTheWidgetSaves() {
+        final HomeScreen home = new HomeScreen();
+        save(today, 9, 11);
+        try (ActivityScenario<TotalsActivity> scenario = launch(1)) {
+            final List<String> before = lines(0);
+            home.setClock(ZonedDateTime.now());
+            final int widget = home.add(HomeScreen.WIDE);
+            // The one at 11, and the next is one hour later
+            assertTrue(provider.deleteCheckIn(provider.getAllSaved().get(0).getId()));
+            home.letTheAppFinish();
+            home.tap(widget, "Check Out");
+            waitUntil("the check-out", () -> !lines(0).equals(before));
         }
     }
 

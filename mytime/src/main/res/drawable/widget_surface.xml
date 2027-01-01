@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The background of the widget. A tap on it opens the app. -->
+<ripple xmlns:android="http://schemas.android.com/apk/res/android"
+    android:color="?android:attr/colorControlHighlight">
+    <item>
+        <shape>
+            <solid android:color="@color/widgetSurface" />
+            <corners android:radius="@dimen/widgetCorner" />
+        </shape>
+    </item>
+</ripple>

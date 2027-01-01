@@ -23,7 +23,8 @@ import androidx.compose.ui.platform.LocalContext
 @Immutable
 class TotalColors(val belowTarget: Color, val reachedTarget: Color)
 
-// Every colour the app names itself is in this file. The rest come from the colour scheme.
+// Every colour the app names itself is in this file, but for those of the widget on the home screen, which are the
+// theme's once more (res/values/widget_colors.xml). The rest come from the colour scheme.
 //
 // Both pairs have a contrast of at least 4.5:1 (WCAG AA) on any background the theme can give a
 // row: the system's colours are made from the wallpaper, but their lightness is fixed, and

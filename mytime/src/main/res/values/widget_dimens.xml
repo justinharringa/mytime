@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+
+    <!-- The corners of the widget. Android's own from 12 on, in values-v31. -->
+    <dimen name="widgetCorner">24dp</dimen>
+
+</resources>

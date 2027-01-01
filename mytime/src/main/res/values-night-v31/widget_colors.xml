@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+
+    <!-- See values-v31/widget_colors.xml -->
+    <color name="widgetSurface">@android:color/system_neutral2_900</color>
+    <color name="widgetOnSurface">@android:color/system_neutral2_100</color>
+    <color name="widgetOnSurfaceVariant">@android:color/system_neutral2_200</color>
+    <color name="widgetPrimary">@android:color/system_accent1_200</color>
+    <color name="widgetOnPrimary">@android:color/system_accent1_800</color>
+    <color name="widgetTonal">@android:color/system_accent2_700</color>
+    <color name="widgetOnTonal">@android:color/system_accent2_100</color>
+
+</resources>
