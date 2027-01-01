@@ -45,6 +45,7 @@ import com.harringa.mytime.ui.NextCheckIn
 import com.harringa.mytime.view.ListedCheckIn
 import com.harringa.mytime.view.PhoneClock
 import com.harringa.mytime.view.fullDate
+import com.harringa.mytime.widget.Widgets
 import java.time.Duration
 import java.time.LocalDate
 import java.time.ZoneId
@@ -101,7 +102,8 @@ internal val saveScope = CoroutineScope(SupervisorJob() + databaseDispatcher)
 
 private val usedPicks = UsedPicks()
 
-private val lastSaved = LastSaved()
+// The widget on the home screen saves and undoes as well: see com.harringa.mytime.widget.Widgets
+internal val lastSaved = LastSaved()
 
 // For reading and writing the documents of an export or import, which may be on a network
 // drive and take their time: not something to make the database thread, and with it the next
@@ -423,6 +425,11 @@ class MyTimeMainActivity : ComponentActivity() {
         // The user may be back from the Settings screen
         dailyTarget = preferences.targetOf(openList)
         leftHanded = preferences.leftHanded
+        // From the widget of a list. It is gone to as a new one is.
+        listAskedFor?.let {
+            listAskedFor = null
+            listToOpen = it
+        }
         // Or from the screen of a new list, which is the one to go on with. Not from a second copy of this screen: that
         // has a list of its own. But the one that is open here may be deleted since, and is not to be saved to.
         updateCheckInList(isBehind = listToOpen != null || preferences.openList != openList)
@@ -440,6 +447,7 @@ class MyTimeMainActivity : ComponentActivity() {
         // The alarm of a reminder is gone if the user has stopped the app in Android's settings, and on a new phone
         // there never was one
         Reminders.lookSoon(this)
+        Widgets.lookSoon(this)
     }
 
     // The name the picker suggests, which the user can change: mytime-2026-01-05.csv

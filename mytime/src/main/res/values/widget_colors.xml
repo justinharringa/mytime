@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+
+    <!-- The widget's colours. The launcher draws it, without the app's theme, so they are resources: the same
+         as those of com.harringa.mytime.ui.MyTimeTheme, which WidgetColorsTest compares. Material's own here,
+         and those of the wallpaper in values-v31 and values-v34. By night, those of values-night. -->
+    <color name="widgetSurface">#FEF7FF</color>
+    <color name="widgetOnSurface">#1D1B20</color>
+    <color name="widgetOnSurfaceVariant">#49454F</color>
+    <color name="widgetPrimary">#6750A4</color>
+    <color name="widgetOnPrimary">#FFFFFF</color>
+    <color name="widgetTonal">#E8DEF8</color>
+    <color name="widgetOnTonal">#4A4458</color>
+
+</resources>

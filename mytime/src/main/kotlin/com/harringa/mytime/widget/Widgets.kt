@@ -1,0 +1,252 @@
+package com.harringa.mytime.widget
+
+import android.app.AlarmManager
+import android.app.PendingIntent
+import android.appwidget.AppWidgetManager
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.database.sqlite.SQLiteException
+import android.os.SystemClock
+import android.util.Log
+import androidx.annotation.VisibleForTesting
+import com.harringa.mytime.LastSaved
+import com.harringa.mytime.daysOfEachList
+import com.harringa.mytime.lastSaved
+import com.harringa.mytime.repository.CheckInContentProvider
+import com.harringa.mytime.saveScope
+import com.harringa.mytime.transfer.TransferOutcome
+import com.harringa.mytime.transfer.TransferOutcomes
+import com.harringa.mytime.ui.CheckInList
+import com.harringa.mytime.ui.NOT_A_SECOND_CLICK_MILLIS
+import com.harringa.mytime.ui.nameOnTheButton
+import com.harringa.mytime.withoutMessages
+import java.time.Instant
+import java.time.ZonedDateTime
+import kotlinx.coroutines.launch
+
+private const val TAG = "Widgets"
+
+/**
+ * The widgets on the home screen, each with one button that checks in or out of one list.
+ *
+ * As with [com.harringa.mytime.reminder.Reminders], everything is worked out anew at each [look], from what is saved and the
+ * time it is: after every change, when the app opens, when Android asks, and at the time at which one of them is to
+ * show something else, by an alarm. A widget can still be behind, as that alarm is late, or not as the app last drew it.
+ * So a tap says what it was on ([WidgetContent.key]), and does nothing if that is not how things are by then.
+ *
+ * With no widget, there is no alarm, and nothing for Android to start.
+ */
+internal class Widgets(
+    private val context: Context,
+    private val checkIns: CheckInContentProvider = CheckInContentProvider.getInstance(context),
+) {
+    private val manager = AppWidgetManager.getInstance(context)
+    private val store = WidgetStore(context)
+
+    /** Draws all of them as they are to be at [now], and sets the alarm for the next look. On the database thread. */
+    fun look(now: ZonedDateTime = clock()) {
+        val widgets = manager.idsOfTheApp(context)
+        letAndroidStartTheApp(widgets.isNotEmpty())
+        shown.keys.retainAll(widgets.toSet())
+        if (widgets.isEmpty()) {
+            alarms().cancel(alarm())
+            return
+        }
+        val looks = looksAt(widgets, now)
+        val views = WidgetViews(context)
+        looks.forEach { (widget, look) ->
+            manager.updateAppWidget(widget, views.of(widget, look.content, manager.getAppWidgetOptions(widget)))
+            if (shown[widget]?.key != look.content.key) {
+                shown[widget] = Shown(look.content.key, SystemClock.elapsedRealtime())
+            }
+        }
+        // It does not wake the phone: nobody looks at the home screen then, and it goes off as soon as someone does.
+        // Android 12 and later make more of the time that it can be late, up to three quarters of the time it is ahead.
+        alarms().setWindow(AlarmManager.RTC, looks.values.minOf { it.until }.toEpochMilli(), LATE_BY_MILLIS, alarm())
+    }
+
+    private fun looksAt(widgets: IntArray, now: ZonedDateTime): Map<Int, WidgetLook> = try {
+        val lists = checkIns.getLists()
+        val saved = checkIns.getAllSaved()
+        val days = checkIns.daysOfEachList(now.zone).associateBy { it.list.id }
+        widgets.associateWith { widget ->
+            val picked = store.listOf(widget)
+            if (picked == null && lists.size == 1) {
+                // It stays with that one when there is another
+                store.setList(widget, lists.single().id)
+            }
+            val list = if (picked == null) lists.singleOrNull() else lists.withId(picked)
+            if (list == null) {
+                lookWithoutAList(if (picked == null) WidgetContent.Says.NoListPicked else WidgetContent.Says.ListIsGone, now)
+            } else {
+                lookAt(
+                    list.id,
+                    list.name?.takeIf { lists.size > 1 }?.let { name -> nameOnTheButton(name, lists.mapNotNull { it.name }) },
+                    CheckInList(days.getValue(list.id).days, list = list.id),
+                    store.noticeOf(widget)?.takeIf { it !is Notice.Saved || it.canBeUndone(saved) },
+                    now,
+                )
+            }
+        }
+    } catch (e: SQLiteException) {
+        Log.e(TAG, "Could not read the check-ins", e.withoutMessages())
+        widgets.associateWith { lookWithoutAList(WidgetContent.Says.NotRead, now) }
+    }
+
+    /**
+     * Saves what the button says that was tapped at [at], if it still says that. On the database thread, so that nothing
+     * can change between the look and the save.
+     *
+     * @param key that of what the widget showed
+     * @param tappedAt the same time as [at], on the clock that nobody can set
+     */
+    fun tap(widget: Int, key: String, at: ZonedDateTime, tappedAt: Long, outcomes: TransferOutcomes) {
+        val look = looksAt(intArrayOf(widget), at).getValue(widget)
+        val next = look.next
+        val content = look.content
+        val saves = content.button == WidgetContent.Button.CHECK_IN || content.button == WidgetContent.Button.CHECK_OUT
+        if (!saves || next == null || content.key != key || isSecondTap(widget, tappedAt)) {
+            Log.d(TAG, "Not saving: the widget is behind, or has just changed")
+            return
+        }
+        try {
+            val new = checkIns.saveNew(checkNotNull(content.list), next.moment, next.moment, next.day, next.withThese)
+            // Null if there is one in that minute, and then the button did not say so
+            if (new != null) {
+                val row = new.checkIn
+                store.setNotice(
+                    widget,
+                    Notice.Saved(at.toInstant(), row.id, row.moment, content.button == WidgetContent.Button.CHECK_IN, new.gotADay),
+                )
+                // What the app offers to undo is not the last one any more
+                lastSaved.end()
+            }
+        } catch (e: SQLiteException) {
+            Log.e(TAG, "Could not save the check-in", e.withoutMessages())
+            store.setNotice(widget, Notice.NotSaved(at.toInstant()))
+            outcomes.add(TransferOutcome.CheckInNotSaved(next.moment))
+        }
+    }
+
+    /** Takes back the check-in in [row], if that is what the widget has saved last, and nothing else has been since. */
+    fun undo(widget: Int, row: Long, at: ZonedDateTime, tappedAt: Long, outcomes: TransferOutcomes) {
+        val notice = store.noticeOf(widget) as? Notice.Saved ?: return
+        if (notice.row != row || !notice.isInTimeAt(at.toInstant()) || isSecondTap(widget, tappedAt)) {
+            Log.d(TAG, "Not undoing: too late, or too soon")
+            return
+        }
+        try {
+            if (notice.canBeUndone(checkIns.getAllSaved())) {
+                checkIns.deleteCheckIn(row, notice.gotADay)
+            }
+            store.setNotice(widget, null)
+        } catch (e: SQLiteException) {
+            Log.e(TAG, "Could not delete the check-in", e.withoutMessages())
+            store.setNotice(widget, Notice.NotUndone(at.toInstant()))
+            outcomes.add(TransferOutcome.CheckInNotDeleted(notice.moment.atZone(at.zone)))
+        }
+    }
+
+    // What is under the finger has just become something else, and the second tap of a double tap is not for that
+    private fun isSecondTap(widget: Int, tappedAt: Long): Boolean =
+        shown[widget]?.let { tappedAt - it.since < NOT_A_SECOND_CLICK_MILLIS } == true
+
+    private fun alarms() = context.getSystemService(AlarmManager::class.java)
+
+    private fun alarm(): PendingIntent = PendingIntent.getBroadcast(
+        context, 0, Intent(context, WidgetClockReceiver::class.java).setAction(WidgetClockReceiver.ACTION_LOOK), PendingIntent.FLAG_IMMUTABLE,
+    )
+
+    // After a restart, or when the clock is set. This outlives a restart and an update.
+    private fun letAndroidStartTheApp(on: Boolean) {
+        if (isStartedByAndroid(context) != on) {
+            val state = if (on) PackageManager.COMPONENT_ENABLED_STATE_ENABLED else PackageManager.COMPONENT_ENABLED_STATE_DEFAULT
+            context.packageManager.setComponentEnabledSetting(receiverIn(context), state, PackageManager.DONT_KILL_APP)
+        }
+    }
+
+    private class Shown(val key: String, val since: Long)
+
+    companion object {
+
+        private const val LATE_BY_MILLIS = 15_000L
+
+        // What each widget shows, and since when. Only on the database thread. A process that has just started has not
+        // changed any of them a moment ago.
+        private val shown = HashMap<Int, Shown>()
+
+        /** The time that a look or a tap goes by. The tests have one of their own. */
+        @VisibleForTesting
+        var clock: () -> ZonedDateTime = ZonedDateTime::now
+
+        /** As if the process had just started. On the database thread. */
+        @VisibleForTesting
+        fun forgetWhatIsShown() = shown.clear()
+
+        private fun AppWidgetManager.idsOfTheApp(context: Context): IntArray =
+            getAppWidgetIds(ComponentName(context, CheckInWidget::class.java)) ?: intArrayOf()
+
+        /** Whether [widget] is one of the app's: anyone can name a number. */
+        fun isOne(context: Context, widget: Int): Boolean =
+            widget in AppWidgetManager.getInstance(context).idsOfTheApp(context)
+
+        /**
+         * Has a [look] when the database thread gets to it. Returns at once, and does nothing at all if there is no widget.
+         *
+         * @param then called once it is done, or at once if there is nothing to do
+         */
+        fun lookSoon(context: Context, then: () -> Unit = {}) {
+            val application = context.applicationContext
+            // When the last one has just been taken away, its alarm is still to go
+            if (AppWidgetManager.getInstance(application).idsOfTheApp(application).isEmpty() && !isStartedByAndroid(application)) {
+                then()
+            } else {
+                soon(application, then) {}
+            }
+        }
+
+        private fun receiverIn(context: Context) = ComponentName(context, WidgetClockReceiver::class.java)
+
+        private fun isStartedByAndroid(context: Context): Boolean =
+            context.packageManager.getComponentEnabledSetting(receiverIn(context)) == PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+
+        private fun soon(context: Context, then: () -> Unit, before: Widgets.() -> Unit) {
+            val application = context.applicationContext
+            // Here, and not on the other thread: there is to be one of these
+            val checkIns = CheckInContentProvider.getInstance(application)
+            saveScope.launch {
+                try {
+                    Widgets(application, checkIns).run {
+                        before()
+                        look()
+                    }
+                } finally {
+                    then()
+                }
+            }
+        }
+
+        /** The button was tapped just now, and is to do [what]. On the main thread. */
+        fun changeSoon(
+            context: Context,
+            then: () -> Unit,
+            what: Widgets.(at: ZonedDateTime, tappedAt: Long, outcomes: TransferOutcomes) -> Unit,
+        ) {
+            val at = clock()
+            val tappedAt = SystemClock.elapsedRealtime()
+            val outcomes = TransferOutcomes.of(context.applicationContext as android.app.Application)
+            // The app can be open beside it, and must not save on top of what it has not read
+            val inTheApp: LastSaved = lastSaved
+            inTheApp.changeBegins()
+            soon(context, then) {
+                try {
+                    what(at, tappedAt, outcomes)
+                } finally {
+                    inTheApp.changeEnds()
+                }
+            }
+        }
+    }
+}

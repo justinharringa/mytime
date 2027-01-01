@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+
+    <!-- See values/widget_colors.xml -->
+    <color name="widgetSurface">#141218</color>
+    <color name="widgetOnSurface">#E6E0E9</color>
+    <color name="widgetOnSurfaceVariant">#CAC4D0</color>
+    <color name="widgetPrimary">#D0BCFF</color>
+    <color name="widgetOnPrimary">#381E72</color>
+    <color name="widgetTonal">#4A4458</color>
+    <color name="widgetOnTonal">#E8DEF8</color>
+
+</resources>

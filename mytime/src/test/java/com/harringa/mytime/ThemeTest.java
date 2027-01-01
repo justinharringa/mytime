@@ -1127,7 +1127,9 @@ public class ThemeTest {
     // A colour written into a screen is right for day or for night, not both. The colours the
     // app names itself are in Theme.kt, and the screens take theirs from the theme. A vector
     // drawable has to name a colour: white, which the screen that shows it replaces. The launcher
-    // icon's two vectors name their own: a launcher draws them, outside the app and its theme.
+    // icon's two vectors name their own: a launcher draws them, outside the app and its theme. It draws the
+    // widget as well, whose colours are in widget_colors.xml, by day and by night. WidgetColorsTest
+    // says that they are those of the theme.
     @Test
     @Config(sdk = 36)
     public void noColourIsWrittenOutsideTheTheme() throws IOException {
@@ -1137,13 +1139,17 @@ public class ThemeTest {
         List<String> found = new ArrayList<>();
         int files = 0;
         for (Path file : filesUnder("src/main/res")) {
-            if (!file.toString().endsWith(".xml") || LAUNCHER_ICON.contains(file)) {
+            if (!file.toString().endsWith(".xml") || LAUNCHER_ICON.contains(file)
+                    || file.endsWith("widget_colors.xml")) {
                 continue;
             }
             files++;
+            boolean widget = file.getFileName().toString().startsWith("widget_");
             boolean vector = file.getParent().getFileName().toString().startsWith("drawable");
             for (String match : matches(inResources, file)) {
-                if (!(vector && match.endsWith(": @android:color/white"))) {
+                if (!(vector && match.endsWith(": @android:color/white")) && !(widget && match.endsWith(": @color/"))
+                        // None at all
+                        && !match.endsWith(": @android:color/transparent")) {
                     found.add(match);
                 }
             }

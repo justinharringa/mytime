@@ -92,7 +92,7 @@ public class HelpActivityTest {
     public void saysWhatTheDailyTargetIsNow() {
         new Preferences(application).setTarget(TimeList.FIRST, Duration.ofMinutes(7 * 60 + 30));
         try (ActivityScenario<HelpActivity> scenario = ActivityScenario.launch(HelpActivity.class)) {
-            assertTrue(screen.allTagged(TestTags.HELP_PARAGRAPH).get(1).text()
+            assertTrue(screen.allTagged(TestTags.HELP_PARAGRAPH).get(2).text()
                     .contains("The target is 7 hours 30 minutes."));
         }
     }
@@ -102,7 +102,7 @@ public class HelpActivityTest {
         // The first one has
         new Preferences(application).setOpenList(2);
         try (ActivityScenario<HelpActivity> scenario = ActivityScenario.launch(HelpActivity.class)) {
-            assertTrue(screen.allTagged(TestTags.HELP_PARAGRAPH).get(1).text().contains("There is none at the moment."));
+            assertTrue(screen.allTagged(TestTags.HELP_PARAGRAPH).get(2).text().contains("There is none at the moment."));
         }
     }
 

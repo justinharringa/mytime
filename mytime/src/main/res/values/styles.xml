@@ -7,4 +7,11 @@
          No title or action bar: each screen has a top bar of its own. -->
     <style name="AppTheme" parent="android:Theme.Material.Light.NoActionBar" />
 
+    <!-- For a screen that is only a dialog, over what was there before it. Nothing of it is seen if it has nothing to ask. -->
+    <style name="DialogTheme" parent="AppTheme">
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowAnimationStyle">@null</item>
+    </style>
+
 </resources>

@@ -2,6 +2,7 @@ package com.harringa.mytime
 
 import android.content.Context
 import com.harringa.mytime.reminder.Reminders
+import com.harringa.mytime.widget.Widgets
 
 /**
  * What has to happen after every change to what is saved: to the check-ins, the lists, a target or a reminder. All
@@ -15,4 +16,5 @@ import com.harringa.mytime.reminder.Reminders
  */
 internal fun Context.somethingHasChanged() {
     Reminders.lookSoon(this)
+    Widgets.lookSoon(this)
 }

@@ -2,6 +2,7 @@ package com.harringa.mytime.view
 
 import android.content.res.Resources
 import android.text.format.DateFormat
+import com.harringa.mytime.R
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZonedDateTime
@@ -49,3 +50,7 @@ fun LocalDate.shortDate(resources: Resources, today: LocalDate): String {
     val parts = if (isAfter(today.minusMonths(6))) "EEEMMMd" else "yMMMd"
     return format(DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(locale, parts), locale))
 }
+
+/** This day as [shortDate] has it, or Today. */
+fun LocalDate.asText(resources: Resources, today: LocalDate): String =
+    if (this == today) resources.getString(R.string.today) else shortDate(resources, today)
