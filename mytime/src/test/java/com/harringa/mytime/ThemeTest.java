@@ -12,6 +12,7 @@ import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertTrue;
 import static org.robolectric.Shadows.shadowOf;
 
+import android.app.NotificationManager;
 import android.os.Looper;
 import android.app.Activity;
 import android.app.Application;
@@ -28,6 +29,7 @@ import androidx.test.core.app.ActivityScenario;
 import androidx.test.core.app.ApplicationProvider;
 
 import com.harringa.mytime.repository.CheckInContentProvider;
+import com.harringa.mytime.repository.TimeList;
 import com.harringa.mytime.testing.CheckIns;
 import com.harringa.mytime.testing.Message;
 import com.harringa.mytime.testing.Node;
@@ -471,10 +473,25 @@ public class ThemeTest {
     }
 
     private void assertEveryTextOnTheSettingsScreenCanBeRead() {
+        assertEveryTextOnTheSettingsScreenCanBeRead(1 + 3 + 2 + 2);
+        new Preferences(application).setReminder(TimeList.FIRST, new Reminder(true, Duration.ofMinutes(15)));
+        final NotificationManager notifications = application.getSystemService(NotificationManager.class);
+        shadowOf(notifications).setNotificationsEnabled(true);
+        assertEveryTextOnTheSettingsScreenCanBeRead(1 + 3 + 2 + 3 + 2);
+        // The line that says why none comes
+        shadowOf(notifications).setNotificationsEnabled(false);
+        assertEveryTextOnTheSettingsScreenCanBeRead(1 + 3 + 2 + 2 + 3 + 2);
+    }
+
+    private void assertEveryTextOnTheSettingsScreenCanBeRead(int count) {
         try (ActivityScenario<SettingsActivity> scenario = ActivityScenario.launch(SettingsActivity.class)) {
+            waitUntil("the lists", () -> !screen.allTagged(TestTags.REMINDER).isEmpty());
             final List<Node> texts = screen.texts();
-            assertEquals(1 + 3 + 2, texts.size());
+            assertEquals(count, texts.size());
             for (Node text : texts) {
+                if (text.isPartlyHidden()) {
+                    text.scrollIntoView();
+                }
                 assertReadable(text.text(), text.textColor(), text.backgroundColor());
             }
         }

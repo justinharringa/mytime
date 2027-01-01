@@ -91,12 +91,13 @@ class ListActivity : ComponentActivity() {
                     ListScreen(
                         list,
                         target = if (list == null) null else preferences.targetOf(id),
+                        reminder = if (list == null) Reminder.OFF else preferences.reminderOf(id),
                         first = if (list == null) lists.singleOrNull() else null,
                         canBeDeleted = list != null && lists.size > 1,
                         outcome.problem,
                         onChange = { outcome.problem = null },
-                        onSave = { name, target, nameOfTheFirst ->
-                            if (list == null) create(name, target, nameOfTheFirst) else change(id, name, target)
+                        onSave = { name, target, reminder, nameOfTheFirst ->
+                            if (list == null) create(name, target, reminder, nameOfTheFirst) else change(id, name, target, reminder)
                         },
                         isUnderWay,
                         toDelete,
@@ -166,7 +167,7 @@ class ListActivity : ComponentActivity() {
         return getLongArray(STATE_LIST_IDS)?.mapIndexed { at, id -> TimeList(id, names[at]) }
     }
 
-    private fun create(name: String, target: Duration?, nameOfTheFirst: String?) {
+    private fun create(name: String, target: Duration?, reminder: Reminder, nameOfTheFirst: String?) {
         val preferences = preferences
         val inPlaceOf = outcome.lists?.singleOrNull()?.name ?: getString(R.string.nameForTheFirstList)
         val outcomes = TransferOutcomes.of(application)
@@ -177,6 +178,7 @@ class ListActivity : ComponentActivity() {
                 Result.Failed(if (before.size >= TimeList.MOST) ListProblem.TOO_MANY else ListProblem.NAME_TAKEN)
             } else {
                 preferences.setTarget(new, target)
+                preferences.setReminder(new, reminder)
                 preferences.openList = new
                 outcomes.listIsRenamed(before.first().name, provider.getLists().first().name)
                 Result.Done(toOpen = new)
@@ -184,13 +186,14 @@ class ListActivity : ComponentActivity() {
         }
     }
 
-    private fun change(list: Long, name: String, target: Duration?) {
+    private fun change(list: Long, name: String, target: Duration?, reminder: Reminder) {
         val preferences = preferences
         val outcomes = TransferOutcomes.of(application)
         inTheDatabase(ListProblem.NOT_SAVED) { provider ->
             val before = provider.getLists().firstOrNull { it.id == list }
             if (provider.renameList(list, name)) {
                 preferences.setTarget(list, target)
+                preferences.setReminder(list, reminder)
                 outcomes.listIsRenamed(before?.name, name)
                 Result.Done()
             } else if (provider.getLists().none { it.id == list }) {

@@ -7,6 +7,7 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteException
 import android.util.Log
 import androidx.core.database.sqlite.transaction
+import com.harringa.mytime.somethingHasChanged
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -18,13 +19,17 @@ import java.util.TreeSet
  * The saved check-ins. There is one instance per process, shared by every activity instance, so
  * it has no `close()`: an activity that closed it would break the next one (the v1.1.5 crash).
  */
-class CheckInContentProvider private constructor(context: Context) {
+class CheckInContentProvider private constructor(private val context: Context) {
 
     private val databaseHelper = DatabaseHelper(context)
 
     // SQLiteOpenHelper keeps the database open between calls, and reopens it if it was closed.
     private val database: SQLiteDatabase
         get() = databaseHelper.writableDatabase
+
+    // Every change goes through this: all of it is saved, or nothing. And what has to follow from a change follows.
+    private inline fun <T> writing(crossinline changes: SQLiteDatabase.() -> T): T =
+        database.transaction { changes() }.also { context.somethingHasChanged() }
 
     /**
      * Saves a check-in at [moment], or returns null if it is a duplicate of one that is saved, as
@@ -48,7 +53,7 @@ class CheckInContentProvider private constructor(context: Context) {
         now: ZonedDateTime,
         day: LocalDate? = null,
         withThese: List<Long> = emptyList(),
-    ): NewCheckIn? = database.transaction {
+    ): NewCheckIn? = writing {
         if (lists().none { it.id == list }) {
             // Nobody would ever see it
             throw SQLiteException("No list $list")
@@ -138,10 +143,10 @@ class CheckInContentProvider private constructor(context: Context) {
         save(checkIns, limits, openList, nameForTheFirst)
 
     private fun save(checkIns: List<CheckIn>, limits: CheckInLimits?, openList: Long, nameForTheFirst: String): SaveResult =
-        database.transaction {
+        writing {
             val lists = lists()
             if (checkIns.any { it.list == null } && lists.none { it.id == openList }) {
-                return@transaction SaveResult.NoSuchList
+                return@writing SaveResult.NoSuchList
             }
             // Read once: a query per check-in would read the whole table (it has no index) for
             // each line of an imported file
@@ -168,14 +173,14 @@ class CheckInContentProvider private constructor(context: Context) {
             val toSave = checkIns.filterNot { savedBefore[listOf(it)]?.hasOneInTheMinuteOf(it.moment.toEpochMilli()) == true }
             if (lists.size + toMake.size > TimeList.MOST) {
                 Log.d(TAG, "Not saving ${toSave.size}: ${toMake.size} lists on top of ${lists.size}")
-                return@transaction SaveResult.TooManyLists
+                return@writing SaveResult.TooManyLists
             }
             // Nothing to save is never too much, whatever is saved already
             if (limits != null && toSave.isNotEmpty()) {
                 // Rows, not savedBefore.size: two saved at the same moment are one there
                 if (toSave.size > limits.inAll - saved.size) {
                     Log.d(TAG, "Not saving ${toSave.size} on top of ${saved.size}: over ${limits.inAll}")
-                    return@transaction SaveResult.TooManyInAll
+                    return@writing SaveResult.TooManyInAll
                 }
                 // A list that is still to be made has only its name
                 val fullDay = toSave.groupBy { listOf(it) ?: TimeList.key(checkNotNull(it.list)) }.firstNotNullOfOrNull { (list, itsOwn) ->
@@ -183,7 +188,7 @@ class CheckInContentProvider private constructor(context: Context) {
                 }
                 if (fullDay != null) {
                     Log.d(TAG, "Not saving ${toSave.size}: over ${limits.onOneDay} on $fullDay")
-                    return@transaction SaveResult.TooManyOnOneDay(fullDay)
+                    return@writing SaveResult.TooManyOnOneDay(fullDay)
                 }
             }
             if (only != null) {
@@ -271,7 +276,7 @@ class CheckInContentProvider private constructor(context: Context) {
     @JvmOverloads
     fun deleteCheckIn(id: Long, gotADay: List<Long> = emptyList()): Boolean {
         Log.d(TAG, "deleteCheckIn()")
-        return database.transaction {
+        return writing {
             val none = ContentValues().apply { putNull(DatabaseHelper.CHECKIN_DAY) }
             deleteRow(id).also { isDeleted ->
                 if (isDeleted) {
@@ -294,10 +299,10 @@ class CheckInContentProvider private constructor(context: Context) {
      *
      * @param now as in [saveNew]
      */
-    fun change(changes: CheckInChanges, now: ZonedDateTime): ChangedCheckIns? = database.transaction {
+    fun change(changes: CheckInChanges, now: ZonedDateTime): ChangedCheckIns? = writing {
         // A day that was emptied has nothing that could be missing with its list
         if (lists().none { it.id == changes.list }) {
-            return@transaction null
+            return@writing null
         }
         // Of its own list alone: one that is not in there is not as seen
         val saved = millisOfRows(changes.list)
@@ -306,14 +311,14 @@ class CheckInContentProvider private constructor(context: Context) {
             saved.none { (id, millis) -> id !in changes.seen && changes.span?.contains(Instant.ofEpochMilli(millis)) == true }
         if (!isAsSeen) {
             Log.d(TAG, "Not changing the check-ins: they have changed")
-            return@transaction null
+            return@writing null
         }
         val before = (changes.moved.keys + changes.days.keys + changes.deleted).mapNotNull { row(it) }
         val taken = TreeSet(saved.filterKeys { it !in changes.moved && it !in changes.deleted }.values)
         for (moment in changes.moved.values + changes.added.map { it.moment.toInstant() }) {
             if (taken.hasOneInTheMinuteOf(moment.toEpochMilli())) {
                 Log.d(TAG, "Not changing the check-ins: a duplicate")
-                return@transaction null
+                return@writing null
             }
             taken += moment.toEpochMilli()
         }
@@ -347,9 +352,9 @@ class CheckInContentProvider private constructor(context: Context) {
      * Returns false, and changes nothing, if that is not possible any more: one of them has changed
      * since, or another check-in has been saved for the minute of one that would come back.
      */
-    fun undo(changed: ChangedCheckIns): Boolean = database.transaction {
+    fun undo(changed: ChangedCheckIns): Boolean = writing {
         if (lists().none { it.id == changed.list }) {
-            return@transaction false
+            return@writing false
         }
         val saved = millisOfRows(changed.list)
         val before = changed.before.associateBy { it.getAsLong(DatabaseHelper.CHECKIN_ID) }
@@ -359,7 +364,7 @@ class CheckInContentProvider private constructor(context: Context) {
         val since = TreeSet(saved.filterKeys { it > changed.lastRow }.values)
         if (!isAsItWasLeft || before.values.any { since.hasOneInTheMinuteOf(it.getAsLong(DatabaseHelper.CHECKIN_DATETIME)) }) {
             Log.d(TAG, "Not undoing ${before.size}: they have changed")
-            return@transaction false
+            return@writing false
         }
         changed.added.forEach { deleteRow(it) }
         for ((id, row) in before) {
@@ -481,20 +486,20 @@ class CheckInContentProvider private constructor(context: Context) {
      * keeps the name it has.
      */
     @JvmOverloads
-    fun addList(name: String, nameOfTheFirst: String? = null, inPlaceOf: String? = null): Long? = database.transaction {
+    fun addList(name: String, nameOfTheFirst: String? = null, inPlaceOf: String? = null): Long? = writing {
         val lists = lists()
         val first = lists.first()
         val newName = nameOfTheFirst?.takeIf { first.name == null || first.name == inPlaceOf }
         val nameOfEach = listOf(checkNotNull(newName ?: first.name)) + lists.drop(1).map { checkNotNull(it.name) }
         if (lists.size >= TimeList.MOST || (nameOfEach + name).distinctBy(TimeList::key).size <= lists.size) {
-            return@transaction null
+            return@writing null
         }
         rename(first.id, nameOfEach.first())
         insertList(name)
     }
 
     /** Gives [list] another name. Returns false, and changes nothing, if another one has that, or there is no such list. */
-    fun renameList(list: Long, name: String): Boolean = database.transaction {
+    fun renameList(list: Long, name: String): Boolean = writing {
         val lists = lists()
         if (lists.none { it.id == list } || lists.any { it.id != list && it.name != null && TimeList.isSameName(it.name, name) }) {
             false
@@ -517,10 +522,10 @@ class CheckInContentProvider private constructor(context: Context) {
      * Returns false, and deletes nothing, if it does not have the [count] check-ins that the user has been told of any
      * more, or if it is the only one, or gone.
      */
-    fun deleteList(list: Long, count: Int): Boolean = database.transaction {
+    fun deleteList(list: Long, count: Int): Boolean = writing {
         val lists = lists()
         if (lists.size < 2 || lists.none { it.id == list } || countIn(list) != count) {
-            return@transaction false
+            return@writing false
         }
         delete(DatabaseHelper.CHECKIN_TABLE, OF_LIST, arrayOf(list.toString()))
         delete(DatabaseHelper.LIST_TABLE, "${DatabaseHelper.LIST_ID} = ?", arrayOf(list.toString()))

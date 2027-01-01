@@ -302,7 +302,10 @@ public class SettingsActivityTest {
     public void aKeyboardGetsToTheSwitchAndSwitchesIt() {
         screen.isUsedWithAKeyboard();
         try (ActivityScenario<SettingsActivity> scenario = ActivityScenario.launch(SettingsActivity.class)) {
+            waitUntil("the lists", () -> !screen.allTagged(TestTags.REMINDER).isEmpty());
             setting().press("Tab");
+            setting().press("Tab");
+            assertTrue(screen.tagged(TestTags.REMINDER).hasFocus());
             setting().press("Tab");
             assertTrue(leftHanded().hasFocus());
             leftHanded().press("Enter");

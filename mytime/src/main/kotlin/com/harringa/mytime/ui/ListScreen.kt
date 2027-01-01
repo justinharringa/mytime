@@ -53,6 +53,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import com.harringa.mytime.Preferences
 import com.harringa.mytime.R
+import com.harringa.mytime.Reminder
 import com.harringa.mytime.repository.TimeList
 import com.harringa.mytime.view.inWords
 import java.time.Duration
@@ -75,12 +76,13 @@ private fun String.whatIsMissing() = if (isBlank()) R.string.listNameMissing els
  *
  * @param list the one to change, or null for a new one
  * @param target what its days are measured by now, or null for nothing
+ * @param reminder the one before that target
  * @param first the only list so far, when a second is made, or null. It gets a name here too: with two, the user has to be
  * able to tell them apart. It can have one from before the others were deleted, which nothing has said since.
  * @param canBeDeleted not the only one
  * @param problem why what the user has last asked for did not happen, or null
  * @param onChange called when they change a name: the problem may be none any more
- * @param onSave called with the name, the target and the name of the first list, or null if that is not asked for
+ * @param onSave called with the name, the target, the reminder and the name of the first list, or null if that is not asked for
  * @param isUnderWay whether that is on its way. It cannot be called back, so the user stays until it is done: [onUp]
  * and [onKeep] do nothing then.
  * @param toDelete how many check-ins would go with it, while the user is asked whether to delete it, or null
@@ -90,11 +92,12 @@ private fun String.whatIsMissing() = if (isBlank()) R.string.listNameMissing els
 fun ListScreen(
     list: TimeList?,
     target: Duration?,
+    reminder: Reminder,
     first: TimeList?,
     canBeDeleted: Boolean,
     problem: ListProblem?,
     onChange: () -> Unit,
-    onSave: (name: String, target: Duration?, nameOfTheFirst: String?) -> Unit,
+    onSave: (name: String, target: Duration?, reminder: Reminder, nameOfTheFirst: String?) -> Unit,
     isUnderWay: Boolean,
     toDelete: Int?,
     onAskToDelete: () -> Unit,
@@ -109,6 +112,10 @@ fun ListScreen(
     var hasATarget by rememberSaveable { mutableStateOf(target != null) }
     var minutes by rememberSaveable { mutableLongStateOf((target ?: Preferences.DEFAULT_DAILY_TARGET).toMinutes()) }
     var settingTheTarget by rememberSaveable { mutableStateOf(false) }
+    var isReminded by rememberSaveable { mutableStateOf(reminder.isOn) }
+    var minutesBefore by rememberSaveable { mutableLongStateOf(reminder.before.toMinutes()) }
+    var settingTheReminder by rememberSaveable { mutableStateOf(false) }
+    val savedReminder = Reminder(isReminded, Duration.ofMinutes(minutesBefore))
     // Whether the user has asked to save, and what is missing for that is to be said
     var isAsked by rememberSaveable { mutableStateOf(false) }
     // As in Settings
@@ -118,7 +125,8 @@ fun ListScreen(
     val areTheSame = namesTheFirst && saved != null && savedFirst != null && TimeList.isSameName(saved, savedFirst)
     val isChanged = name != list?.name.orEmpty() ||
         (namesTheFirst && nameOfTheFirst != (first.name ?: usual)) ||
-        Duration.ofMinutes(minutes).takeIf { hasATarget } != target
+        Duration.ofMinutes(minutes).takeIf { hasATarget } != target ||
+        savedReminder != reminder
     var asksToDiscard by rememberSaveable { mutableStateOf(false) }
     // Unlike in Settings, nothing is saved before the button is tapped
     val leave = {
@@ -173,6 +181,12 @@ fun ListScreen(
                     onChange = { settingTheTarget = true },
                     modifier = Modifier.testTag(TestTags.DAILY_TARGET),
                 )
+                ReminderSetting(
+                    savedReminder,
+                    Duration.ofMinutes(minutes),
+                    onSwitch = { isReminded = it },
+                    onSetBefore = { settingTheReminder = true },
+                )
             }
             if (namesTheFirst) {
                 HorizontalDivider(side.padding(vertical = 12.dp))
@@ -216,7 +230,7 @@ fun ListScreen(
                         // What is wrong is said there, which may be out of view
                         saved == null || areTheSame -> scope.launch { nameField.goThere() }
                         namesTheFirst && savedFirst == null -> scope.launch { firstField.goThere() }
-                        else -> onSave(saved, Duration.ofMinutes(minutes).takeIf { hasATarget }, savedFirst.takeIf { namesTheFirst })
+                        else -> onSave(saved, Duration.ofMinutes(minutes).takeIf { hasATarget }, savedReminder, savedFirst.takeIf { namesTheFirst })
                     }
                 },
                 side.fillMaxWidth().heightIn(min = 56.dp).testTag(TestTags.SAVE_LIST),
@@ -243,7 +257,8 @@ fun ListScreen(
     }
     val close = { inViewSince = SystemClock.uptimeMillis() }
     if (settingTheTarget) {
-        DailyTargetDialog(
+        LengthDialog(
+            stringResource(R.string.dailyTargetTitle),
             Duration.ofMinutes(minutes),
             onSet = {
                 minutes = it.toMinutes()
@@ -252,6 +267,21 @@ fun ListScreen(
             },
             onClose = {
                 settingTheTarget = false
+                close()
+            },
+        )
+    }
+    if (settingTheReminder) {
+        LengthDialog(
+            stringResource(R.string.reminderBeforeTitle),
+            Duration.ofMinutes(minutesBefore),
+            onSet = {
+                minutesBefore = it.toMinutes()
+                settingTheReminder = false
+                close()
+            },
+            onClose = {
+                settingTheReminder = false
                 close()
             },
         )

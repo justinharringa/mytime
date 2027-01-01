@@ -69,21 +69,24 @@ class CheckInDays(
      * on the clock where it was made, or on that of [zone] if that is not known.
      */
     suspend fun load(zone: ZoneId = ZoneId.systemDefault()): List<DaysOfAList> =
-        withContext(databaseDispatcher) {
-            // Many check-ins, and few zones
-            val zones = HashMap<String, ZoneId>()
-            // By their lists before anything else: no day is worked out from those of two
-            val ofEach = checkIns.getAllSaved().groupBy { it.list }
-            checkIns.getLists().map { list ->
-                val days = ofEach[list.id].orEmpty()
-                    .map { saved ->
-                        val madeIn = saved.zone?.let { id -> zones.getOrPut(id) { CheckIn.zoneOrNull(id) ?: zone } } ?: zone
-                        ListedCheckIn(saved.id, saved.moment.atZone(madeIn), saved.day)
-                    }
-                    .byDay()
-                DaysOfAList(list, days)
+        withContext(databaseDispatcher) { checkIns.daysOfEachList(zone) }
+}
+
+/** What [CheckInDays.load] returns, for who is on the database thread already. */
+fun CheckInContentProvider.daysOfEachList(zone: ZoneId): List<DaysOfAList> {
+    // Many check-ins, and few zones
+    val zones = HashMap<String, ZoneId>()
+    // By their lists before anything else: no day is worked out from those of two
+    val ofEach = getAllSaved().groupBy { it.list }
+    return getLists().map { list ->
+        val days = ofEach[list.id].orEmpty()
+            .map { saved ->
+                val madeIn = saved.zone?.let { id -> zones.getOrPut(id) { CheckIn.zoneOrNull(id) ?: zone } } ?: zone
+                ListedCheckIn(saved.id, saved.moment.atZone(madeIn), saved.day)
             }
-        }
+            .byDay()
+        DaysOfAList(list, days)
+    }
 }
 
 /** @param days every day of [list] that has a check-in, with those */

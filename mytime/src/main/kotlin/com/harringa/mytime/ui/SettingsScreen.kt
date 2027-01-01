@@ -20,6 +20,7 @@ import androidx.compose.material3.TimePickerSelectionMode
 import androidx.compose.material3.TimePickerState
 import androidx.compose.material3.isInputValid
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -37,6 +38,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.harringa.mytime.Preferences
 import com.harringa.mytime.R
+import com.harringa.mytime.Reminder
 import com.harringa.mytime.view.inWords
 import java.time.Duration
 
@@ -45,8 +47,10 @@ import java.time.Duration
  *
  * @param dailyTarget the total at which a day has reached its target, or null for none
  * @param onDailyTarget called when the user has set another one
+ * @param reminder the one before that target, or null as long as it is not known whether there are more lists
+ * @param onReminder called when the user has switched it on or off, or set how long before it comes
  * @param list what the list is called that it is of, or null while there is only one
- * @param onEditList called when the user wants to change the target of [list], which is with the rest of that
+ * @param onEditList called when the user wants to change the target or the reminder of [list], which are with the rest of that
  * @param leftHanded whether the minute buttons, Undo and Save are near the left thumb
  * @param onLeftHanded called when the user has switched it on or off
  * @param onUp called for the arrow in the top bar
@@ -55,6 +59,8 @@ import java.time.Duration
 fun SettingsScreen(
     dailyTarget: Duration?,
     onDailyTarget: (Duration) -> Unit,
+    reminder: Reminder?,
+    onReminder: (Reminder) -> Unit,
     list: String?,
     onEditList: () -> Unit,
     leftHanded: Boolean,
@@ -62,13 +68,19 @@ fun SettingsScreen(
     onUp: () -> Unit,
 ) {
     var settingTheTarget by rememberSaveable { mutableStateOf(false) }
+    var settingTheReminder by rememberSaveable { mutableStateOf(false) }
     // The second tap of a double tap lands on what has come into its place: this screen, where the
     // menu of the main screen was, and what was under the dialog, where its button was
     var inViewSince by remember { mutableLongStateOf(SystemClock.uptimeMillis()) }
     val close = {
         settingTheTarget = false
+        settingTheReminder = false
         inViewSince = SystemClock.uptimeMillis()
     }
+    // The reminder comes a moment after the rest, or when only one list is left, and moves what is under it
+    val hasTheReminder = list == null && dailyTarget != null && reminder != null
+    var inPlaceSince by remember { mutableLongStateOf(SystemClock.uptimeMillis()) }
+    LaunchedEffect(hasTheReminder) { inPlaceSince = SystemClock.uptimeMillis() }
     TextScreen(
         title = stringResource(R.string.settingsTitle),
         onUp = onUp,
@@ -89,20 +101,42 @@ fun SettingsScreen(
                 onChange = { if (list == null) settingTheTarget = true else onEditList() },
                 modifier = Modifier.testTag(TestTags.DAILY_TARGET),
             )
-            SwitchedSetting(
-                title = stringResource(R.string.leftHandedTitle),
-                explanation = stringResource(R.string.leftHandedExplanation),
-                on = leftHanded,
-                onSwitch = onLeftHanded,
-                modifier = Modifier.testTag(TestTags.LEFT_HANDED),
-            )
+            Column(Modifier.ignoringTouchesThatBeginWhile { it - inPlaceSince < ViewConfiguration.getDoubleTapTimeout() }) {
+                if (hasTheReminder) {
+                    ReminderSetting(
+                        reminder,
+                        dailyTarget,
+                        onSwitch = { onReminder(reminder.copy(isOn = it)) },
+                        onSetBefore = { settingTheReminder = true },
+                    )
+                }
+                SwitchedSetting(
+                    title = stringResource(R.string.leftHandedTitle),
+                    explanation = stringResource(R.string.leftHandedExplanation),
+                    on = leftHanded,
+                    onSwitch = onLeftHanded,
+                    modifier = Modifier.testTag(TestTags.LEFT_HANDED),
+                )
+            }
         }
     }
     if (settingTheTarget) {
-        DailyTargetDialog(
+        LengthDialog(
+            stringResource(R.string.dailyTargetTitle),
             dailyTarget ?: Preferences.DEFAULT_DAILY_TARGET,
             onSet = {
                 onDailyTarget(it)
+                close()
+            },
+            onClose = close,
+        )
+    }
+    if (settingTheReminder && reminder != null) {
+        LengthDialog(
+            stringResource(R.string.reminderBeforeTitle),
+            reminder.before,
+            onSet = {
+                onReminder(reminder.copy(before = it))
                 close()
             },
             onClose = close,
@@ -196,9 +230,9 @@ private val LengthSaver = listSaver<TimePickerState, Int>(
 // Hours and minutes, which many a working day has: 7 hours 36 minutes. The two fields that a time is
 // typed in with Time, without the dial: this is a length of time, and a dial would show a time of day.
 @Composable
-internal fun DailyTargetDialog(target: Duration, onSet: (Duration) -> Unit, onClose: () -> Unit) {
+internal fun LengthDialog(title: String, length: Duration, onSet: (Duration) -> Unit, onClose: () -> Unit) {
     val state = rememberSaveable(saver = LengthSaver) {
-        lengthOf(target.toHours().toInt(), (target.toMinutes() % 60).toInt())
+        lengthOf(length.toHours().toInt(), (length.toMinutes() % 60).toInt())
     }
     val openedAt = remember { SystemClock.uptimeMillis() }
     val buttonsBesideTheFields = roomForADialog().isLowButWide()
@@ -224,7 +258,7 @@ internal fun DailyTargetDialog(target: Duration, onSet: (Duration) -> Unit, onCl
         properties = FullScreenWindow,
         title = {
             Text(
-                stringResource(R.string.dailyTargetTitle),
+                title,
                 Modifier.padding(bottom = 20.dp),
                 style = MaterialTheme.typography.labelMedium,
             )
