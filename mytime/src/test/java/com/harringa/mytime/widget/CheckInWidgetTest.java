@@ -223,6 +223,19 @@ public class CheckInWidgetTest {
         assertSaved("2026-01-05T08:31");
     }
 
+    // Android has ended its process, and something else has started it a moment ago. The button is what it was.
+    @Test
+    public void aTapRightAfterTheAppHasStarted() {
+        final int widget = home.add(HomeScreen.WIDE);
+        home.restartTheApp();
+        home.look();
+        home.tapAtOnce(home.button(widget, "Check In"));
+        assertSaved("2026-01-05T08:30");
+        // The tap was what started it, and that has changed the button
+        home.tapAtOnce(home.button(widget, "Undo"));
+        assertSaved("2026-01-05T08:30");
+    }
+
     // ---- Undo ----
 
     @Test
@@ -340,6 +353,18 @@ public class CheckInWidgetTest {
         home.waitUntil("2026-01-05T08:31:40");
         home.tap(widget, "Undo");
         assertSaved();
+    }
+
+    @Test
+    public void withBatterySaver() {
+        home.isSavingTheBattery();
+        final int widget = home.add(HomeScreen.WIDE);
+        home.tap(widget, "Check In");
+        home.waitUntil("2026-01-05T17:00");
+        assertShows(widget, "Today | 8h 30m | Checked in since 8:30 AM | Check Out");
+        home.tap(widget, "Check Out");
+        home.waitUntil("2026-01-06T00:00");
+        assertShows(widget, "Today | 0h 00m | Not checked in today | Check In");
     }
 
     // ---- The night, and what is only for the app to decide ----
@@ -515,6 +540,18 @@ public class CheckInWidgetTest {
         }
     }
 
+    // In a window over the home screen, where Android does not pause it
+    @Test
+    public void theAppThatIsOpenOverTheWidgetGoesToItsListToo() {
+        final long guitar = provider.addList("Guitar", "Work");
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            Waits.waitUntil("the lists", () -> !tabs().isEmpty());
+            Robolectric.buildActivity(OpenFromWidgetActivity.class, new Intent().setData(Uri.parse("mytime-widget:open/" + guitar))).create();
+            scenario.onActivity(activity -> activity.onTopResumedActivityChanged(true));
+            Waits.waitUntil("the other list", () -> new Preferences(application).getOpenList() == guitar);
+        }
+    }
+
     // That only brings the screen of the new list back, and then the new one is what they want to see
     @Test
     public void aNewListIsGoneToAlsoAfterATapOnAWidget() {
@@ -646,6 +683,8 @@ public class CheckInWidgetTest {
                 .filter(intent -> CheckInWidget.class.getName().equals(intent.getComponent() == null ? null : intent.getComponent().getClassName()))
                 .reduce((first, last) -> last).orElseThrow();
         home.send(new CheckInWidget(), tap);
+        // Or it would do nothing after the user has stopped the app in Android's settings
+        assertTrue((tap.getFlags() & Intent.FLAG_INCLUDE_STOPPED_PACKAGES) != 0);
         assertSaved("2026-01-05T08:30");
     }
 

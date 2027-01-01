@@ -60,7 +60,7 @@ Touch and hold an empty spot on the home screen, tap **Widgets**, and drag the o
 - **What needs a decision is for the app.** If [the day before is still open](#a-shift-through-midnight) after 14 hours, or a time is saved for later today, the button is **Open My Time**. Within three hours after a check-out in the night, a check-in goes on with the shift of the day before, as in the app. The widget then has the total and the date of that day.
 - **With [separate lists](#separate-lists)**, each widget is for one of them, and has its name. Android asks which as you put it there. To change it later, touch and hold the widget (Android 12 and later), or put another one there. If its list is deleted, it says so, and its button is **Pick a list**. It never goes to another one by itself.
 - **With large text**, it shows less rather than cut something off, and the text only gets smaller than you have set where that is not enough. What is left out is still read by TalkBack, other than the total while you are checked in, as that goes on.
-- **No permission is asked for it, and the battery hardly notices.** The total is a clock of Android's that runs by itself. The app redraws the widget after each change, and at the few times in a day when something else is to be on it, without waking the phone for that. Without a widget, there is none of this.
+- **No permission is asked for it, and the battery hardly notices.** The total is a clock of Android's that runs by itself. The app redraws the widget after each change, and at the few times in a day when something else is to be on it, without waking the phone for that. With Android's Battery Saver on, that can be up to an hour late. Without a widget, there is none of this.
 
 ## A shift through midnight
 

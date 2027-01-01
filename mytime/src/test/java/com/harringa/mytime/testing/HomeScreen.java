@@ -64,11 +64,12 @@ public class HomeScreen extends ExternalResource {
     private int widgets;
     private int alarms;
     private boolean isLate;
+    private boolean isSavingTheBattery;
 
     @Override
     protected void before() {
         Widgets.Companion.setClock(() -> now);
-        onTheDatabaseThread(Widgets.Companion::forgetWhatIsShown);
+        onTheDatabaseThread(Widgets.Companion::forgetSinceWhen);
     }
 
     @Override
@@ -95,6 +96,16 @@ public class HomeScreen extends ExternalResource {
     /** Every alarm from now on goes off as late as Android may be with it. */
     public void isAsLateAsItMayBe() {
         isLate = true;
+    }
+
+    /** With Battery Saver on, Android holds back every alarm that does not ask to be let through. */
+    public void isSavingTheBattery() {
+        isSavingTheBattery = true;
+    }
+
+    /** As if Android had ended the app's process, and started it again. */
+    public void restartTheApp() {
+        onTheDatabaseThread(Widgets.Companion::forgetSinceWhen);
     }
 
     /** Lets time pass until then, with every alarm on the way. */
@@ -127,18 +138,22 @@ public class HomeScreen extends ExternalResource {
         return alarms;
     }
 
-    /** The one alarm that the widgets have set, or null. It never wakes the phone. */
+    /**
+     * The alarm that the widgets have set and that goes off next, or null. There are two for the same time, one of them for
+     * Battery Saver. They never wake the phone.
+     */
     public ScheduledAlarm alarm() {
         ScheduledAlarm found = null;
         for (ScheduledAlarm alarm : shadowOf(application.getSystemService(AlarmManager.class)).getScheduledAlarms()) {
             final ComponentName receiver = shadowOf(alarm.operation).getSavedIntent().getComponent();
             if (receiver != null && receiver.getClassName().equals(WidgetClockReceiver.class.getName())) {
-                assertEquals("more than one alarm", null, found);
                 assertEquals(AlarmManager.RTC, alarm.getType());
-                found = alarm;
+                assertTrue("two of a kind, or for two times", found == null
+                        || alarm.isAllowWhileIdle() != found.isAllowWhileIdle() && alarm.getTriggerAtMs() == found.getTriggerAtMs());
+                found = found == null || alarm.isAllowWhileIdle() == isSavingTheBattery ? alarm : found;
             }
         }
-        return found;
+        return found == null || found.isAllowWhileIdle() == isSavingTheBattery ? found : null;
     }
 
     /** Android tells the app of this, if the app has it do so. */

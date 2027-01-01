@@ -65,8 +65,8 @@ class CheckInWidget : AppWidgetProvider() {
             Intent(context, CheckInWidget::class.java)
                 .setAction(action)
                 .setData("$SCHEME:$what".toUri())
-                // Someone is waiting for it
-                .addFlags(Intent.FLAG_RECEIVER_FOREGROUND),
+                // Someone is waiting for it, also after the app was stopped in Android's settings
+                .addFlags(Intent.FLAG_RECEIVER_FOREGROUND or Intent.FLAG_INCLUDE_STOPPED_PACKAGES),
             PendingIntent.FLAG_IMMUTABLE,
         )
 

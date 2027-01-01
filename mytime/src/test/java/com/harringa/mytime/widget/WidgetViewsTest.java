@@ -92,7 +92,7 @@ public class WidgetViewsTest {
 
     // It has digits of its own, and its letters are taller
     @Test
-    @Config(sdk = 36, qualifiers = "ar-w411dp-h891dp-xxhdpi")
+    @Config(sdk = 36, qualifiers = "ar-rEG-w411dp-h891dp-xxhdpi")
     public void nothingIsCutOffOnAnArabicPhone() {
         nothingIsCutOff();
         final List<String> total = new ArrayList<>();
@@ -102,6 +102,27 @@ public class WidgetViewsTest {
             total.add(Phone.plain(text.getText()).replaceAll("[hm0-9]", ""));
         }
         assertTrue("" + total, total.stream().noneMatch(String::isBlank));
+    }
+
+    // Where a dp is not a whole number of pixels, and with digits that are not as wide as each other
+    @Test
+    @Config(sdk = 36)
+    public void nothingIsCutOffInAnyWidth() {
+        final WidgetContent out = states().get("out");
+        final WidgetContent total = new WidgetContent(out.getButton(), out.getList(), out.getName(), out.getSays(),
+                new WidgetContent.Total.Fixed(TODAY, Duration.ofMinutes(13 * 60 + 34)), out.getToday(), out.getZone());
+        for (String phone : List.of("w411dp-h891dp-420dpi", "ar-rEG-w411dp-h891dp-420dpi")) {
+            RuntimeEnvironment.setQualifiers(phone);
+            for (float text : new float[] {1f, 1.5f}) {
+                RuntimeEnvironment.setFontScale(text);
+                for (int width = 130; width < 340; width++) {
+                    final String where = phone + ", " + width + ", text " + text;
+                    assertFits(where, draw(total, new SizeF(width, 102)));
+                    assertFits(where, draw(states().get("long-out"), new SizeF(width, 102)));
+                    assertFits(where, draw(states().get("long-notSaved"), new SizeF(width, 102)));
+                }
+            }
+        }
     }
 
     // Two widgets that only say Check In would look the same

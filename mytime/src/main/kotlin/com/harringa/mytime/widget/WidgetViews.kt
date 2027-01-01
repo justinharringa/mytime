@@ -87,8 +87,8 @@ internal class WidgetViews(private val context: Context) {
         }
     }
 
-    // It goes from 9 hours to 10 by itself
-    private val widestTotal = "20h 00m".inOnePiece().inTheDigitsOfTheClock()
+    // It goes from 9 hours to 10 by itself. Not in every script are all digits as wide as each other.
+    private val widestTotal = ('0'..'9').map { "$it${it}h $it${it}m".inOnePiece().inTheDigitsOfTheClock() }.maxBy { widthOf(it, LARGE) }
 
     // Android's clock has those of the phone's language, and the total that stays is to look the same
     private fun String.inTheDigitsOfTheClock(): String {
@@ -373,14 +373,14 @@ internal class WidgetViews(private val context: Context) {
         private const val SMALL = 13f
         private const val SMALLEST = 12f
 
-        // What the layouts have beside the texts
-        private const val WIDE_PADDING = 18f + 12f + 8f
+        // What the layouts have beside the texts, and one more here, as each part is rounded to whole pixels
+        private const val WIDE_PADDING = 18f + 12f + 8f + 1f
         private const val WIDE_MARGIN = 12f
         private const val LEAST_BUTTON = 108f
         private const val BUTTON_PADDING = 32f
-        private const val SMALL_PADDING = 24f
+        private const val SMALL_PADDING = 24f + 1f
         private const val DAY_AND_TOTAL_GAP = 4f
-        private const val SAVED_PADDING = 16f
+        private const val SAVED_PADDING = 16f + 1f
         private const val SAVED_GAP = 4f
         private const val LEAST_UNDO = 48f
 

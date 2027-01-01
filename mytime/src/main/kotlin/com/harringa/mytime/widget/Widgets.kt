@@ -49,22 +49,28 @@ internal class Widgets(
     fun look(now: ZonedDateTime = clock()) {
         val widgets = idsOfTheApp(context)
         letAndroidStartTheApp(widgets.isNotEmpty())
-        shown.keys.retainAll(widgets.toSet())
+        changedAt.keys.retainAll(widgets.toSet())
         if (widgets.isEmpty() || manager == null) {
-            alarms().cancel(alarm())
+            alarms().cancel(alarm(ALARM))
+            alarms().cancel(alarm(ALARM_IN_BATTERY_SAVER))
             return
         }
         val looks = looksAt(widgets, now)
         val views = WidgetViews(context)
         looks.forEach { (widget, look) ->
             manager.updateAppWidget(widget, views.of(widget, look.content, manager.getAppWidgetOptions(widget)))
-            if (shown[widget]?.key != look.content.key) {
-                shown[widget] = Shown(look.content.key, SystemClock.elapsedRealtime())
+            if (store.shownOn(widget) != look.content.key) {
+                store.setShown(widget, look.content.key)
+                changedAt[widget] = SystemClock.elapsedRealtime()
             }
         }
         // It does not wake the phone: nobody looks at the home screen then, and it goes off as soon as someone does.
         // Android 12 and later make more of the time that it can be late, up to three quarters of the time it is ahead.
-        alarms().setWindow(AlarmManager.RTC, looks.values.minOf { it.until }.toEpochMilli(), LATE_BY_MILLIS, alarm())
+        val next = looks.values.minOf { it.until }.toEpochMilli()
+        alarms().setWindow(AlarmManager.RTC, next, LATE_BY_MILLIS, alarm(ALARM))
+        // Battery Saver holds that one back for as long as the app is not open, but not this one. It can be up to an hour
+        // late, and if it is not needed, the look at the first one has set it for the next time already.
+        alarms().setAndAllowWhileIdle(AlarmManager.RTC, next, alarm(ALARM_IN_BATTERY_SAVER))
     }
 
     private fun looksAt(widgets: IntArray, now: ZonedDateTime): Map<Int, WidgetLook> = try {
@@ -160,12 +166,12 @@ internal class Widgets(
 
     // What is under the finger has just become something else, and the second tap of a double tap is not for that
     private fun isSecondTap(widget: Int, tappedAt: Long): Boolean =
-        shown[widget]?.let { tappedAt - it.since < NOT_A_SECOND_CLICK_MILLIS } == true
+        changedAt[widget]?.let { tappedAt - it < NOT_A_SECOND_CLICK_MILLIS } == true
 
     private fun alarms() = context.getSystemService(AlarmManager::class.java)
 
-    private fun alarm(): PendingIntent = PendingIntent.getBroadcast(
-        context, 0, Intent(context, WidgetClockReceiver::class.java).setAction(WidgetClockReceiver.ACTION_LOOK), PendingIntent.FLAG_IMMUTABLE,
+    private fun alarm(which: Int): PendingIntent = PendingIntent.getBroadcast(
+        context, which, Intent(context, WidgetClockReceiver::class.java).setAction(WidgetClockReceiver.ACTION_LOOK), PendingIntent.FLAG_IMMUTABLE,
     )
 
     // After a restart, or when the clock is set. This outlives a restart and an update.
@@ -176,15 +182,16 @@ internal class Widgets(
         }
     }
 
-    private class Shown(val key: String, val since: Long)
-
     companion object {
 
         private const val LATE_BY_MILLIS = 15_000L
 
-        // What each widget shows, and since when. Only on the database thread. A process that has just started has not
-        // changed any of them a moment ago.
-        private val shown = HashMap<Int, Shown>()
+        private const val ALARM = 0
+        private const val ALARM_IN_BATTERY_SAVER = 1
+
+        // Since when each widget shows what it does. Only on the database thread. Nothing for one that has not changed since
+        // the process started: then nobody can have seen something else a moment ago.
+        private val changedAt = HashMap<Int, Long>()
 
         /** The time that a look or a tap goes by. The tests have one of their own. */
         @VisibleForTesting
@@ -192,7 +199,7 @@ internal class Widgets(
 
         /** As if the process had just started. On the database thread. */
         @VisibleForTesting
-        fun forgetWhatIsShown() = shown.clear()
+        fun forgetSinceWhen() = changedAt.clear()
 
         // Null on a device that has no widgets at all: Android does not say so, and some are
         private fun managerOf(context: Context): AppWidgetManager? = AppWidgetManager.getInstance(context)
