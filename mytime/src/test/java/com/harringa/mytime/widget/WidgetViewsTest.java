@@ -80,6 +80,48 @@ public class WidgetViewsTest {
         }
     }
 
+    // Android has the launcher draw every text bolder then, and wider
+    @Test
+    @Config(sdk = {31, 36})
+    public void nothingIsCutOffWithBoldText() {
+        for (int bolder : new int[] {300, 500}) {
+            application.getResources().getConfiguration().fontWeightAdjustment = bolder;
+            nothingIsCutOff();
+        }
+    }
+
+    // It has digits of its own, and its letters are taller
+    @Test
+    @Config(sdk = 36, qualifiers = "ar-w411dp-h891dp-xxhdpi")
+    public void nothingIsCutOffOnAnArabicPhone() {
+        nothingIsCutOff();
+        final List<String> total = new ArrayList<>();
+        for (String state : List.of("in", "out")) {
+            final View widget = draw(states().get(state), HomeScreen.WIDE);
+            final TextView text = widget.findViewById(state.equals("in") ? R.id.widget_running : R.id.widget_total);
+            total.add(Phone.plain(text.getText()).replaceAll("[hm0-9]", ""));
+        }
+        assertTrue("" + total, total.stream().noneMatch(String::isBlank));
+    }
+
+    // Two widgets that only say Check In would look the same
+    @Test
+    public void theNameOfTheListIsThereInTheSmallestSize() {
+        for (String state : List.of("list-in", "list-out", "list-none")) {
+            final List<TextView> texts = HomeScreen.texts(draw(states().get(state), new SizeF(110, 40)));
+            assertEquals(state, "Guitar", Phone.plain(texts.get(1).getText()));
+        }
+    }
+
+    @Test
+    public void whatIsLeftOutIsThereForTalkBack() {
+        final View widget = draw(states().get("in"), HomeScreen.SMALL);
+        assertEquals("Checked in since 12:41 PM, Today", Phone.plain(widget.findViewById(R.id.widget_small_button_day).getContentDescription()));
+        final View smallest = draw(states().get("undo"), new SizeF(110, 40));
+        assertEquals("Checked in at 12:41 PM, Undo",
+                Phone.plain(smallest.findViewById(R.id.widget_small_other_text).getContentDescription()));
+    }
+
     @Test
     public void theButtonSaysWhatItDoesInEverySizeAndCanBeHit() {
         for (float text : new float[] {1f, 2f}) {

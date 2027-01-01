@@ -40,26 +40,28 @@ internal class WidgetStore(context: Context) {
     fun noticeOf(widget: Int): Notice? {
         val parts = saved.getString(NOTICE + widget, null)?.split('/') ?: return null
         val at = Instant.ofEpochMilli(parts[1].toLong())
+        val all = parts[2]
         return when (parts[0]) {
             SAVED -> Notice.Saved(
                 at,
-                row = parts[2].toLong(),
-                moment = Instant.ofEpochMilli(parts[3].toLong()),
-                isCheckIn = parts[4].toBoolean(),
-                gotADay = parts[5].split(',').filter { it.isNotEmpty() }.map { it.toLong() },
+                all,
+                row = parts[3].toLong(),
+                moment = Instant.ofEpochMilli(parts[4].toLong()),
+                isCheckIn = parts[5].toBoolean(),
+                gotADay = parts[6].split(',').filter { it.isNotEmpty() }.map { it.toLong() },
             )
-            NOT_SAVED -> Notice.NotSaved(at)
-            else -> Notice.NotUndone(at)
+            NOT_SAVED -> Notice.NotSaved(at, all)
+            else -> Notice.NotUndone(at, all)
         }
     }
 
     fun setNotice(widget: Int, notice: Notice?) {
-        val at = notice?.at?.toEpochMilli()
+        val begins = "${notice?.at?.toEpochMilli()}/${notice?.all}"
         val value = when (notice) {
             is Notice.Saved ->
-                "$SAVED/$at/${notice.row}/${notice.moment.toEpochMilli()}/${notice.isCheckIn}/${notice.gotADay.joinToString(",")}"
-            is Notice.NotSaved -> "$NOT_SAVED/$at"
-            is Notice.NotUndone -> "$NOT_UNDONE/$at"
+                "$SAVED/$begins/${notice.row}/${notice.moment.toEpochMilli()}/${notice.isCheckIn}/${notice.gotADay.joinToString(",")}"
+            is Notice.NotSaved -> "$NOT_SAVED/$begins"
+            is Notice.NotUndone -> "$NOT_UNDONE/$begins"
             null -> null
         }
         saved.edit().putString(NOTICE + widget, value).apply()

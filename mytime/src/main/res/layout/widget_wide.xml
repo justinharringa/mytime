@@ -53,6 +53,7 @@
         <!-- How things are: under the total, or in its place -->
         <TextView
             android:id="@+id/widget_line"
+            android:accessibilityLiveRegion="polite"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:fontFamily="sans-serif"

@@ -9,6 +9,7 @@ import android.app.AlarmManager;
 import android.app.Application;
 import android.appwidget.AppWidgetManager;
 import android.appwidget.AppWidgetProviderInfo;
+import android.content.BroadcastReceiver;
 import android.content.ComponentName;
 import android.content.Intent;
 import android.content.pm.PackageManager;
@@ -29,7 +30,11 @@ import com.harringa.mytime.widget.WidgetClockReceiver;
 import com.harringa.mytime.widget.Widgets;
 
 import org.junit.rules.ExternalResource;
+import org.robolectric.shadow.api.Shadow;
 import org.robolectric.shadows.ShadowAlarmManager.ScheduledAlarm;
+import org.robolectric.shadows.ShadowBroadcastPendingResult;
+import org.robolectric.util.ReflectionHelpers;
+import org.robolectric.util.ReflectionHelpers.ClassParameter;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -138,10 +143,28 @@ public class HomeScreen extends ExternalResource {
 
     /** Android tells the app of this, if the app has it do so. */
     public void broadcast(String action) {
-        if (isListening()) {
-            new WidgetClockReceiver().onReceive(application, new Intent(action));
+        final boolean isForTheApp = action.equals(WidgetClockReceiver.ACTION_LOOK) ? isListening()
+                : application.getPackageManager()
+                        .queryBroadcastReceivers(new Intent(action).setPackage(application.getPackageName()), 0).stream()
+                        .anyMatch(receiver -> receiver.activityInfo.name.equals(WidgetClockReceiver.class.getName()));
+        if (isForTheApp) {
+            send(new WidgetClockReceiver(), new Intent(action));
         }
+    }
+
+    /** As Android does, which stops an app that never says that it is done. */
+    public void send(BroadcastReceiver receiver, Intent intent) {
+        final BroadcastReceiver.PendingResult result = ReflectionHelpers.callStaticMethod(ShadowBroadcastPendingResult.class, "create",
+                ClassParameter.from(int.class, 0), ClassParameter.from(String.class, null),
+                ClassParameter.from(Bundle.class, null), ClassParameter.from(boolean.class, false));
+        ReflectionHelpers.callInstanceMethod(BroadcastReceiver.class, receiver, "setPendingResult",
+                ClassParameter.from(BroadcastReceiver.PendingResult.class, result));
+        receiver.onReceive(application, intent);
         letTheAppFinish();
+        if (shadowOf(receiver).wentAsync()) {
+            final ShadowBroadcastPendingResult shadow = Shadow.extract(result);
+            assertTrue("Android still waits for the app", shadow.getFuture().isDone());
+        }
     }
 
     public boolean isListening() {
@@ -176,9 +199,21 @@ public class HomeScreen extends ExternalResource {
         final AppWidgetProviderInfo other = new AppWidgetProviderInfo();
         other.provider = new ComponentName(application, "Other");
         shadowOf(manager).addBoundWidget(widget, other);
-        new CheckInWidget().onReceive(application, new Intent(AppWidgetManager.ACTION_APPWIDGET_DELETED)
+        send(new CheckInWidget(), new Intent(AppWidgetManager.ACTION_APPWIDGET_DELETED)
                 .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widget));
         update(AppWidgetManager.ACTION_APPWIDGET_DISABLED);
+    }
+
+    /** Has all of them drawn again. */
+    public void look() {
+        update(AppWidgetManager.ACTION_APPWIDGET_UPDATE);
+    }
+
+    /** On a new phone, from the backup of the old one. */
+    public void restored(int from, int to) {
+        send(new CheckInWidget(), new Intent(AppWidgetManager.ACTION_APPWIDGET_RESTORED)
+                .putExtra(AppWidgetManager.EXTRA_APPWIDGET_OLD_IDS, new int[] {from})
+                .putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, new int[] {to}));
     }
 
     public void resize(int widget, SizeF size) {
@@ -198,8 +233,7 @@ public class HomeScreen extends ExternalResource {
     }
 
     private void update(String action) {
-        new CheckInWidget().onReceive(application, new Intent(action));
-        letTheAppFinish();
+        send(new CheckInWidget(), new Intent(action));
     }
 
     /** All the texts that are to be seen on it, one after the other. */
@@ -241,6 +275,17 @@ public class HomeScreen extends ExternalResource {
             }
         }
         return texts;
+    }
+
+    /** What a tap beside the button opens, or one on a button that opens something. */
+    public Intent opens(View view) {
+        while (shadowOf(application).getNextStartedActivity() != null) {
+            // From before
+        }
+        tapAtOnce(view);
+        final Intent opened = shadowOf(application).getNextStartedActivity();
+        assertNotNull("opens nothing", opened);
+        return opened;
     }
 
     /** The part of it that takes a tap on this text. */

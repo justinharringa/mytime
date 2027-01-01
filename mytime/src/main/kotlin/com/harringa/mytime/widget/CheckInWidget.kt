@@ -6,6 +6,8 @@ import android.appwidget.AppWidgetProvider
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.os.Build
+import android.os.Bundle
 import androidx.core.net.toUri
 
 private const val ACTION_TAP = "com.harringa.mytime.widget.TAP"
@@ -36,8 +38,16 @@ class CheckInWidget : AppWidgetProvider() {
     override fun onDeleted(context: Context, appWidgetIds: IntArray) = WidgetStore(context).forget(appWidgetIds)
 
     // On a new phone, from the backup of the old one
-    override fun onRestored(context: Context, oldWidgetIds: IntArray, newWidgetIds: IntArray) =
-        WidgetStore(context).move(oldWidgetIds, newWidgetIds)
+    override fun onRestored(context: Context, oldWidgetIds: IntArray, newWidgetIds: IntArray) {
+        val store = WidgetStore(context)
+        store.move(oldWidgetIds, newWidgetIds)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            // Or the home screen has the user set it up again, although its list is known
+            val isReady = Bundle().apply { putBoolean(AppWidgetManager.OPTION_APPWIDGET_RESTORE_COMPLETED, true) }
+            newWidgetIds.filter { store.listOf(it) != null }
+                .forEach { AppWidgetManager.getInstance(context).updateAppWidgetOptions(it, isReady) }
+        }
+    }
 
     internal companion object {
 

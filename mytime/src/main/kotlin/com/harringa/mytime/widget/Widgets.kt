@@ -42,15 +42,15 @@ internal class Widgets(
     private val context: Context,
     private val checkIns: CheckInContentProvider = CheckInContentProvider.getInstance(context),
 ) {
-    private val manager = AppWidgetManager.getInstance(context)
+    private val manager = managerOf(context)
     private val store = WidgetStore(context)
 
     /** Draws all of them as they are to be at [now], and sets the alarm for the next look. On the database thread. */
     fun look(now: ZonedDateTime = clock()) {
-        val widgets = manager.idsOfTheApp(context)
+        val widgets = idsOfTheApp(context)
         letAndroidStartTheApp(widgets.isNotEmpty())
         shown.keys.retainAll(widgets.toSet())
-        if (widgets.isEmpty()) {
+        if (widgets.isEmpty() || manager == null) {
             alarms().cancel(alarm())
             return
         }
@@ -85,7 +85,7 @@ internal class Widgets(
                     list.id,
                     list.name?.takeIf { lists.size > 1 }?.let { name -> nameOnTheButton(name, lists.mapNotNull { it.name }) },
                     CheckInList(days.getValue(list.id).days, list = list.id),
-                    store.noticeOf(widget)?.takeIf { it !is Notice.Saved || it.canBeUndone(saved) },
+                    store.noticeOf(widget)?.takeIf { it.all == keyOfAll(saved, list.id) },
                     now,
                 )
             }
@@ -111,26 +111,35 @@ internal class Widgets(
             Log.d(TAG, "Not saving: the widget is behind, or has just changed")
             return
         }
+        val list = checkNotNull(content.list)
         try {
-            val new = checkIns.saveNew(checkNotNull(content.list), next.moment, next.moment, next.day, next.withThese)
+            val before = keyOfAll(checkIns.getAllSaved(), list)
+            val new = try {
+                checkIns.saveNew(list, next.moment, next.moment, next.day, next.withThese)
+            } catch (e: SQLiteException) {
+                Log.e(TAG, "Could not save the check-in", e.withoutMessages())
+                store.setNotice(widget, Notice.NotSaved(at.toInstant(), before))
+                outcomes.add(TransferOutcome.CheckInNotSaved(next.moment))
+                return
+            }
             // Null if there is one in that minute, and then the button did not say so
             if (new != null) {
-                val row = new.checkIn
-                store.setNotice(
-                    widget,
-                    Notice.Saved(at.toInstant(), row.id, row.moment, content.button == WidgetContent.Button.CHECK_IN, new.gotADay),
-                )
                 // What the app offers to undo is not the last one any more
                 lastSaved.end()
+                val after = keyOfAll(checkIns.getAllSaved(), list)
+                val isCheckIn = content.button == WidgetContent.Button.CHECK_IN
+                store.setNotice(widget, Notice.Saved(at.toInstant(), after, new.checkIn.id, new.checkIn.moment, isCheckIn, new.gotADay))
             }
         } catch (e: SQLiteException) {
-            Log.e(TAG, "Could not save the check-in", e.withoutMessages())
-            store.setNotice(widget, Notice.NotSaved(at.toInstant()))
-            outcomes.add(TransferOutcome.CheckInNotSaved(next.moment))
+            // The widget says so as it is drawn
+            Log.e(TAG, "Could not read the check-ins", e.withoutMessages())
         }
     }
 
-    /** Takes back the check-in in [row], if that is what the widget has saved last, and nothing else has been since. */
+    /**
+     * Takes back the check-in in [row], if that is what the widget has saved last, and nothing in its list was saved, changed or
+     * deleted since.
+     */
     fun undo(widget: Int, row: Long, at: ZonedDateTime, tappedAt: Long, outcomes: TransferOutcomes) {
         val notice = store.noticeOf(widget) as? Notice.Saved ?: return
         if (notice.row != row || !notice.isInTimeAt(at.toInstant()) || isSecondTap(widget, tappedAt)) {
@@ -138,13 +147,13 @@ internal class Widgets(
             return
         }
         try {
-            if (notice.canBeUndone(checkIns.getAllSaved())) {
+            if (notice.all == store.listOf(widget)?.let { keyOfAll(checkIns.getAllSaved(), it) }) {
                 checkIns.deleteCheckIn(row, notice.gotADay)
             }
             store.setNotice(widget, null)
         } catch (e: SQLiteException) {
             Log.e(TAG, "Could not delete the check-in", e.withoutMessages())
-            store.setNotice(widget, Notice.NotUndone(at.toInstant()))
+            store.setNotice(widget, Notice.NotUndone(at.toInstant(), notice.all))
             outcomes.add(TransferOutcome.CheckInNotDeleted(notice.moment.atZone(at.zone)))
         }
     }
@@ -185,12 +194,15 @@ internal class Widgets(
         @VisibleForTesting
         fun forgetWhatIsShown() = shown.clear()
 
-        private fun AppWidgetManager.idsOfTheApp(context: Context): IntArray =
-            getAppWidgetIds(ComponentName(context, CheckInWidget::class.java)) ?: intArrayOf()
+        // Null on a device that has no widgets at all: Android does not say so, and some are
+        private fun managerOf(context: Context): AppWidgetManager? = AppWidgetManager.getInstance(context)
+
+        private fun idsOfTheApp(context: Context): IntArray =
+            managerOf(context)?.getAppWidgetIds(ComponentName(context, CheckInWidget::class.java)) ?: intArrayOf()
 
         /** Whether [widget] is one of the app's: anyone can name a number. */
         fun isOne(context: Context, widget: Int): Boolean =
-            widget in AppWidgetManager.getInstance(context).idsOfTheApp(context)
+            widget in idsOfTheApp(context)
 
         /**
          * Has a [look] when the database thread gets to it. Returns at once, and does nothing at all if there is no widget.
@@ -200,7 +212,7 @@ internal class Widgets(
         fun lookSoon(context: Context, then: () -> Unit = {}) {
             val application = context.applicationContext
             // When the last one has just been taken away, its alarm is still to go
-            if (AppWidgetManager.getInstance(application).idsOfTheApp(application).isEmpty() && !isStartedByAndroid(application)) {
+            if (idsOfTheApp(application).isEmpty() && !isStartedByAndroid(application)) {
                 then()
             } else {
                 soon(application, then) {}

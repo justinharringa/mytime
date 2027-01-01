@@ -79,14 +79,21 @@ internal data class WidgetContent(
      * then, it was on something else. Not the content itself: Android logs what a tap sends.
      */
     val key: String by lazy(LazyThreadSafetyMode.NONE) {
-        MessageDigest.getInstance("SHA-256").digest(toString().toByteArray())
-            .take(KEY_BYTES).joinToString("") { "%02x".format(it) }
-    }
-
-    private companion object {
-        const val KEY_BYTES = 12
+        keyOf(toString())
     }
 }
+
+private const val KEY_BYTES = 12
+
+private fun keyOf(what: String): String =
+    MessageDigest.getInstance("SHA-256").digest(what.toByteArray()).take(KEY_BYTES).joinToString("") { "%02x".format(it) }
+
+/**
+ * Stands for all the check-ins of [list]: [saved] has those of every list. If it is another one later, something has been
+ * saved, changed or deleted there.
+ */
+internal fun keyOfAll(saved: List<SavedCheckIn>, list: Long): String =
+    keyOf(saved.filter { it.list == list }.sortedBy { it.id }.joinToString("\n"))
 
 /**
  * @param next what the button saves, if it checks in or out
@@ -103,13 +110,23 @@ internal sealed interface Notice {
     /** When that was. */
     val at: Instant
 
+    /** [keyOfAll] right after that. Once it is another one, this is not the last thing that happened to the list, and not true any more. */
+    val all: String
+
     /**
      * @param row see [com.harringa.mytime.repository.NewCheckIn], as for [gotADay]
      * @param isCheckIn what the button said
      */
-    data class Saved(override val at: Instant, val row: Long, val moment: Instant, val isCheckIn: Boolean, val gotADay: List<Long>) : Notice
-    data class NotSaved(override val at: Instant) : Notice
-    data class NotUndone(override val at: Instant) : Notice
+    data class Saved(
+        override val at: Instant,
+        override val all: String,
+        val row: Long,
+        val moment: Instant,
+        val isCheckIn: Boolean,
+        val gotADay: List<Long>,
+    ) : Notice
+    data class NotSaved(override val at: Instant, override val all: String) : Notice
+    data class NotUndone(override val at: Instant, override val all: String) : Notice
 
     fun isShownAt(now: Instant): Boolean = isWithin(SHOWN_FOR, now)
 
@@ -125,18 +142,12 @@ internal sealed interface Notice {
     }
 }
 
-/** Whether what this has saved is still there as it was, and the last that was saved in its list: [saved] has all of them. */
-internal fun Notice.Saved.canBeUndone(saved: List<SavedCheckIn>): Boolean {
-    val its = saved.firstOrNull { it.id == row } ?: return false
-    return its.moment == moment && saved.none { it.list == its.list && it.id > row }
-}
-
 /**
  * What a widget for [list] is to show at [now].
  *
  * @param checkIns those of [list]
  * @param name what to call the list, or null while there is only one
- * @param notice what the widget has done last, if that can still be undone
+ * @param notice what the widget has done last, if nothing else has happened to the list since
  */
 internal fun lookAt(list: Long, name: String?, checkIns: CheckInList, notice: Notice?, now: ZonedDateTime): WidgetLook {
     val minute = now.truncatedTo(ChronoUnit.MINUTES)

@@ -258,6 +258,10 @@ class MyTimeMainActivity : ComponentActivity() {
             changedAt = SystemClock.uptimeMillis()
             // Before onResume(), which reads it
             listToOpen = ListActivity.madeOf(result.data)
+            if (listToOpen != null) {
+                // It is newer than a tap on a widget that only brought that screen back
+                listAskedFor = null
+            }
         }
     }
 

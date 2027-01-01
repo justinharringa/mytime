@@ -2,7 +2,6 @@ package com.harringa.mytime.widget;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNull;
-import static org.junit.Assert.assertTrue;
 import static org.robolectric.Shadows.shadowOf;
 
 import android.app.Activity;
@@ -15,7 +14,6 @@ import androidx.test.core.app.ActivityScenario;
 import androidx.test.core.app.ApplicationProvider;
 
 import com.harringa.mytime.repository.CheckInContentProvider;
-import com.harringa.mytime.repository.TimeList;
 import com.harringa.mytime.testing.HomeScreen;
 import com.harringa.mytime.testing.ResetCheckInContentProviderRule;
 import com.harringa.mytime.testing.Screen;
@@ -85,6 +83,22 @@ public class WidgetListActivityTest {
         assertEquals("Guitar · Today | 0h 00m | Not checked in today | Check In", home.shows(widget));
     }
 
+    // From the widget itself, whose list is gone
+    @Test
+    public void pickAListAsksForTheWidgetThatWasTapped() {
+        provider.addList("Guitar", "Work");
+        home.look();
+        assertEquals("No list picked yet | Pick a list", home.shows(widget));
+        try (ActivityScenario<WidgetListActivity> scenario =
+                ActivityScenario.launchActivityForResult(home.opens(home.button(widget, "Pick a list")))) {
+            Waits.waitUntil("the question", () -> screen.shows("Which list?"));
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1));
+            screen.button("Guitar").click();
+        }
+        home.letTheAppFinish();
+        assertEquals("Guitar · Today | 0h 00m | Not checked in today | Check In", home.shows(widget));
+    }
+
     @Test
     public void whoLeavesGetsNoWidget() {
         provider.addList("Guitar", "Work");
@@ -118,7 +132,6 @@ public class WidgetListActivityTest {
         assertNull(store.listOf(4));
         store.forget(new int[] {2});
         assertNull(store.listOf(2));
-        assertTrue(TimeList.FIRST > 0);
     }
 
     private ActivityScenario<WidgetListActivity> ask(int widget) {

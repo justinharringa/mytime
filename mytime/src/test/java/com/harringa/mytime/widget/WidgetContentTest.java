@@ -122,7 +122,7 @@ public class WidgetContentTest {
         final ZonedDateTime now = LocalDateTime.parse("2026-01-05T08:30:20").atZone(NEW_YORK);
         final ZonedDateTime minute = now.withSecond(0);
         final CheckInList checkIns = new CheckInList(CheckInsByDayKt.byDay(List.of(new ListedCheckIn(1, minute))));
-        final Notice notice = new Notice.Saved(now.toInstant(), 1, minute.toInstant(), true, List.of());
+        final Notice notice = new Notice.Saved(now.toInstant(), "", 1, minute.toInstant(), true, List.of());
         final WidgetLook look = WidgetContentKt.lookAt(TimeList.FIRST, null, checkIns, notice, now.plusSeconds(59));
         assertEquals(WidgetContent.Button.UNDO, look.getContent().getButton());
         assertEquals(now.plusMinutes(1).toInstant(), look.getUntil());

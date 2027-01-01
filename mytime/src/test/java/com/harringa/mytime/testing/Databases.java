@@ -32,6 +32,11 @@ public final class Databases {
         addTrigger(context, "");
     }
 
+    /** Ends {@link #refuseToSaveAnything}. */
+    public static void saveAgain(Context context) {
+        execute(context, "DROP TRIGGER refuse");
+    }
+
     /** Makes the database fail to delete any check-in from now on. The database must exist already. */
     public static void refuseToDelete(Context context) {
         execute(context, "CREATE TRIGGER refuseDelete BEFORE DELETE ON " + DatabaseHelper.CHECKIN_TABLE

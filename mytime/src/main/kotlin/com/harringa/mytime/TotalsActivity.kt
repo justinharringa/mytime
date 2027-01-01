@@ -48,16 +48,17 @@ class TotalsActivity : ComponentActivity() {
         val days = CheckInDays(CheckInContentProvider.getInstance(this), outcomes, lifecycleScope, databaseDispatcher)
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
-                // While this is in front, only an import that was begun before can change the check-ins. The
-                // main screen has the message about it.
+                // While this is to be seen, only an import that was begun before can change the check-ins, and a widget beside
+                // it. The main screen has the message about the import.
                 val imports = outcomes.unseen
                     .map { unseen -> unseen.filter { it.outcome is TransferOutcome.Imported } }
                     .distinctUntilChanged()
+                val changes = combine(imports, lastSaved.changing.map { it.ended }.distinctUntilChanged(), ::Pair)
                 var readIn: ZoneId? = null
-                var readAfter: List<TransferOutcomes.Unseen>? = null
-                combine(clockByTheMinute(), imports, ::Pair).collect { (clock, imported) ->
+                var readAfter: Pair<List<TransferOutcomes.Unseen>, Int>? = null
+                combine(clockByTheMinute(), changes, ::Pair).collect { (clock, changed) ->
                     // Each check-in without a zone goes with the phone
-                    if (clock.zone != readIn || imported != readAfter) {
+                    if (clock.zone != readIn || changed != readAfter) {
                         val read = try {
                             days.load(clock.zone)
                         } catch (e: SQLiteException) {
@@ -74,7 +75,7 @@ class TotalsActivity : ComponentActivity() {
                         list = open.name.takeIf { read.size > 1 }
                         checkIns = CheckInList(read.first { it.list == open }.days, list = open.id)
                         readIn = clock.zone
-                        readAfter = imported
+                        readAfter = changed
                     }
                     now = clock
                 }

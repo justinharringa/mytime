@@ -7,46 +7,55 @@ import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.robolectric.Shadows.shadowOf;
 
-import android.app.Application;
-import android.content.Intent;
-import org.robolectric.Robolectric;
-import com.harringa.mytime.ui.TestTags;
-import com.harringa.mytime.testing.Waits;
-import com.harringa.mytime.testing.Screen;
-import com.harringa.mytime.testing.Node;
-import com.harringa.mytime.Preferences;
-import com.harringa.mytime.MyTimeMainActivity;
-import androidx.test.core.app.ActivityScenario;
-import androidx.lifecycle.Lifecycle;
-import android.net.Uri;
 import android.app.Activity;
+import android.app.Application;
+import android.appwidget.AppWidgetManager;
+import android.content.Context;
+import android.content.Intent;
+import android.net.Uri;
+import android.os.Looper;
 import android.view.View;
 
+import androidx.lifecycle.Lifecycle;
+import androidx.test.core.app.ActivityScenario;
 import androidx.test.core.app.ApplicationProvider;
 
+import com.harringa.mytime.MyTimeMainActivity;
+import com.harringa.mytime.Preferences;
+import com.harringa.mytime.repository.CheckInChanges;
 import com.harringa.mytime.repository.CheckInContentProvider;
 import com.harringa.mytime.repository.SavedCheckIn;
 import com.harringa.mytime.repository.TimeList;
 import com.harringa.mytime.testing.Databases;
 import com.harringa.mytime.testing.HomeScreen;
+import com.harringa.mytime.testing.Node;
 import com.harringa.mytime.testing.ResetCheckInContentProviderRule;
+import com.harringa.mytime.testing.Screen;
 import com.harringa.mytime.testing.TimeZoneRule;
+import com.harringa.mytime.testing.Waits;
 import com.harringa.mytime.transfer.TransferOutcome;
 import com.harringa.mytime.transfer.TransferOutcomes;
+import com.harringa.mytime.ui.TestTags;
 
 import org.junit.Before;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.runner.RunWith;
+import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.annotation.Config;
 import org.robolectric.annotation.GraphicsMode;
+import org.robolectric.shadow.api.Shadow;
+import org.robolectric.shadows.ShadowContextImpl;
 
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 /** What the widget shows, what a tap on it does, and when it does nothing. */
 @RunWith(RobolectricTestRunner.class)
@@ -192,14 +201,95 @@ public class CheckInWidgetTest {
         final View checkIn = home.button(widget, "Check In");
         checkIn.performClick();
         checkIn.performClick();
-        shadowOf(android.os.Looper.getMainLooper()).idle();
+        shadowOf(Looper.getMainLooper()).idle();
         release.countDown();
         home.letTheAppFinish();
         assertShows(widget, "Saved | Checked in at 8:31 AM | Undo");
         assertSaved("2026-01-05T08:31");
     }
 
+    // The database can be busy for a while, as with an import
+    @Test
+    public void aTapIsForTheMinuteItWasIn() throws Exception {
+        final int widget = home.add(HomeScreen.WIDE);
+        home.waitUntil("2026-01-05T08:31");
+        final View checkIn = home.button(widget, "Check In");
+        final var release = Databases.occupyTheDatabaseThread();
+        checkIn.performClick();
+        shadowOf(Looper.getMainLooper()).idle();
+        home.setClock("2026-01-05T08:33");
+        release.countDown();
+        home.letTheAppFinish();
+        assertSaved("2026-01-05T08:31");
+    }
+
     // ---- Undo ----
+
+    @Test
+    public void aDoubleTapOnUndoDoesNotCheckInAgain() {
+        home.keepsOldViews();
+        final int widget = home.add(HomeScreen.WIDE);
+        home.tap(widget, "Check In");
+        home.tap(widget, "Undo");
+        home.tapAtOnce(home.button(widget, "Check In"));
+        assertSaved();
+    }
+
+    // The times before it had no day saved until the one after midnight
+    @Test
+    public void undoAlsoTakesBackTheDayThatOthersGot() {
+        home.setClock("2026-01-05T22:00");
+        final int widget = home.add(HomeScreen.WIDE);
+        final SavedCheckIn in = save(WORK, "2026-01-05T22:00");
+        assertNull(in.getDay());
+        home.waitUntil("2026-01-06T02:00");
+        home.tap(widget, "Check Out");
+        assertEquals(LocalDate.of(2026, 1, 5), provider.getAllSaved().get(1).getDay());
+        home.tap(widget, "Undo");
+        assertEquals(List.of(in), provider.getAllSaved());
+    }
+
+    @Test
+    public void undoIsGoneOnceTheCheckInIsChangedInTheApp() {
+        home.keepsOldViews();
+        final int widget = home.add(HomeScreen.WIDE);
+        home.tap(widget, "Check In");
+        final View undo = home.button(widget, "Undo");
+        final SavedCheckIn in = provider.getAllSaved().get(0);
+        change(Map.of(in.getId(), in.getMoment()), Map.of(in.getId(), at("2026-01-05T08:10").toInstant()), Set.of());
+        assertShows(widget, "Today | 0h 20m | Checked in since 8:10 AM | Check Out");
+        home.tapAtOnce(undo);
+        assertSaved("2026-01-05T08:10");
+    }
+
+    // It was a check-out, and without the one before it is a check-in
+    @Test
+    public void whatWasSavedIsNotSaidAnyMoreOnceAnotherIsDeleted() {
+        final int widget = home.add(HomeScreen.WIDE);
+        final SavedCheckIn in = save(WORK, "2026-01-05T08:00");
+        home.waitUntil("2026-01-05T08:30");
+        home.tap(widget, "Check Out");
+        assertShows(widget, "Saved | Checked out at 8:30 AM | Undo");
+        change(Map.of(in.getId(), in.getMoment()), Map.of(), Set.of(in.getId()));
+        home.setClock("2026-01-05T08:30:40");
+        assertShows(widget, "Today | 0h 00m | Checked in since 8:30 AM | Saved");
+    }
+
+    @Test
+    public void aCheckInInAnotherListDoesNotEndUndo() {
+        final long guitar = provider.addList("Guitar", "Work");
+        final int widget = home.bind(HomeScreen.WIDE);
+        new WidgetStore(application).setList(widget, WORK);
+        home.look();
+        home.tap(widget, "Check In");
+        assertNotNull(provider.saveNew(guitar, home.now(), home.now()));
+        home.letTheAppFinish();
+        assertShows(widget, "Work | Checked in at 8:30 AM | Undo");
+        // But it is for the list that it was saved in
+        new WidgetStore(application).setList(widget, guitar);
+        home.look();
+        assertFalse(home.shows(widget), home.shows(widget).contains("Undo"));
+    }
 
     @Test
     @Config(sdk = {26, 36})
@@ -325,6 +415,18 @@ public class CheckInWidgetTest {
     }
 
     @Test
+    public void notSavedIsOverOnceItIsSavedInTheApp() {
+        final int widget = home.add(HomeScreen.WIDE);
+        provider.getLists();
+        Databases.refuseToSaveAnything(application);
+        home.tap(widget, "Check In");
+        assertShows(widget, "Not saved | Open My Time");
+        Databases.saveAgain(application);
+        save(WORK, "2026-01-05T08:30");
+        assertShows(widget, "Today | 0h 00m | Checked in since 8:30 AM | Saved");
+    }
+
+    @Test
     public void anUndoThatFailsSaysSo() {
         final int widget = home.add(HomeScreen.WIDE);
         home.tap(widget, "Check In");
@@ -332,6 +434,9 @@ public class CheckInWidgetTest {
         home.tap(widget, "Undo");
         assertShows(widget, "Not undone | Open My Time");
         assertSaved("2026-01-05T08:30");
+        final List<TransferOutcomes.Unseen> unseen = TransferOutcomes.Companion.of(application).getUnseen().getValue();
+        assertEquals(1, unseen.size());
+        assertTrue(unseen.get(0).getOutcome() instanceof TransferOutcome.CheckInNotDeleted);
     }
 
     @Test
@@ -384,9 +489,12 @@ public class CheckInWidgetTest {
         try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
             Waits.waitUntil("the lists", () -> !tabs().isEmpty());
             assertEquals(WORK, new Preferences(application).getOpenList());
+            final int widget = home.bind(HomeScreen.WIDE);
+            new WidgetStore(application).setList(widget, guitar);
+            home.look();
             scenario.moveToState(Lifecycle.State.STARTED);
-            final Intent intent = new Intent(application, OpenFromWidgetActivity.class)
-                    .setData(Uri.parse("mytime-widget:open/" + guitar));
+            final Intent intent = home.opens(home.view(widget).findViewById(android.R.id.background));
+            assertEquals(OpenFromWidgetActivity.class.getName(), intent.getComponent().getClassName());
             final Activity opens = Robolectric.buildActivity(OpenFromWidgetActivity.class, intent).create().get();
             assertTrue(opens.isFinishing());
             final Intent opened = shadowOf(opens).getNextStartedActivity();
@@ -396,7 +504,60 @@ public class CheckInWidgetTest {
             assertNull(opened.getPackage());
             scenario.moveToState(Lifecycle.State.RESUMED);
             Waits.waitUntil("the other list", () -> new Preferences(application).getOpenList() == guitar);
+
+            // Once: who goes to another list finds that one again
+            tabs().get(0).click();
+            Waits.waitUntil("the first list", () -> new Preferences(application).getOpenList() == WORK);
+            scenario.moveToState(Lifecycle.State.STARTED);
+            scenario.moveToState(Lifecycle.State.RESUMED);
+            home.letTheAppFinish();
+            assertEquals(WORK, new Preferences(application).getOpenList());
         }
+    }
+
+    // That only brings the screen of the new list back, and then the new one is what they want to see
+    @Test
+    public void aNewListIsGoneToAlsoAfterATapOnAWidget() {
+        final long guitar = provider.addList("Guitar", "Work");
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            Waits.waitUntil("the lists", () -> !tabs().isEmpty());
+            screen.chooseFromMenu("New list");
+            final Intent asked = shadowOf(application).getNextStartedActivity();
+            scenario.moveToState(Lifecycle.State.CREATED);
+            Robolectric.buildActivity(OpenFromWidgetActivity.class, new Intent().setData(Uri.parse("mytime-widget:open/" + guitar))).create();
+            final long garden = provider.addList("Garden", null);
+            scenario.onActivity(activity ->
+                    shadowOf(activity).receiveResult(asked, Activity.RESULT_OK, new Intent().putExtra("list", garden)));
+            scenario.moveToState(Lifecycle.State.RESUMED);
+            Waits.waitUntil("another list", () -> new Preferences(application).getOpenList() != WORK);
+            assertEquals(garden, new Preferences(application).getOpenList());
+        }
+    }
+
+    @Test
+    public void theWidgetIsDrawnAgainAsTheAppOpens() {
+        final int widget = home.add(HomeScreen.WIDE);
+        home.setClock("2026-01-06T09:00");
+        home.broadcast("android.intent.action.NOTHING");
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            home.letTheAppFinish();
+            home.tap(widget, "Check In");
+            assertSaved("2026-01-06T09:00");
+        }
+    }
+
+    // Android does not start its service for widgets on some
+    @Test
+    @Config(sdk = {28, 36})
+    public void onADeviceWithoutWidgets() {
+        ((ShadowContextImpl) Shadow.extract(application.getBaseContext())).removeSystemService(Context.APPWIDGET_SERVICE);
+        assertNull(AppWidgetManager.getInstance(application));
+        try (ActivityScenario<MyTimeMainActivity> scenario = ActivityScenario.launch(MyTimeMainActivity.class)) {
+            Waits.waitUntil("the button", () -> screen.checkInButton().isEnabled());
+            screen.checkInButton().click();
+            Waits.waitUntil("the check-in", () -> screen.rowCount() == 1);
+        }
+        assertFalse(Widgets.Companion.isOne(application, 1));
     }
 
     // In half of a split screen, both are there at once
@@ -448,6 +609,47 @@ public class CheckInWidgetTest {
     }
 
     @Test
+    public void afterWhateverElseTakesTheAlarmAwayOrSetsAnotherTime() {
+        final int widget = home.add(HomeScreen.WIDE);
+        int day = 6;
+        for (String action : List.of(Intent.ACTION_MY_PACKAGE_REPLACED, Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED,
+                Intent.ACTION_LOCALE_CHANGED)) {
+            final String time = "2026-01-0" + day++ + "T07:00";
+            home.setClock(time);
+            home.broadcast(action);
+            // If it still were that of the day before, this would save nothing
+            home.tap(widget, "Check In");
+            assertEquals(action, List.of(at(time).toInstant()), provider.getAllSaved().stream().map(SavedCheckIn::getMoment).toList());
+            home.tap(widget, "Undo");
+        }
+    }
+
+    @Test
+    public void onANewPhoneItKeepsItsListUnderItsNewNumber() {
+        final long guitar = provider.addList("Guitar", "Work");
+        new WidgetStore(application).setList(41, guitar);
+        final int widget = home.bind(HomeScreen.WIDE);
+        home.restored(41, widget);
+        assertShows(widget, "Guitar · Today | 0h 00m | Not checked in today | Check In");
+        assertNull(new WidgetStore(application).listOf(41));
+        // Or the home screen asks the user to set it up
+        assertTrue(AppWidgetManager.getInstance(application).getAppWidgetOptions(widget)
+                .getBoolean(AppWidgetManager.OPTION_APPWIDGET_RESTORE_COMPLETED));
+    }
+
+    // The same as it was, and Android has to know that the app is done with it
+    @Test
+    public void aTapIsOverOnceItIsDone() {
+        final int widget = home.add(HomeScreen.WIDE);
+        home.tap(widget, "Check In");
+        final Intent tap = shadowOf(application).getBroadcastIntents().stream()
+                .filter(intent -> CheckInWidget.class.getName().equals(intent.getComponent() == null ? null : intent.getComponent().getClassName()))
+                .reduce((first, last) -> last).orElseThrow();
+        home.send(new CheckInWidget(), tap);
+        assertSaved("2026-01-05T08:30");
+    }
+
+    @Test
     public void withNoWidgetThereIsNothing() {
         save(WORK, "2026-01-05T08:30");
         assertNull(home.alarm());
@@ -474,6 +676,12 @@ public class CheckInWidgetTest {
         final SavedCheckIn saved = provider.saveNew(list, home.now(), home.now()).getCheckIn();
         home.letTheAppFinish();
         return saved;
+    }
+
+    /** As the sheet of a day does. */
+    private void change(Map<Long, Instant> seen, Map<Long, Instant> moved, Set<Long> deleted) {
+        assertNotNull(provider.change(new CheckInChanges(WORK, seen, moved, deleted, List.of()), home.now()));
+        home.letTheAppFinish();
     }
 
     private static ZonedDateTime at(String time) {

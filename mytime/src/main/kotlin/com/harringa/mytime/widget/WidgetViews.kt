@@ -3,10 +3,11 @@ package com.harringa.mytime.widget
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.content.Context
+import android.content.res.Configuration
 import android.graphics.Typeface
+import android.graphics.text.LineBreaker
 import android.os.Build
 import android.os.Bundle
-import android.graphics.text.LineBreaker
 import android.text.StaticLayout
 import android.text.TextPaint
 import android.text.TextUtils
@@ -22,6 +23,7 @@ import com.harringa.mytime.view.inOnePiece
 import com.harringa.mytime.view.inShort
 import com.harringa.mytime.view.inWords
 import com.harringa.mytime.view.toSpeak
+import java.text.DecimalFormatSymbols
 import java.time.Instant
 import java.time.ZoneOffset
 import java.util.Locale
@@ -33,7 +35,7 @@ import kotlin.math.ceil
  *
  * The launcher shows it, and nothing here can ask how it came out. So what goes in is measured before: as much of it as fits,
  * in the size of the text that the user has set, or smaller, but not smaller than it is for who has set none. What is left out
- * is still there for TalkBack.
+ * is still there for TalkBack, other than a total that goes on.
  */
 internal class WidgetViews(private val context: Context) {
 
@@ -70,7 +72,29 @@ internal class WidgetViews(private val context: Context) {
     // From what the user has set down to what is usual
     private val shares: List<Float> = if (textSize(MEDIUM, 1f) > MEDIUM) listOf(1f, 0.75f, 0.5f, 0.25f, 0f) else listOf(1f)
 
-    private val paint = TextPaint(TextPaint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.create("sans-serif", Typeface.NORMAL) }
+    // As a TextView has it: bolder if the user has set that, and with the height that some scripts need
+    private val paint = TextPaint(TextPaint.ANTI_ALIAS_FLAG).apply {
+        val usual = Typeface.create("sans-serif", Typeface.NORMAL)
+        typeface = usual
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val bolder = resources.configuration.fontWeightAdjustment
+            if (bolder != 0 && bolder != Configuration.FONT_WEIGHT_ADJUSTMENT_UNDEFINED) {
+                typeface = Typeface.create(usual, (NORMAL_WEIGHT + bolder).coerceIn(1, BOLDEST), false)
+            }
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+            isElegantTextHeight = true
+        }
+    }
+
+    // It goes from 9 hours to 10 by itself
+    private val widestTotal = "20h 00m".inOnePiece().inTheDigitsOfTheClock()
+
+    // Android's clock has those of the phone's language, and the total that stays is to look the same
+    private fun String.inTheDigitsOfTheClock(): String {
+        val zero = DecimalFormatSymbols.getInstance(Locale.getDefault()).zeroDigit
+        return map { if (it in '0'..'9') zero + (it - '0') else it }.joinToString("")
+    }
 
     // Not in an apply(): a paint has a density of its own
     private fun paintAt(size: Float): TextPaint = paint.also { it.textSize = size * density }
@@ -83,6 +107,7 @@ internal class WidgetViews(private val context: Context) {
         val pixels = if (width == Float.MAX_VALUE) Int.MAX_VALUE / 2 else (width * density).toInt().coerceAtLeast(1)
         return StaticLayout.Builder.obtain(text, 0, text.length, paintAt(size), pixels)
             .setBreakStrategy(LineBreaker.BREAK_STRATEGY_HIGH_QUALITY)
+            .apply { if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) setUseLineSpacingFromFallbacks(true) }
             .build().height / density
     }
 
@@ -139,7 +164,7 @@ internal class WidgetViews(private val context: Context) {
             Line.NotCheckedInToday -> listOf(resources.getString(R.string.notCheckedInToday))
         }
 
-        private val fixedTotal: String? = (content.total as? WidgetContent.Total.Fixed)?.worked?.inShort()?.inOnePiece()
+        private val fixedTotal: String? = (content.total as? WidgetContent.Total.Fixed)?.worked?.inShort()?.inOnePiece()?.inTheDigitsOfTheClock()
 
         fun at(width: Float, height: Float): RemoteViews = wide(width, height) ?: small(width, height)
 
@@ -160,8 +185,8 @@ internal class WidgetViews(private val context: Context) {
                     val words = lines.firstOrNull { fits(it, textSize(MEDIUM, share), above = 0f) } ?: continue
                     return wide(share, label, line = null, words)
                 }
-                val total = heightOf(WIDEST_TOTAL, textSize(LARGE, share))
-                if (widthOf(WIDEST_TOTAL, textSize(LARGE, share)) > beside || labelHeight + total > height - WIDE_MARGIN) {
+                val total = heightOf(widestTotal, textSize(LARGE, share))
+                if (widthOf(widestTotal, textSize(LARGE, share)) > beside || labelHeight + total > height - WIDE_MARGIN) {
                     continue
                 }
                 return wide(share, label, lines.firstOrNull { fits(it, textSize(SMALL, share), above = total) }, words = null)
@@ -202,7 +227,7 @@ internal class WidgetViews(private val context: Context) {
 
         /** What there is under what the button says. */
         private inner class Under(val name: String?, val hasTotal: Boolean, val line: String?) {
-            val total: String? = if (hasTotal) "$day $WIDEST_TOTAL" else null
+            val total: String? = if (hasTotal) "$day $widestTotal" else null
         }
 
         private fun small(width: Float, height: Float): RemoteViews {
@@ -231,6 +256,7 @@ internal class WidgetViews(private val context: Context) {
             for (most in under) {
                 shares.firstOrNull { most.fits(it) }?.let { return small(it, most) }
             }
+            under.last().takeIf { it.name != null && it.fits(LESS) }?.let { return small(LESS, it) }
             // No launcher should make it as small as this
             val share = TIGHT_SHARES.firstOrNull { share ->
                 val size = textSize(SMALL_BUTTON, share)
@@ -245,10 +271,17 @@ internal class WidgetViews(private val context: Context) {
             setViewVisibility(R.id.widget_small_saved, View.GONE)
             setViewVisibility(parts.all, View.VISIBLE)
             text(parts.text, button, textSize(SMALL_BUTTON, share))
+            if (content.says is WidgetContent.Says.JustSaved) {
+                // TalkBack says this one when it changes, and the button alone would not tell what happened
+                setContentDescription(parts.text, listOf(lines.single(), button).joinToString().toSpeak())
+            }
             val size = textSize(SMALLEST, share)
             text(parts.list, under.name, size)
             text(parts.line, under.line, size)
             text(parts.day, if (under.hasTotal) day else null, size)
+            if (under.hasTotal) {
+                setContentDescription(parts.day, listOfNotNull(lines.firstOrNull(), day).joinToString().toSpeak())
+            }
             total(parts.running, parts.total, size, under.hasTotal)
             setContentDescription(
                 parts.all,
@@ -355,15 +388,18 @@ internal class WidgetViews(private val context: Context) {
         private const val LEAST_WIDTH = 110f
         private const val LEAST_HEIGHT = 40f
 
+        private const val NORMAL_WEIGHT = 400
+        private const val BOLDEST = 1000
+
         // Android takes no more
         private const val MOST_SIZES = 16
 
         private const val LEAST_OF_A_NAME = 6
 
-        private val TIGHT_SHARES = listOf(0f, -0.1f, -0.2f, -0.3f, -0.4f, -0.5f)
+        // For the name of a list, which is not to go if it only needs a little
+        private const val LESS = -0.1f
 
-        // It goes from 9 hours to 10 by itself
-        private val WIDEST_TOTAL = "20h 00m".inOnePiece()
+        private val TIGHT_SHARES = listOf(0f, -0.1f, -0.2f, -0.3f, -0.4f, -0.5f)
 
         // As Duration.inShort() has it
         private const val AS_A_TOTAL = "H'h'\u00A0mm'm'"
