@@ -44,7 +44,7 @@ public class WidgetContentTest {
             final ZonedDateTime end = start.plusDays(3);
             WidgetLook look = null;
             for (ZonedDateTime now = start; now.isBefore(end); now = now.plusMinutes(1)) {
-                final WidgetLook then = WidgetContentKt.lookAt(1, null, checkIns, null, now);
+                final WidgetLook then = WidgetContentKt.lookAt(1, null, List.of(), checkIns, null, now);
                 if (look == null || !now.toInstant().isBefore(look.getUntil())) {
                     look = then;
                     assertTrue("looks for nothing", look.getUntil().isAfter(now.toInstant()));
@@ -123,15 +123,15 @@ public class WidgetContentTest {
         final ZonedDateTime minute = now.withSecond(0);
         final CheckInList checkIns = new CheckInList(CheckInsByDayKt.byDay(List.of(new ListedCheckIn(1, minute))));
         final Notice notice = new Notice.Saved(now.toInstant(), "", 1, minute.toInstant(), true, List.of());
-        final WidgetLook look = WidgetContentKt.lookAt(TimeList.FIRST, null, checkIns, notice, now.plusSeconds(59));
+        final WidgetLook look = WidgetContentKt.lookAt(TimeList.FIRST, null, List.of(), checkIns, notice, now.plusSeconds(59));
         assertEquals(WidgetContent.Button.UNDO, look.getContent().getButton());
         assertEquals(now.plusMinutes(1).toInstant(), look.getUntil());
         assertEquals(WidgetContent.Button.CHECK_OUT,
-                WidgetContentKt.lookAt(TimeList.FIRST, null, checkIns, notice, now.plusMinutes(1)).getContent().getButton());
+                WidgetContentKt.lookAt(TimeList.FIRST, null, List.of(), checkIns, notice, now.plusMinutes(1)).getContent().getButton());
         // Nor if the clock has been set back since
         final Instant before = now.toInstant().minusSeconds(1);
         assertTrue(!notice.isShownAt(before) && !notice.isInTimeAt(before));
         assertEquals(NextCheckIn.Action.CHECK_OUT,
-                WidgetContentKt.lookAt(TimeList.FIRST, null, checkIns, notice, now.plusMinutes(1)).getNext().getAction());
+                WidgetContentKt.lookAt(TimeList.FIRST, null, List.of(), checkIns, notice, now.plusMinutes(1)).getNext().getAction());
     }
 }

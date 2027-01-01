@@ -20,7 +20,6 @@ import com.harringa.mytime.transfer.TransferOutcome
 import com.harringa.mytime.transfer.TransferOutcomes
 import com.harringa.mytime.ui.CheckInList
 import com.harringa.mytime.ui.NOT_A_SECOND_CLICK_MILLIS
-import com.harringa.mytime.ui.nameOnTheButton
 import com.harringa.mytime.withoutMessages
 import java.time.Instant
 import java.time.ZonedDateTime
@@ -58,7 +57,7 @@ internal class Widgets(
         val looks = looksAt(widgets, now)
         val views = WidgetViews(context)
         looks.forEach { (widget, look) ->
-            manager.updateAppWidget(widget, views.of(widget, look.content, manager.getAppWidgetOptions(widget)))
+            manager.updateAppWidget(widget, views.of(widget, look.content, look.otherNames, manager.getAppWidgetOptions(widget)))
             if (store.shownOn(widget) != look.content.key) {
                 store.setShown(widget, look.content.key)
                 changedAt[widget] = SystemClock.elapsedRealtime()
@@ -89,7 +88,8 @@ internal class Widgets(
             } else {
                 lookAt(
                     list.id,
-                    list.name?.takeIf { lists.size > 1 }?.let { name -> nameOnTheButton(name, lists.mapNotNull { it.name }) },
+                    list.name?.takeIf { lists.size > 1 },
+                    lists.filter { it != list }.mapNotNull { it.name },
                     CheckInList(days.getValue(list.id).days, list = list.id),
                     store.noticeOf(widget)?.takeIf { it.all == keyOfAll(saved, list.id) },
                     now,

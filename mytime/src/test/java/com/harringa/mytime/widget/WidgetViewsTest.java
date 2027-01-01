@@ -58,7 +58,7 @@ public class WidgetViewsTest {
 
     static final LocalDate TODAY = LocalDate.of(2026, 1, 6);
 
-    private static final String LONG_NAME = "Renovation of the…";
+    private static final String LONG_NAME = "Renovation of the kitchen";
 
     private static final List<SizeF> SIZES = List.of(new SizeF(110, 40), new SizeF(110, 102), HomeScreen.SMALL, new SizeF(203, 66),
             new SizeF(250, 40), new SizeF(250, 66), HomeScreen.WIDE, new SizeF(400, 84));
@@ -132,6 +132,41 @@ public class WidgetViewsTest {
             final List<TextView> texts = HomeScreen.texts(draw(states().get(state), new SizeF(110, 40)));
             assertEquals(state, "Guitar", Phone.plain(texts.get(1).getText()));
         }
+    }
+
+    @Test
+    @Config(sdk = 36)
+    public void twoListsWhoseNamesBeginTheSameNeverLookTheSame() {
+        for (List<String> names : List.of(List.of("Customer A", "Customer B"), List.of("Client Anderson", "Client Andrews"),
+                List.of("Renovation of the kitchen", "Renovation of the bathroom"))) {
+            for (float text : new float[] {1f, 1.3f, 2f}) {
+                RuntimeEnvironment.setFontScale(text);
+                for (String state : List.of("list-in", "list-none", "list-night", "list-break", "list-open")) {
+                    for (int width = 110; width < 330; width += 11) {
+                        for (int height : new int[] {40, 66, 102}) {
+                            final SizeF size = new SizeF(width, height);
+                            final List<String> shown = new ArrayList<>();
+                            for (int i = 0; i < 2; i++) {
+                                final View widget = draw(named(states().get(state), names.get(i)), size, List.of(names.get(1 - i)));
+                                assertFits(names + " at " + size, widget);
+                                final StringBuilder all = new StringBuilder();
+                                // One letter more before the dots is not enough to tell them apart
+                                HomeScreen.texts(widget).forEach(view -> all.append(view.getText().toString().replaceAll("…e?…|…$", "")).append('|'));
+                                shown.add(all.toString());
+                            }
+                            // Without any name, there was no room for even a part of it
+                            assertTrue(state + " at " + size + ", " + text + ": " + shown, !shown.get(0).equals(shown.get(1))
+                                    || height == 40 && !shown.get(0).contains(names.get(0).substring(0, 3)));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private static WidgetContent named(WidgetContent content, String name) {
+        return new WidgetContent(content.getButton(), content.getList(), name, content.getSays(), content.getTotal(),
+                content.getToday(), content.getZone());
     }
 
     @Test
@@ -221,8 +256,11 @@ public class WidgetViewsTest {
             final FrameLayout cell = new FrameLayout(application);
             final View view = new RemoteViews(application.getPackageName(), layout).apply(application, cell);
             cell.addView(view);
-            layOut(cell, HomeScreen.WIDE);
-            assertFits("" + layout, view);
+            // As narrow as the widget can be put there
+            for (int width = 250; width < 320; width += 10) {
+                layOut(cell, new SizeF(width, 66));
+                assertFits(layout + " at " + width, view);
+            }
         }
     }
 
@@ -311,8 +349,12 @@ public class WidgetViewsTest {
 
     /** As the launcher does, in this size. */
     View draw(WidgetContent content, SizeF size) {
+        return draw(content, size, List.of());
+    }
+
+    private View draw(WidgetContent content, SizeF size, List<String> otherNames) {
         final FrameLayout cell = new FrameLayout(application);
-        final View widget = at(new WidgetViews(application), content, size).apply(application, cell);
+        final View widget = at(new WidgetViews(application), content, size, otherNames).apply(application, cell);
         cell.addView(widget);
         layOut(cell, size);
         return widget;
@@ -328,7 +370,11 @@ public class WidgetViewsTest {
     }
 
     private static RemoteViews at(WidgetViews views, WidgetContent content, SizeF size) {
-        return views.of(1, content, HomeScreen.options(size));
+        return at(views, content, size, List.of());
+    }
+
+    private static RemoteViews at(WidgetViews views, WidgetContent content, SizeF size, List<String> otherNames) {
+        return views.of(1, content, otherNames, HomeScreen.options(size));
     }
 
     private static float sizeOf(View widget, int id) {
@@ -377,9 +423,7 @@ public class WidgetViewsTest {
             for (int line = 0; line < layout.getLineCount(); line++) {
                 assertTrue(what + " is too wide",
                         layout.getLineMax(line) <= view.getWidth() - view.getTotalPaddingLeft() - view.getTotalPaddingRight() + 1);
-                if (view.getId() != R.id.widget_small_button_list && view.getId() != R.id.widget_small_other_list) {
-                    assertEquals(what + " ends in dots", 0, layout.getEllipsisCount(line));
-                }
+                assertEquals(what + " ends in dots", 0, layout.getEllipsisCount(line));
                 final int end = layout.getLineEnd(line);
                 assertTrue(what + " ends inside a word",
                         end == view.getText().length() || view.getText().charAt(end - 1) == ' ');

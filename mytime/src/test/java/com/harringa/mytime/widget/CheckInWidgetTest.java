@@ -14,6 +14,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Looper;
+import android.util.SizeF;
 import android.view.View;
 
 import androidx.lifecycle.Lifecycle;
@@ -492,6 +493,18 @@ public class CheckInWidgetTest {
         assertShows(other, "Guitar · Checked in at 8:30 AM | Undo");
         assertShows(work, "Work · Today | 0h 00m | Not checked in today | Check In");
         assertEquals(guitar, provider.getAllSaved().get(0).getList());
+    }
+
+    @Test
+    public void narrowOnesOfListsWhoseNamesBeginTheSameTellThemApart() {
+        final long first = provider.addList("Renovation of the kitchen", "Renovation of the bathroom");
+        final int kitchen = home.bind(new SizeF(250, 66));
+        final int bathroom = home.bind(new SizeF(250, 66));
+        new WidgetStore(application).setList(kitchen, first);
+        new WidgetStore(application).setList(bathroom, WORK);
+        home.look();
+        assertTrue(home.shows(kitchen), home.shows(kitchen).matches("Ren.*….*en · Today .*"));
+        assertTrue(home.shows(bathroom), home.shows(bathroom).matches("Ren.*….*om · Today .*"));
     }
 
     @Test

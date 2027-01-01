@@ -97,9 +97,10 @@ internal fun keyOfAll(saved: List<SavedCheckIn>, list: Long): String =
 
 /**
  * @param next what the button saves, if it checks in or out
+ * @param otherNames what the other lists are called, for a name that is cut off not to look like one of them
  * @param changesBy see [until]. It takes longer than the rest, and a tap has no need of it.
  */
-internal class WidgetLook(val content: WidgetContent, val next: NextCheckIn?, changesBy: () -> Instant) {
+internal class WidgetLook(val content: WidgetContent, val next: NextCheckIn?, val otherNames: List<String>, changesBy: () -> Instant) {
 
     /** When the [content] is another one, at the latest: then it is time to look again. */
     val until: Instant by lazy(LazyThreadSafetyMode.NONE, changesBy)
@@ -147,9 +148,17 @@ internal sealed interface Notice {
  *
  * @param checkIns those of [list]
  * @param name what to call the list, or null while there is only one
+ * @param otherNames those of the other lists
  * @param notice what the widget has done last, if nothing else has happened to the list since
  */
-internal fun lookAt(list: Long, name: String?, checkIns: CheckInList, notice: Notice?, now: ZonedDateTime): WidgetLook {
+internal fun lookAt(
+    list: Long,
+    name: String?,
+    otherNames: List<String>,
+    checkIns: CheckInList,
+    notice: Notice?,
+    now: ZonedDateTime,
+): WidgetLook {
     val minute = now.truncatedTo(ChronoUnit.MINUTES)
     val next = NextCheckIn.of(CheckInTime.NOW, now, checkIns, null)
     // One can be saved for the next minute already. Then that is how things are, and not "later today".
@@ -178,7 +187,7 @@ internal fun lookAt(list: Long, name: String?, checkIns: CheckInList, notice: No
             checkIns.totalWith(line, at, now),
         )
     }
-    return WidgetLook(content, next) { checkIns.changesBy(now, content, shown) }
+    return WidgetLook(content, next, otherNames) { checkIns.changesBy(now, content, shown) }
 }
 
 private fun CheckInList.hasOneAt(minute: ZonedDateTime): Boolean =
@@ -238,6 +247,7 @@ internal fun lookWithoutAList(says: WidgetContent.Says, now: ZonedDateTime): Wid
         now.zone,
     ),
     next = null,
+    otherNames = emptyList(),
 ) {
     // To try again, or for no reason at all
     now.toInstant() + Duration.ofMinutes(if (says == WidgetContent.Says.NotRead) 10 else 24 * 60)

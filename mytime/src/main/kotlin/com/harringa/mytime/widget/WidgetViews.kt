@@ -17,6 +17,7 @@ import android.view.View
 import android.widget.RemoteViews
 import com.harringa.mytime.R
 import com.harringa.mytime.ui.NextCheckIn.Line
+import com.harringa.mytime.ui.nameOnTheButton
 import com.harringa.mytime.view.PhoneClock
 import com.harringa.mytime.view.asText
 import com.harringa.mytime.view.inOnePiece
@@ -43,8 +44,8 @@ internal class WidgetViews(private val context: Context) {
     private val density = resources.displayMetrics.density
     private val clock = PhoneClock(context)
 
-    fun of(widget: Int, content: WidgetContent, options: Bundle?): RemoteViews {
-        val shown = Shown(widget, content)
+    fun of(widget: Int, content: WidgetContent, otherNames: List<String>, options: Bundle?): RemoteViews {
+        val shown = Shown(widget, content, otherNames)
         val sizes = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) options?.sizes().orEmpty() else emptyList()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && sizes.isNotEmpty()) {
             return RemoteViews(sizes.associateWith { shown.at(it.width, it.height) })
@@ -112,7 +113,7 @@ internal class WidgetViews(private val context: Context) {
     }
 
     /** One content, in words. */
-    private inner class Shown(private val widget: Int, private val content: WidgetContent) {
+    private inner class Shown(private val widget: Int, private val content: WidgetContent, private val otherNames: List<String>) {
 
         private val button: String = resources.getString(
             when (content.button) {
@@ -198,20 +199,43 @@ internal class WidgetViews(private val context: Context) {
         private fun label(width: Float, size: Float): String? {
             val name = content.name
             val isSaved = content.button == WidgetContent.Button.UNDO && name == null
+            // The day that it is anyway goes before a part of the name does
+            val isToday = content.total?.day == content.today
             val after = day ?: if (isSaved) resources.getString(R.string.savedButton) else null
             if (name == null) {
                 return after.orEmpty().takeIf { widthOf(it, size) <= width }
             }
             fun withName(shortened: String) = if (after == null) shortened else resources.getString(R.string.listAndTime, shortened, after)
-            val room = width - widthOf(withName(""), size)
-            // The launcher would cut off the day, and not the name
-            val shortened = TextUtils.ellipsize(name, paintAt(size), (room * density).coerceAtLeast(0f), TextUtils.TruncateAt.END).toString()
-            return withName(shortened).takeIf { shortened == name || shortened.length > LEAST_OF_A_NAME }
+            val whole = withName(name)
+            return when {
+                widthOf(whole, size) <= width -> whole
+                isToday && widthOf(name, size) <= width -> name
+                // The launcher would cut off the day, and not the name
+                else -> shortened(name, width - widthOf(withName(""), size), size)?.takeIf { it.length > LEAST_OF_A_NAME }?.let(::withName)
+            }
+        }
+
+        // Its start, or its start and its end if another list would look the same with that. Null if it would with both.
+        private fun shortened(name: String, width: Float, size: Float): String? {
+            fun cut(what: String, where: TextUtils.TruncateAt) =
+                TextUtils.ellipsize(what, paintAt(size), (width * density).coerceAtLeast(0f), where).toString()
+            return listOf(TextUtils.TruncateAt.END, TextUtils.TruncateAt.MIDDLE).firstNotNullOfOrNull { where ->
+                cut(name, where).takeIf { short -> otherNames.none { looksLike(short, cut(it, where), isCut = it != cut(it, where)) } }
+            }
+        }
+
+        // One letter more before the dots does not tell two names apart
+        private fun looksLike(name: String, other: String, isCut: Boolean): Boolean {
+            val (start, itsStart) = listOf(name, other).map { it.trimEnd('…', ' ') }
+            return name == other || isCut && (start.startsWith(itsStart) || itsStart.startsWith(start))
         }
 
         private fun wide(share: Float, label: String, line: String?, words: String?) =
             RemoteViews(context.packageName, R.layout.widget_wide).apply {
                 text(R.id.widget_label, label.ifEmpty { null }, textSize(SMALL, share))
+                if (content.name != null) {
+                    setContentDescription(R.id.widget_label, listOfNotNull(content.name, day).joinToString().toSpeak())
+                }
                 total(R.id.widget_running, R.id.widget_total, textSize(LARGE, share), isShown = true)
                 text(R.id.widget_line, line, textSize(SMALL, share))
                 text(R.id.widget_words, words, textSize(MEDIUM, share))
@@ -254,18 +278,18 @@ internal class WidgetViews(private val context: Context) {
                     (total == null || widthOf(total, size) + DAY_AND_TOTAL_GAP <= beside)
             }
             for (most in under) {
-                shares.firstOrNull { most.fits(it) }?.let { return small(it, most) }
+                shares.firstOrNull { most.fits(it) }?.let { return small(it, most, beside) }
             }
-            under.last().takeIf { it.name != null && it.fits(LESS) }?.let { return small(LESS, it) }
+            under.last().takeIf { it.name != null && it.fits(LESS) }?.let { return small(LESS, it, beside) }
             // No launcher should make it as small as this
             val share = TIGHT_SHARES.firstOrNull { share ->
                 val size = textSize(SMALL_BUTTON, share)
                 widthOfTheWidestWord(button, size) <= beside && heightOf(button, size, beside) <= height
             } ?: TIGHT_SHARES.last()
-            return small(share, Under(name = null, hasTotal = false, line = null))
+            return small(share, Under(name = null, hasTotal = false, line = null), beside)
         }
 
-        private fun small(share: Float, under: Under) = RemoteViews(context.packageName, R.layout.widget_small).apply {
+        private fun small(share: Float, under: Under, beside: Float) = RemoteViews(context.packageName, R.layout.widget_small).apply {
             val parts = if (isMain) SMALL_MAIN else SMALL_OTHER
             (if (isMain) SMALL_OTHER else SMALL_MAIN).let { setViewVisibility(it.all, View.GONE) }
             setViewVisibility(R.id.widget_small_saved, View.GONE)
@@ -276,7 +300,8 @@ internal class WidgetViews(private val context: Context) {
                 setContentDescription(parts.text, listOf(lines.single(), button).joinToString().toSpeak())
             }
             val size = textSize(SMALLEST, share)
-            text(parts.list, under.name, size)
+            text(parts.list, under.name?.let { shortened(it, beside, size) ?: it }, size)
+            under.name?.let { setContentDescription(parts.list, it.toSpeak()) }
             text(parts.line, under.line, size)
             text(parts.day, if (under.hasTotal) day else null, size)
             if (under.hasTotal) {
@@ -297,7 +322,15 @@ internal class WidgetViews(private val context: Context) {
 
         // Null if there is no room for both
         private fun savedWithUndo(width: Float, height: Float): RemoteViews? {
-            val line = lines.single().let { if (content.name == null) it else resources.getString(R.string.listAndTime, content.name, it) }
+            val names = content.name?.let { listOf(it, nameOnTheButton(it, otherNames + it)).distinct() }
+            return if (names == null) {
+                savedWithUndo(width, height, lines.single())
+            } else {
+                names.firstNotNullOfOrNull { savedWithUndo(width, height, resources.getString(R.string.listAndTime, it, lines.single())) }
+            }
+        }
+
+        private fun savedWithUndo(width: Float, height: Float, line: String): RemoteViews? {
             val share = shares.firstOrNull { share ->
                 val size = textSize(SMALL, share)
                 val undo = maxOf(LEAST_UNDO, heightOf(button, textSize(MEDIUM, share)))
