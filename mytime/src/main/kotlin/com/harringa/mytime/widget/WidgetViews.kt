@@ -199,28 +199,44 @@ internal class WidgetViews(private val context: Context) {
         private fun label(width: Float, size: Float): String? {
             val name = content.name
             val isSaved = content.button == WidgetContent.Button.UNDO && name == null
-            // The day that it is anyway goes before a part of the name does
-            val isToday = content.total?.day == content.today
             val after = day ?: if (isSaved) resources.getString(R.string.savedButton) else null
             if (name == null) {
                 return after.orEmpty().takeIf { widthOf(it, size) <= width }
             }
             fun withName(shortened: String) = if (after == null) shortened else resources.getString(R.string.listAndTime, shortened, after)
-            val whole = withName(name)
             return when {
-                widthOf(whole, size) <= width -> whole
-                isToday && widthOf(name, size) <= width -> name
+                widthOf(withName(name), size) <= width -> withName(name)
+                // The day that it is anyway goes before a part of the name does
+                content.total?.day == content.today -> shortened(name, width, size)
                 // The launcher would cut off the day, and not the name
                 else -> shortened(name, width - widthOf(withName(""), size), size)?.takeIf { it.length > LEAST_OF_A_NAME }?.let(::withName)
             }
         }
 
-        // Its start, or its start and its end if another list would look the same with that. Null if it would with both.
+        /**
+         * As much of [name] as there is room for: its start, or its start and its end if another list would look the same with
+         * that, or what is different in it. Null if there is no room to tell them apart.
+         */
         private fun shortened(name: String, width: Float, size: Float): String? {
-            fun cut(what: String, where: TextUtils.TruncateAt) =
-                TextUtils.ellipsize(what, paintAt(size), (width * density).coerceAtLeast(0f), where).toString()
+            if (widthOf(name, size) <= width) {
+                return name
+            }
             return listOf(TextUtils.TruncateAt.END, TextUtils.TruncateAt.MIDDLE).firstNotNullOfOrNull { where ->
-                cut(name, where).takeIf { short -> otherNames.none { looksLike(short, cut(it, where), isCut = it != cut(it, where)) } }
+                cut(name, where, width, size).takeIf { short ->
+                    otherNames.none { other -> cut(other, where, width, size).let { looksLike(short, it, isCut = it != other) } }
+                }
+            } ?: whatIsDifferentIn(name, width, size)
+        }
+
+        private fun cut(what: String, where: TextUtils.TruncateAt, width: Float, size: Float): String {
+            var room = width
+            while (true) {
+                val short = TextUtils.ellipsize(what, paintAt(size), (room * density).coerceAtLeast(0f), where).toString()
+                // In some scripts, a letter becomes a wider one when it is the last
+                if (short.isEmpty() || widthOf(short, size) <= width) {
+                    return short
+                }
+                room -= 1f
             }
         }
 
@@ -228,6 +244,14 @@ internal class WidgetViews(private val context: Context) {
         private fun looksLike(name: String, other: String, isCut: Boolean): Boolean {
             val (start, itsStart) = listOf(name, other).map { it.trimEnd('…', ' ') }
             return name == other || isCut && (start.startsWith(itsStart) || itsStart.startsWith(start))
+        }
+
+        // From the word in which it is another one than the name that is most like it
+        private fun whatIsDifferentIn(name: String, width: Float, size: Float): String? {
+            val same = otherNames.maxOfOrNull { it.commonPrefixWith(name).length } ?: return null
+            val from = name.lastIndexOf(' ', same - 1) + 1
+            val short = cut("…" + name.substring(from), TextUtils.TruncateAt.END, width, size)
+            return short.takeIf { it.trimEnd('…').length > 1 + same - from }
         }
 
         private fun wide(share: Float, label: String, line: String?, words: String?) =

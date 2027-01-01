@@ -503,8 +503,8 @@ public class CheckInWidgetTest {
         new WidgetStore(application).setList(kitchen, first);
         new WidgetStore(application).setList(bathroom, WORK);
         home.look();
-        assertTrue(home.shows(kitchen), home.shows(kitchen).matches("Ren.*….*en · Today .*"));
-        assertTrue(home.shows(bathroom), home.shows(bathroom).matches("Ren.*….*om · Today .*"));
+        assertTrue(home.shows(kitchen), home.shows(kitchen).matches("Ren.*….*en \\| 0h .*"));
+        assertTrue(home.shows(bathroom), home.shows(bathroom).matches("Ren.*….*om \\| 0h .*"));
     }
 
     @Test

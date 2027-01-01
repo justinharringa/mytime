@@ -406,7 +406,7 @@
     <string name="widgetListIsGone">This list was deleted</string>
     <string name="widgetNoList">No list picked yet</string>
     <string name="widgetPickListButton">Pick a list</string>
-    <!-- An example in Android's list of widgets: a total, and checkedInSince -->
+    <!-- An example in Android's list of widgets: a total -->
     <string name="widgetPreviewTotal">3h 42m</string>
 
     <!-- The Settings screen, and the menu entry that opens it -->

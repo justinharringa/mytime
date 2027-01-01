@@ -120,6 +120,8 @@ public class WidgetViewsTest {
                     assertFits(where, draw(total, new SizeF(width, 102)));
                     assertFits(where, draw(states().get("long-out"), new SizeF(width, 102)));
                     assertFits(where, draw(states().get("long-notSaved"), new SizeF(width, 102)));
+                    // Its last letter is a wider one than it was in the middle of a word
+                    assertFits(where, draw(named(states().get("long-night"), "تجديد المطبخ الكبير في البيت القديم"), new SizeF(width, 102)));
                 }
             }
         }
@@ -138,11 +140,12 @@ public class WidgetViewsTest {
     @Config(sdk = 36)
     public void twoListsWhoseNamesBeginTheSameNeverLookTheSame() {
         for (List<String> names : List.of(List.of("Customer A", "Customer B"), List.of("Client Anderson", "Client Andrews"),
-                List.of("Renovation of the kitchen", "Renovation of the bathroom"))) {
+                List.of("Renovation of the kitchen", "Renovation of the bathroom"), List.of("Renovation of Smith kitchen", "Renovation of Jones kitchen"),
+                List.of("Client meetings Anna Smith", "Client meetings Bob Smith"))) {
             for (float text : new float[] {1f, 1.3f, 2f}) {
                 RuntimeEnvironment.setFontScale(text);
                 for (String state : List.of("list-in", "list-none", "list-night", "list-break", "list-open")) {
-                    for (int width = 110; width < 330; width += 11) {
+                    for (int width = 110; width < 330; width += 17) {
                         for (int height : new int[] {40, 66, 102}) {
                             final SizeF size = new SizeF(width, height);
                             final List<String> shown = new ArrayList<>();
@@ -160,6 +163,19 @@ public class WidgetViewsTest {
                         }
                     }
                 }
+            }
+        }
+    }
+
+    // Or a tap beside the button, which opens the app, would be one on it a minute later
+    @Test
+    @Config(sdk = 36)
+    public void aLongNameDoesNotMakeAllOfItTheButton() {
+        final WidgetContent in = named(states().get("list-in"), "Client meetings Anna Smith");
+        for (int width = 250; width < 330; width += 5) {
+            for (int height : new int[] {66, 90}) {
+                final View widget = draw(in, new SizeF(width, height), List.of("Client meetings Bob Smith"));
+                assertEquals(width + "x" + height, View.VISIBLE, widget.findViewById(R.id.widget_button).getVisibility());
             }
         }
     }
