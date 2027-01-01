@@ -246,13 +246,14 @@ internal class WidgetViews(private val context: Context) {
             return name == other || isCut && (start.startsWith(itsStart) || itsStart.startsWith(start))
         }
 
-        // From the word in which it is another one than the name that is most like it
-        private fun whatIsDifferentIn(name: String, width: Float, size: Float): String? {
-            val same = otherNames.maxOfOrNull { it.commonPrefixWith(name).length } ?: return null
-            val from = name.lastIndexOf(' ', same - 1) + 1
-            val short = cut("…" + name.substring(from), TextUtils.TruncateAt.END, width, size)
-            return short.takeIf { it.trimEnd('…').length > 1 + same - from }
-        }
+        // From the last word on with which there is something in it that no other name has
+        private fun whatIsDifferentIn(name: String, width: Float, size: Float): String? =
+            name.indices.reversed().filter { it > 0 && name[it - 1] == ' ' && name[it] != ' ' }.firstNotNullOfOrNull { from ->
+                cut("…" + name.substring(from), TextUtils.TruncateAt.END, width, size).takeIf { short ->
+                    val part = short.trim('…', ' ')
+                    part.isNotEmpty() && otherNames.none { part in it }
+                }
+            }
 
         private fun wide(share: Float, label: String, line: String?, words: String?) =
             RemoteViews(context.packageName, R.layout.widget_wide).apply {
@@ -301,10 +302,15 @@ internal class WidgetViews(private val context: Context) {
                     (this.line == null || widthOfTheWidestWord(this.line, size) <= beside) &&
                     (total == null || widthOf(total, size) + DAY_AND_TOTAL_GAP <= beside)
             }
-            for (most in under) {
-                shares.firstOrNull { most.fits(it) }?.let { return small(it, most, beside) }
+            fun Under.tellsTheList(share: Float) = name == null || shortened(name, beside, textSize(SMALLEST, share)) != null
+            // Rather a smaller text than one that two lists have
+            for (isToTell in listOf(true, false)) {
+                fun Under.canBe(share: Float) = fits(share) && (!isToTell || tellsTheList(share))
+                for (most in under) {
+                    shares.firstOrNull { most.canBe(it) }?.let { return small(it, most, beside) }
+                }
+                under.last().takeIf { it.name != null && it.canBe(LESS) }?.let { return small(LESS, it, beside) }
             }
-            under.last().takeIf { it.name != null && it.fits(LESS) }?.let { return small(LESS, it, beside) }
             // No launcher should make it as small as this
             val share = TIGHT_SHARES.firstOrNull { share ->
                 val size = textSize(SMALL_BUTTON, share)
@@ -324,7 +330,7 @@ internal class WidgetViews(private val context: Context) {
                 setContentDescription(parts.text, listOf(lines.single(), button).joinToString().toSpeak())
             }
             val size = textSize(SMALLEST, share)
-            text(parts.list, under.name?.let { shortened(it, beside, size) ?: it }, size)
+            text(parts.list, under.name?.let { shortened(it, beside, size) ?: cut(it, TextUtils.TruncateAt.END, beside, size) }, size)
             under.name?.let { setContentDescription(parts.list, it.toSpeak()) }
             text(parts.line, under.line, size)
             text(parts.day, if (under.hasTotal) day else null, size)

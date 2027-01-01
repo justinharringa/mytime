@@ -2,6 +2,7 @@ package com.harringa.mytime.widget;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
 import static org.robolectric.Shadows.shadowOf;
 
 import android.app.Activity;
@@ -89,8 +90,10 @@ public class WidgetListActivityTest {
         provider.addList("Guitar", "Work");
         home.look();
         assertEquals("No list picked yet | Pick a list", home.shows(widget));
-        try (ActivityScenario<WidgetListActivity> scenario =
-                ActivityScenario.launchActivityForResult(home.opens(home.button(widget, "Pick a list")))) {
+        final Intent asks = home.opens(home.button(widget, "Pick a list"));
+        // Or one for another widget that was left open would be there again after this
+        assertTrue((asks.getFlags() & Intent.FLAG_ACTIVITY_CLEAR_TASK) != 0);
+        try (ActivityScenario<WidgetListActivity> scenario = ActivityScenario.launchActivityForResult(asks)) {
             Waits.waitUntil("the question", () -> screen.shows("Which list?"));
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1));
             screen.button("Guitar").click();

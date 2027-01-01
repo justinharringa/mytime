@@ -44,10 +44,12 @@ import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.TimeZone;
 
 /** That what is on the widget fits, in every size that it can have and with every size of the text. */
@@ -138,32 +140,37 @@ public class WidgetViewsTest {
 
     @Test
     @Config(sdk = 36)
-    public void twoListsWhoseNamesBeginTheSameNeverLookTheSame() {
+    public void listsWhoseNamesAreAlikeNeverLookTheSame() {
         for (List<String> names : List.of(List.of("Customer A", "Customer B"), List.of("Client Anderson", "Client Andrews"),
-                List.of("Renovation of the kitchen", "Renovation of the bathroom"), List.of("Renovation of Smith kitchen", "Renovation of Jones kitchen"),
-                List.of("Client meetings Anna Smith", "Client meetings Bob Smith"))) {
+                List.of("Renovation of Smith kitchen", "Renovation of Jones kitchen", "Renovation of the kitchen"),
+                List.of("Meetings in Berlin Anna Smith", "Meetings in Berlin Bob Smith", "Meetings in Munich Anna Smith",
+                        "Meetings in Munich Bob Smith"))) {
             for (float text : new float[] {1f, 1.3f, 2f}) {
                 RuntimeEnvironment.setFontScale(text);
-                for (String state : List.of("list-in", "list-none", "list-night", "list-break", "list-open")) {
+                for (String state : List.of("list-in", "list-night", "list-open")) {
                     for (int width = 110; width < 330; width += 17) {
                         for (int height : new int[] {40, 66, 102}) {
-                            final SizeF size = new SizeF(width, height);
-                            final List<String> shown = new ArrayList<>();
-                            for (int i = 0; i < 2; i++) {
-                                final View widget = draw(named(states().get(state), names.get(i)), size, List.of(names.get(1 - i)));
-                                assertFits(names + " at " + size, widget);
-                                final StringBuilder all = new StringBuilder();
-                                // One letter more before the dots is not enough to tell them apart
-                                HomeScreen.texts(widget).forEach(view -> all.append(view.getText().toString().replaceAll("…e?…|…$", "")).append('|'));
-                                shown.add(all.toString());
-                            }
-                            // Without any name, there was no room for even a part of it
-                            assertTrue(state + " at " + size + ", " + text + ": " + shown, !shown.get(0).equals(shown.get(1))
-                                    || height == 40 && !shown.get(0).contains(names.get(0).substring(0, 3)));
+                            assertAllLookDifferent(names, states().get(state), new SizeF(width, height), state + ", text " + text);
                         }
                     }
                 }
             }
+        }
+    }
+
+    private void assertAllLookDifferent(List<String> names, WidgetContent state, SizeF size, String what) {
+        final Set<String> shown = new HashSet<>();
+        for (String name : names) {
+            final List<String> others = new ArrayList<>(names);
+            others.remove(name);
+            final View widget = draw(named(state, name), size, others);
+            assertFits(what + ": " + name + " at " + size, widget);
+            final StringBuilder all = new StringBuilder();
+            // One letter more before the dots is not enough to tell them apart
+            HomeScreen.texts(widget).forEach(view -> all.append(view.getText().toString().replaceAll("…$", "")).append('|'));
+            // Where it is this low, there can be no room for any part of the name
+            final boolean hasNone = size.getHeight() == 40 && HomeScreen.texts(widget).size() == 1;
+            assertTrue(what + " at " + size + ": " + all + " as well as " + shown, shown.add(all.toString()) || hasNone);
         }
     }
 

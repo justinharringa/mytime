@@ -78,6 +78,8 @@ class CheckInWidget : AppWidgetProvider() {
             context,
             Intent(context, WidgetListActivity::class.java)
                 .setData("$SCHEME:pick/$widget".toUri())
+                // Not on top of a question for another widget that was left open: that one would be there again after this
+                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TASK)
                 .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widget),
         )
 
